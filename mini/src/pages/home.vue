@@ -68,12 +68,19 @@ const list = computed(() =>
     )
     .sort(
       (a, b) =>
-        Number(b.leading || b.joined) - Number(a.leading || a.joined) ||
+        Number(!!(b.leading || b.joined)) * 2 + Number(b.enrollment_state === 'pending') -
+          (Number(!!(a.leading || a.joined)) * 2 + Number(a.enrollment_state === 'pending')) ||
         Number(action(b) === '可报名') - Number(action(a) === '可报名') ||
         a.start_at.localeCompare(b.start_at),
     ),
 )
 const target = computed(() => Number(db.rule?.target_minutes || 480))
+// 我的报名申请：仅本人普通报名（不混入只放带队活动的「我的活动」），与个人主页同一口径。
+const myApplications = computed(() => db.activities.filter((a) => !a.leading && a.enrollment_state))
+const myPending = computed(() => myApplications.value.filter((a) => a.enrollment_state === 'pending').length)
+const myAppsHint = computed(() =>
+  myPending.value ? myPending.value + ' 条待审' : myApplications.value.length ? myApplications.value.length + ' 项' : '暂无',
+)
 const pct = computed(() => Math.min(100, Math.round((me.value.minutes / target.value) * 100)))
 const stateText = computed(() =>
   me.value.minutes >= target.value
@@ -355,7 +362,7 @@ function clearSearch() {
           </view>
           <view class="actFoot">
             <view class="capWrap">
-              <text class="capText">已报 {{ a.count }} / {{ a.capacity }} 人</text>
+              <text class="capText">已通过 {{ a.count }} / {{ a.capacity }} 人</text>
               <view class="capBar"><view class="capFill" :style="{ width: capPct(a) + '%' }"></view></view>
             </view>
             <view class="footMeta">
@@ -379,6 +386,13 @@ function clearSearch() {
         <view class="myCalendar"><UniIcons type="calendar" size="21" color="#056c55" /></view>
         <text class="grow">我的活动</text>
         <text class="myTotal">{{ leaders.length }} 场</text>
+        <UniIcons type="right" size="16" color="#697972" />
+      </view>
+      <view class="card item myEntry fade-up" role="button" tabindex="0"
+        hover-class="tapHighlight" :hover-start-time="0" @tap="go('profile')">
+        <view class="myCalendar"><UniIcons type="compose" size="19" color="#056c55" /></view>
+        <text class="grow">我的报名申请</text>
+        <text class="myTotal">{{ myAppsHint }}</text>
         <UniIcons type="right" size="16" color="#697972" />
       </view>
       <view class="heading">
@@ -431,7 +445,7 @@ function clearSearch() {
       <view v-for="a in cancelledList" :key="a.id" class="card item rec cancelled">
         <view class="recTop">
           <text class="recTitle">{{ title(a) }}</text>
-          <text class="pill gray">已撤销</text>
+          <text class="pill" :class="badge(a)[1]">{{ badge(a)[0] }}</text>
         </view>
         <text v-if="a.reason" class="sub">{{ a.reason }}</text>
       </view>
@@ -1025,6 +1039,7 @@ function clearSearch() {
 .personal .rec .metaLine {margin-top:4px;}
 .personal .rec .recGo {white-space:nowrap;}
 .myActivities {display:flex;align-items:center;gap:10px;margin-top:14px;padding:13px 15px;font-size:16px;font-weight:650}
+.myEntry {display:flex;align-items:center;gap:10px;margin-top:12px;padding:13px 15px;font-size:16px;font-weight:650}
 .myCalendar {display:flex;align-items:center;justify-content:center;width:34px;height:34px;background:#e0f6ef;border-radius:11px}
 .myTotal {font-size:14px;font-weight:500;color:var(--muted)}
 </style>

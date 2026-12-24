@@ -5,11 +5,13 @@ import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import QRCode from 'qrcode-generator'
 import AppSheet from '../components/AppSheet.vue'
 import Sprout from '../components/Sprout.vue'
-import { activity, refresh, pullRefresh, loaded, request, write, busy, error, ask, now, title, when, placeOf, cover } from '../service'
+import { activity, refresh, pullRefresh, loaded, request, busy, error, ask, now, title, when, placeOf, cover, go, toast } from '../service'
 const id=ref(''), a=computed(()=>activity(id.value))
 const verifyMode=computed(()=>a.value.attendance_mode==='qr'?'qr':'code')
 const running=computed(()=>a.value.leading && ['in','out'].includes(a.value.status))
 const allowed=computed(()=>a.value.leading && (running.value || a.value.status==='published'))
+const pendingPrompt=ref(0)
+const pendingApps=computed(()=>Math.max(0,Number(a.value.pending_count)||0))
 const seconds=ref(0), image=ref(''), code=ref(''), failure=ref('')
 const path=computed(()=>'/activities/'+encodeURIComponent(id.value))
 const tooEarly=computed(()=>Date.parse(a.value.start_at)-now.value.valueOf()>900000)
@@ -66,10 +68,12 @@ function stop(){
  clearInterval(timer)
  clearInterval(poll)
  clearCode()
+ pendingPrompt.value=0
 }
 onLoad(p=>{id.value=decodeURIComponent(p.id)})
 onShow(async()=>{
  stop()
+ pendingPrompt.value=0
  visible=true
  await refresh()
  if(!visible)return
@@ -84,12 +88,47 @@ function goBack(){
  if(getCurrentPages().length>1) uni.navigateBack()
  else uni.reLaunch({url:'/pages/home'})
 }
+function openReview(){ pendingPrompt.value=0; go('review-applications', id.value) }
+function openReviewFromPrompt(){ pendingPrompt.value=0; go('review-applications', id.value) }
+function closePrompt(){ pendingPrompt.value=0 }
+async function postAction(body, okMsg){
+ if(busy.value)return null
+ busy.value=true
+ try{
+   const d=await request(path.value+'/actions', body, 'POST')
+   await refresh(true)
+   if(body.action==='open'){
+     const expired=Math.max(0,Number(d?.pending_expired)||0)
+     toast(expired>0?`已开场，${expired} 条待审申请已失效`:(okMsg||'已开启签到'))
+   }else toast(okMsg||'操作成功')
+   tick()
+   return d
+ }catch(e){
+   // 开场前仍有待审申请：服务端返回 409 PENDING_APPLICATIONS，交给确认层决定去审核或带 confirm_pending 重发。
+   if(body.action==='open' && !body.confirm_pending && e.code==='PENDING_APPLICATIONS'){
+     pendingPrompt.value=Math.max(1,Number(e.data?.pending_count)||Number(a.value.pending_count)||0)
+     refresh(true).catch(()=>{})
+     return null
+   }
+   toast(e.message||'操作失败，请重试')
+   refresh(true).catch(()=>{})
+   return null
+ }finally{
+   busy.value=false
+ }
+}
+async function confirmPendingOpen(){
+ if(busy.value)return
+ const version=a.value.version
+ pendingPrompt.value=0
+ await postAction({action:'open',version,confirm_pending:true},'已开启签到')
+}
 async function change(){
+ if(busy.value)return
  const x=a.value
  const switching=x.status==='in', left=Math.max(0,x.count-(x.arrived||0)), token=verifyMode.value==='qr'?'二维码':'现场码'
  if(switching && !(await ask('切换到签退？',(left?'还有 '+left+' 人未签到。':'')+'切换后当前'+token+'立即失效。',{confirmText:'切换签退'}))) return
- await write(path.value+'/actions',{action:switching?'switch_out':'open',version:x.version},'POST',switching?'已开启签退':'已开启签到')
- tick()
+ await postAction({action:switching?'switch_out':'open',version:x.version},switching?'已开启签退':'已开启签到')
 }
 </script>
 <template>
@@ -162,13 +201,19 @@ async function change(){
     </template>
 
     <template v-else>
+     <view v-if="a.status==='published' && pendingApps>0" class="pendingBanner" role="button" tabindex="0" hover-class="pendingBannerTap" :hover-start-time="0" @tap="openReview">
+      <UniIcons type="notification" size="16" color="#94522A"/>
+      <text class="grow pendingText">有 {{pendingApps}} 条待审核申请</text>
+      <text class="pendingGo">去审核</text>
+      <UniIcons type="right" size="13" color="#94522A"/>
+     </view>
      <view v-if="tooEarly" class="waitHero">
       <view class="waitIcon"><UniIcons type="calendar" size="26" color="#087a5e"/></view>
       <text class="waitTitle">等待开放签到</text>
       <text class="waitSub">开场前 15 分钟可开启</text>
      </view>
      <view class="liveStrip mellow">
-      <view class="stripStat"><text class="stripK">已报名</text><view class="stripVal"><text class="stripV num">{{a.count}}</text><text class="stripTotal num">/{{a.capacity}} 人</text></view></view>
+      <view class="stripStat"><text class="stripK">已通过</text><view class="stripVal"><text class="stripV num">{{a.count}}</text><text class="stripTotal num">/{{a.capacity}} 人</text></view></view>
       <view class="stripDivider"></view>
       <view class="stripStat"><text class="stripK">场地范围</text><view class="stripVal"><text class="stripV num">{{a.geo_radius_m || 150}}</text><text class="stripTotal">米</text></view></view>
       <view class="stripDivider"></view>
@@ -186,6 +231,18 @@ async function change(){
    <button class="textBtn" @tap="goBack">返回</button>
   </view>
   <Sprout v-else/>
+  <view v-if="pendingPrompt" class="openMask" role="dialog" aria-modal="true" aria-label="待审核申请提醒" @tap="closePrompt" @touchmove.stop>
+   <view class="openPanel" @tap.stop>
+    <view class="openIcon"><UniIcons type="notification" size="24" color="#94522A"/></view>
+    <text class="openTitle">仍有 {{pendingPrompt}} 条待审申请</text>
+    <text class="openDesc">现在开场，剩余 {{pendingPrompt}} 条待审申请将失效，开场后也不能再审核。可先去处理申请，或确认继续开场。</text>
+    <view class="openActs">
+     <button role="button" tabindex="0" class="btn btn-primary openBtn" @tap="openReviewFromPrompt"><UniIcons type="compose" size="16" color="#ffffff"/><text>去审核</text></button>
+     <button role="button" :tabindex="busy ? -1 : 0" :aria-disabled="busy" class="btn btn-ghost openBtn" :disabled="busy" @tap="confirmPendingOpen"><Sprout v-if="busy" small/><text>确认继续开场</text></button>
+     <button role="button" tabindex="0" class="openCancel" @tap="closePrompt">取消</button>
+    </view>
+   </view>
+  </view>
   <AppSheet/>
  </view>
 </template>
@@ -206,6 +263,36 @@ async function change(){
 }
 .fieldPage .budLoading {margin:auto;color:white}
 .fieldPage .loaderBrand {color:white}
+
+/* 待开场：待审申请提醒 + 开场确认层 */
+.pendingBanner {
+ display:flex;align-items:center;gap:8px;margin:0 0 13px;padding:11px 13px;border-radius:16px;
+ background:#f7eadf;border:1px solid #e6ccad;color:#864619;font-size:13.5px;font-weight:650;line-height:1.4;
+ transition:background .16s ease;
+}
+.pendingBanner:active,.pendingBannerTap {background:#f2ddc8}
+.pendingText {min-width:0}
+.pendingGo {flex:none;font-weight:720;color:#8a4c05}
+.openMask {
+ position:fixed;inset:0;z-index:1001;display:flex;align-items:center;justify-content:center;padding:24px;
+ background:rgba(17,22,18,.42);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);animation:openFade .16s ease-out;
+}
+.openPanel {
+ width:min(330px,100%);box-sizing:border-box;padding:22px 18px 16px;border-radius:28px;background:#ffffff;text-align:center;
+ box-shadow:0 16px 42px rgba(9,30,24,.19), inset 0 1px 0 rgba(255,255,255,.85);animation:openPop .24s cubic-bezier(.2,.9,.3,1.04);
+}
+.openIcon {width:54px;height:54px;margin:0 auto 12px;border-radius:18px;display:flex;align-items:center;justify-content:center;background:#f7eadf;box-shadow:0 8px 18px rgba(154,84,38,.12)}
+.openTitle {display:block;font-size:19px;font-weight:760;letter-spacing:-.3px;line-height:1.35;color:var(--ink)}
+.openDesc {display:block;margin-top:8px;font-size:13.5px;line-height:1.62;color:var(--muted);text-align:center}
+.openActs {display:flex;flex-direction:column;gap:9px;margin-top:18px}
+.openActs .openBtn {width:100%;height:48px;border-radius:24px;font-size:15.5px;gap:6px}
+.openCancel {height:40px;margin:0;padding:0;font-size:14px;font-weight:620;color:var(--muted);background:transparent;border-radius:14px}
+@keyframes openFade {from{opacity:0}to{opacity:1}}
+@keyframes openPop {from{opacity:0;transform:scale(.94)}to{opacity:1;transform:scale(1)}}
+@media (prefers-reduced-motion: reduce){
+ .pendingBanner {transition:none}
+ .openMask,.openPanel {animation:none}
+}
 .fieldTitle,.fieldMeta {display:block;text-align:center;overflow-wrap:anywhere}
 .fieldTitle {font-size:18px;font-weight:730;line-height:1.35;color:var(--ink)}
 .fieldMeta {margin:4px 0 14px;font-size:12px;color:var(--muted);line-height:1.45}

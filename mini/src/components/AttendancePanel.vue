@@ -79,7 +79,7 @@ const emptyTitle=computed(()=>{
  if(!x?.id) return '暂无签到签退任务'
  if(x.status==='closed') return '活动已结束'
  if(x.status==='cancelled') return '活动已撤销'
- if(!x.joined) return '你还没有报名这场活动'
+ if(!x.joined) return x.enrollment_state==='pending'?'报名待带队人审核，通过后才能签到':x.enrollment_state==='rejected'?'报名未通过，暂不能签到':x.enrollment_state==='expired'?'报名申请已失效，不能签到':x.enrollment_state==='left'?'报名已退出，不能签到':'你还没有报名这场活动'
  return '暂无签到签退任务'
 })
 const geoState=computed(()=>{
@@ -319,7 +319,7 @@ async function processScan(payload){
  if(!await refresh() || !visible || pending.value || receipt.value)return
  const target=locked.value || selected.value
  const x=activity(payload.activityId)
- if(!x.joined)return issue.value='你尚未报名该活动'
+ if(!x.joined)return issue.value=x.enrollment_state==='pending'?'报名待带队人审核，通过后才能签到':x.enrollment_state==='rejected'?'报名未通过，暂不能签到':x.enrollment_state==='expired'?'报名申请已失效，不能签到':x.enrollment_state==='left'?'报名已退出，不能签到':'你尚未报名该活动'
  if(target && payload.activityId!==target)return issue.value='二维码与本场活动不符'
  if(!stage(x) || payload.stage!==stage(x))return issue.value='二维码已刷新，请扫描当前场次二维码'
  if((x.attendance_mode==='qr'?'qr':'code')!=='qr')return issue.value='本场使用 6 位现场码核验，请输入现场码'

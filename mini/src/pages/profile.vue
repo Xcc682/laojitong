@@ -2,10 +2,17 @@
 import { computed } from 'vue'
 import {onShow} from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
-import {db, me, refresh, ask, logout, error} from '../service'
+import {db, me, refresh, ask, logout, error, go, title, when, badge} from '../service'
 import AppSheet from '../components/AppSheet.vue'
 onShow(() => {
  refresh()
+})
+// 我的报名申请：普通学生本人的报名状态（pending/rejected/left/expired/cancelled/已通过），不混入「我的活动」。
+const myApps = computed(() => {
+ const rank = { pending: 0, active: 1, rejected: 2, left: 3, expired: 4, cancelled: 5 }
+ return db.activities
+  .filter((a) => !a.leading && a.enrollment_state && rank[a.enrollment_state] !== undefined)
+  .sort((x, y) => rank[x.enrollment_state] - rank[y.enrollment_state] || String(x.start_at || '').localeCompare(String(y.start_at || '')))
 })
 const schoolInfo=computed(()=>[
  {label:'姓名',value:db.user?.name,icon:'person'},
@@ -55,6 +62,25 @@ async function switchUser(){
         <text class="infoKey">{{item.label}}</text>
         <text class="infoVal" selectable>{{item.value || '—'}}</text>
       </view>
+    </view>
+
+    <view class="groupHead" id="myApplications">
+      <text class="groupLabel">我的报名申请</text>
+      <text class="groupCount" v-if="myApps.length">{{ myApps.length }} 项</text>
+    </view>
+    <view class="card appList" v-if="myApps.length">
+      <view class="appLine" v-for="a in myApps" :key="a.id" role="button" tabindex="0" hover-class="appLineTap" :hover-start-time="0" @tap="go('detail', a.id)">
+        <view class="appIcon"><UniIcons type="calendar" size="17" color="#087a5e"/></view>
+        <view class="grow appCopy">
+          <text class="appTitle ellipsis">{{ title(a) }}</text>
+          <text class="appTime">{{ when(a) }}</text>
+        </view>
+        <text class="pill" :class="badge(a)[1]">{{ badge(a)[0] }}</text>
+        <UniIcons type="right" size="14" color="#77908a"/>
+      </view>
+    </view>
+    <view class="card appEmpty" v-else>
+      <text class="appEmptyText">暂无报名申请，可在首页选择活动提交申请</text>
     </view>
 
     <view class="groupHead"><text class="groupLabel">账号与身份</text></view>
@@ -141,6 +167,22 @@ async function switchUser(){
  display:flex;align-items:flex-start;gap:10px;margin-top:16px;padding:13px 14px;
  border-radius:20px;background:#eaf6f2;border:1px solid #bfd9d0;
 }
+.groupCount {margin-left:auto;font-size:12px;font-weight:600;color:var(--faint);line-height:1.4}
+.appList.card {padding:0 15px;border-radius:20px;border:1px solid #c3d8d1;box-shadow:0 1px 2px rgba(15,55,43,.04)}
+.appLine {display:flex;align-items:center;gap:10px;min-height:60px;padding:9px 0}
+.appLine + .appLine {border-top:1px solid #e0ebe7}
+.appLine:active,.appLineTap {opacity:.72}
+.profilePage .appIcon {
+ width:32px;height:32px;flex:none;border-radius:11px;display:grid;place-items:center;
+ background:#dff2eb;border:1px solid #b7d4ca;
+}
+.appCopy {display:flex;flex-direction:column;min-width:0}
+.appTitle {display:block;font-size:15px;font-weight:680;color:var(--ink);line-height:1.4}
+.appTime {display:block;margin-top:1px;font-size:11.5px;color:var(--muted);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.appLine .pill {flex:none}
+.appLine .uni-icons {flex:none}
+.appEmpty {margin-top:0;padding:15px;border-radius:20px;border:1px dashed #bcd6ce;background:#f8fbfa;box-shadow:none}
+.appEmptyText {font-size:13px;color:var(--muted);line-height:1.55}
 .privacyIcon {width:30px;height:30px;flex:none;border-radius:10px;display:grid;place-items:center;background:#ffffff;border:1px solid #b7d4ca}
 .privacyTitle {display:block;font-size:13.5px;font-weight:720;color:#1d3330;line-height:1.4}
 .privacyText {display:block;margin-top:3px;font-size:12px;line-height:1.62;color:#42534e}

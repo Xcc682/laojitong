@@ -12,11 +12,9 @@ import {
   fmt,
   refresh, pullRefresh,
   record,
-  action,
-  badge,
+  studentView,
   activity,
-  write,
-  busy,
+  request,
   error,
   ask,
   go,
@@ -25,16 +23,33 @@ import {
   minutes,
   cover,
   loaded,
+  toast,
 } from '../service'
 const id = ref('')
+const submitting = ref('')
+const busy = computed(() => !!submitting.value)
 function openAttendance(mode) {
   go('attendance', id.value, mode)
 }
 const a = computed(() => activity(id.value)),
   r = computed(() => record(id.value)),
-  label = computed(() => action(a.value)),
-  tag = computed(() => badge(a.value))
+  view = computed(() => studentView(a.value)),
+  kind = computed(() => view.value.kind),
+  label = computed(() => view.value.label),
+  tag = computed(() => [view.value.label, view.value.tone])
+const fences = computed(() => {
+  const list = Array.isArray(a.value.fences) ? a.value.fences : []
+  return list
+    .filter((f) => f && Number.isFinite(Number(f.radius_m)))
+    .map((f) => ({ id: String(f.id || ''), name: String(f.name || '活动场地'), radius_m: Math.round(Number(f.radius_m)) }))
+})
 const geoRadius = computed(() => Number(a.value.geo_radius_m) || 150)
+const fenceSummary = computed(() => {
+  const fs = fences.value
+  if (fs.length === 1) return fs[0].name + ' · ' + fs[0].radius_m + ' 米内'
+  if (fs.length > 1) return '共 ' + fs.length + ' 处 · 任一地点范围内'
+  return geoRadius.value + ' 米内 · 现场定位'
+})
 const method = computed(() => (a.value.attendance_mode === 'qr' ? 'qr' : 'code'))
 const target = computed(() => Number(db.rule?.target_minutes || 480))
 const conflict = computed(() =>
@@ -48,15 +63,33 @@ const conflict = computed(() =>
   ),
 )
 const weekday = computed(() => '周' + '日一二三四五六'[new Date(a.value.start_at).getDay()])
-const signupText = computed(() => {
-  const act = a.value
-  if (act.status === 'cancelled') return '活动已撤销，不再接受报名'
-  if (act.status === 'published' && now.value.isBefore(act.deadline))
-    return act.joined
-      ? `已报名 · 截止 ${fmt(act.deadline, 'M月D日 HH:mm')}`
-      : `即日起至 ${fmt(act.deadline, 'M月D日 HH:mm')}`
-  if (act.status === 'in' || act.status === 'out') return '已开场 · 报名已截止'
-  return `已于 ${fmt(act.deadline, 'M月D日 HH:mm')} 截止`
+// 报名区间：展示报名开始–报名结束；旧活动 signup_start=null 视为“发布即开放”。
+const signupRange = computed(() => {
+  const act = a.value,
+    v = view.value
+  const s = act.signup_start,
+    e = act.deadline
+  let text = '—'
+  if (s && e) {
+    const sameDay = fmt(s, 'YYYY-MM-DD') === fmt(e, 'YYYY-MM-DD')
+    text = sameDay
+      ? fmt(s, 'M月D日 HH:mm') + ' – ' + fmt(e, 'HH:mm')
+      : fmt(s, 'M月D日 HH:mm') + ' – ' + fmt(e, 'M月D日 HH:mm')
+  } else if (e) text = '发布即开放 – ' + fmt(e, 'M月D日 HH:mm')
+  else if (s) text = fmt(s, 'M月D日 HH:mm') + ' 起'
+  let hint = '',
+    hot = false
+  if (act.status === 'published') {
+    if (v.phase === 'upcoming') {
+      hint = '尚未开放 · ' + fmt(s, 'M月D日 HH:mm') + ' 开放报名'
+      hot = true
+    } else if (v.phase === 'open') {
+      hint = '报名中'
+      hot = true
+    } else if (v.phase === 'ended') hint = '报名已截止'
+  } else if (act.status === 'in' || act.status === 'out') hint = '报名已截止'
+  else if (act.status === 'closed') hint = '报名已截止'
+  return { text, hint, hot }
 })
 const checkin = computed(() => {
   const act = a.value,
@@ -95,7 +128,7 @@ const checkout = computed(() => {
 const steps = computed(() => {
   const x = r.value,
     act = a.value
-  if (!act.joined && !x) return []
+  if (!view.value.active && !x) return []
   const st = act.status,
     doneIn = !!x?.in_at,
     doneOut = !!x?.out_at
@@ -147,64 +180,183 @@ const stageHint = computed(() => {
   if (x?.status === 'active' && doneIn && !doneOut && a.value.status !== 'out') return '已签到 · 等待带队人切换签退'
   if (x?.status === 'active' && doneIn && doneOut) return '已签退 · 等待管理员确认任务完成'
   const cur = st.find((s) => s.s === 'now')
-  if (cur)
-    return cur.k === '签到' || cur.k === '签退'
-      ? `到达现场后${cur.k}，核验 ${geoRadius.value} 米内定位`
-      : '当前环节：' + cur.k
+  if (cur) {
+    if (cur.k !== '签到' && cur.k !== '签退') return '当前环节：' + cur.k
+    if (fences.value.length > 1) return `到达现场后${cur.k}，在任一签到地点范围内定位`
+    const scope =
+      fences.value.length === 1 ? `「${fences.value[0].name}」${fences.value[0].radius_m} 米内` : `${geoRadius.value} 米内`
+    return `到达现场后${cur.k}，核验${scope}定位`
+  }
   const miss = st.find((s) => s.s === 'miss')
   if (miss) return `${miss.k}未采集 · 结场后可申请核对`
   if (st.every((s) => s.s === 'done')) return '已完成认定'
-  return '报名成功，等待活动开场'
+  return '报名已通过，等待活动开场'
 })
+// 底部操作栏：只依据 studentView 的同一套状态判断。
 const bar = computed(() => {
-  const l = label.value
-  if (l === '我带队') return 'field'
-  if (l === '可报名') return conflict.value ? '' : 'join'
-  if (l === '去签到' || l === '去签退') return 'attend'
-  if (a.value.joined && a.value.status === 'published' && now.value.isBefore(a.value.deadline)) return 'cancel'
-  if (a.value.status === 'closed' && r.value) return 'record'
+  const v = view.value,
+    act = a.value
+  if (v.kind === 'leading') return 'field'
+  if (v.kind === 'upcoming') return 'upcoming'
+  if (v.kind === 'pending') return 'pending'
+  if (v.canApply && !conflict.value) return v.reapply ? 'reapply' : 'join'
+  if (v.canCancel) return 'cancel'
+  if (v.kind === 'active' && (v.label === '去签到' || v.label === '去签退')) return 'attend'
+  if (act.status === 'closed' && r.value) return 'record'
   return ''
 })
 const barNote = computed(() => {
-  if (!a.value.joined || bar.value) return ''
-  const l = label.value
-  if (l === '已签到')
-    return r.value?.geo_in?.status === 'ok' ? '已签到 · 定位已记录 · 等待带队人切换签退' : '已签到 · 等待带队人切换签退'
-  if (l === '已签退')
-    return r.value?.geo_out?.status === 'ok' ? '已签退 · 定位已记录 · 等待管理员确认' : '已签退 · 等待管理员确认'
-  if (l === '已报名') return '已报名 · 等待活动开场'
-  if (l === '缺签到' || l === '缺签退') return l + ' · 结场后可申请核对'
+  if (bar.value) return ''
+  const v = view.value,
+    act = a.value,
+    x = r.value
+  if (v.kind === 'active') {
+    if (act.status === 'in') {
+      if (v.label === '已签到')
+        return x?.geo_in?.status === 'ok' ? '已签到 · 定位已记录 · 等待带队人切换签退' : '已签到 · 等待带队人切换签退'
+      return ''
+    }
+    if (act.status === 'out') {
+      if (v.label === '已签退')
+        return x?.geo_out?.status === 'ok' ? '已签退 · 定位已记录 · 等待管理员确认' : '已签退 · 等待管理员确认'
+      if (v.label === '缺签到') return '缺签到 · 结场后可申请核对'
+      return ''
+    }
+    if (act.status === 'published' && !v.canCancel) return '已报名 · 报名已截止，不能取消报名，等待活动开场'
+    return ''
+  }
+  if (v.kind === 'rejected') {
+    if (act.status === 'in' || act.status === 'out') return '未通过 · 未进入正式名单'
+    if (v.phase === 'open' && v.full) return '未通过 · 名额已满，暂不可重新申请'
+    if (v.phase === 'ended') return '未通过 · 报名已截止'
+    return ''
+  }
+  if (v.kind === 'left') {
+    const l = v.label
+    if (act.status === 'in' || act.status === 'out') return l + ' · 未进入正式名单'
+    if (v.phase === 'open' && v.full) return l + ' · 名额已满，暂不可重新申请'
+    if (v.phase === 'ended') return l + ' · 报名已截止'
+    return ''
+  }
+  if (v.kind === 'expired')
+    return ['in', 'out', 'closed'].includes(act.status) ? '报名申请已失效，未进入正式名单' : '报名申请已失效'
+  if (v.kind === 'full') return '名额已满 · 有人取消报名后可再申请'
+  if (v.kind === 'ended') return '报名已截止'
+  if (v.kind === 'started') return '报名已截止，未进入正式名单'
   return ''
 })
+const noteWarn = computed(
+  () => ['缺签到', '缺签退'].includes(label.value) || ['rejected', 'expired'].includes(kind.value),
+)
 const closedTip = computed(() => {
-  if (a.value.leading || a.value.joined || a.value.status !== 'closed') return ''
-  return '活动已结束，未报名或已退出的学生不计入本次劳动时长'
+  if (view.value.leading || view.value.active || a.value.status !== 'closed') return ''
+  return '活动已结束，未报名或未通过的学生不计入本次劳动时长'
 })
-async function join(active) {
+const enrollPath = () => '/activities/' + encodeURIComponent(id.value) + '/enrollment'
+const staleToast = () => toast('报名状态已变更，已为你刷新最新状态')
+
+async function apply() {
+  if (busy.value) return
+  submitting.value = 'apply'
+  try {
+    const d = await request(enrollPath(), { active: true }, 'PUT')
+    if (d.already === true && d.enrollment_state === 'active') toast('你已通过审核，当前为已报名')
+    else if (d.enrollment_state === 'pending') toast('已提交，等待带队人审核')
+    else toast('报名状态已更新')
+    await refresh(true)
+  } catch (e) {
+    if (e.code === 'STATE_CHANGED' || e.code === 'STALE_VERSION') {
+      await refresh(true)
+      staleToast()
+      return
+    }
+    toast(e.message || '提交失败，请重试')
+    await refresh(true)
+  } finally {
+    submitting.value = ''
+  }
+}
+async function withdraw() {
+  if (busy.value) return
+  const cur = a.value
+  if (cur.enrollment_state !== 'pending') {
+    await refresh(true)
+    staleToast()
+    return
+  }
+  submitting.value = 'withdraw'
+  const body = { active: false, expected_state: 'pending' }
+  if (cur.enrollment_version != null) body.version = cur.enrollment_version
+  try {
+    const d = await request(enrollPath(), body, 'PUT')
+    if (d.already === true) toast(d.enrollment_state === 'left' && d.enrollment_action === 'withdraw' ? '已撤回申请' : '报名状态已更新')
+    else if (d.enrollment_state === 'left' && d.enrollment_action === 'withdraw') toast('已撤回申请，可在报名截止前重新申请')
+    else toast('报名状态已更新')
+    await refresh(true)
+  } catch (e) {
+    if (e.code === 'STATE_CHANGED' || e.code === 'STALE_VERSION') {
+      await refresh(true)
+      staleToast()
+      return
+    }
+    toast(e.message || '撤回失败，请重试')
+    await refresh(true)
+  } finally {
+    submitting.value = ''
+  }
+}
+async function cancelEnroll() {
+  if (busy.value) return
+  const cur = a.value
+  if (!(cur.enrollment_state === 'active' || cur.joined === true)) {
+    await refresh(true)
+    staleToast()
+    return
+  }
   if (
-    !active &&
-    !(await ask('取消报名？', title(a.value) + ' · ' + when(a.value) + '\n取消后名额将让给其他同学，开场前可重新报名。', {
+    !(await ask('取消报名？', title(cur) + ' · ' + when(cur) + '\n取消后名额将让给其他同学，报名截止前可重新申请。', {
       confirmText: '取消报名',
       cancelText: '再想想',
       confirmKind: 'danger',
     }))
   )
     return
-  await write(
-    '/activities/' + id.value + '/enrollment',
-    { active },
-    'PUT',
-    active ? '报名成功' : '已取消报名',
-  )
+  submitting.value = 'cancel'
+  const body = { active: false, expected_state: 'active' }
+  if (cur.enrollment_version != null) body.version = cur.enrollment_version
+  try {
+    const d = await request(enrollPath(), body, 'PUT')
+    if (d.already === true) toast(d.enrollment_state === 'left' && d.enrollment_action === 'cancel' ? '已取消报名' : '报名状态已更新')
+    else if (d.enrollment_state === 'left' && d.enrollment_action === 'cancel') toast('已取消报名')
+    else toast('报名状态已更新')
+    await refresh(true)
+  } catch (e) {
+    if (e.code === 'STATE_CHANGED' || e.code === 'STALE_VERSION') {
+      await refresh(true)
+      staleToast()
+      return
+    }
+    toast(e.message || '取消失败，请重试')
+    await refresh(true)
+  } finally {
+    submitting.value = ''
+  }
 }
 function geoHelp() {
+  const fs = fences.value
+  const scope =
+    fs.length > 1
+      ? `本场设有 ${fs.length} 处签到地点（${fs.map((f) => f.name + ' ' + f.radius_m + ' 米内').join('、')}），在任一地点范围内定位即可。`
+      : fs.length === 1
+        ? `本场签到地点为「${fs[0].name}」，须在 ${fs[0].radius_m} 米内定位。`
+        : `须在场地 ${geoRadius.value} 米内定位。`
   askSheet({
     title: '现场核验规则',
     icon: 'location',
     tone: 'pine',
     points: [
       `本场使用${method.value === 'qr' ? '动态二维码，每 15 秒刷新，只能扫码' : ' 6 位现场码，只能手动输入'}。`,
-      `须在场地 ${geoRadius.value} 米内定位，签到和签退都会校验；定位只在核验时获取，不持续追踪。`,
+      scope + '签到和签退都会校验；定位只在核验时获取，不持续追踪。',
       '超出范围或定位异常会被拦截，不处罚，可到现场重试；漏记可在结场后申请核对。',
     ],
     confirmText: '知道了',
@@ -244,25 +396,34 @@ onPullDownRefresh(pullRefresh)
         <view class="orgLine">{{ a.college_name || '学院' }} · {{ a.owner_name || '管理员' }} 发布</view>
         <view class="facts">
           <view class="factRow" aria-label="活动时间">
-            <UniIcons type="calendar" size="19" color="#087a5e"/>
+            <UniIcons type="calendar" size="19" color="#087a5e" />
             <view class="dateGroup grow num">
               <text>{{ fmt(a.start_at, 'M月D日') }} {{ weekday }}</text>
               <text>{{ fmt(a.start_at, 'HH:mm') }}–{{ fmt(a.end_at, 'HH:mm') }}</text>
             </view>
             <text class="factHint">最长 {{ minutes(a) }} 分钟</text>
           </view>
+          <view class="factRow" aria-label="报名时间">
+            <view class="deadlineClock" aria-hidden="true"></view>
+            <view class="grow signupCol">
+              <text class="num signupText">{{ signupRange.text }}</text>
+              <text v-if="signupRange.hint" class="signupHint" :class="{ hot: signupRange.hot }">{{ signupRange.hint }}</text>
+            </view>
+          </view>
           <view class="factRow" aria-label="活动地点">
-            <UniIcons type="location" size="19" color="#087a5e"/>
+            <UniIcons type="location" size="19" color="#087a5e" />
             <text class="grow" selectable>{{ placeOf(a) }}</text>
           </view>
-          <view class="factRow" aria-label="报名名额">
-            <UniIcons type="staff" size="19" color="#087a5e"/>
-            <text class="grow">已报 {{ a.count }} / {{ a.capacity }} 人</text>
-            <text class="factHint slots" v-if="bar !== 'join' && a.status === 'published' && now.isBefore(a.deadline)">{{a.count < a.capacity ? '剩余 '+(a.capacity-a.count)+' 席' : '名额已满'}}</text>
+          <view class="factRow" aria-label="签到地点" v-if="fences.length">
+            <UniIcons type="flag" size="19" color="#087a5e" />
+            <view class="grow fenceFacts">
+              <text v-for="f in fences" :key="f.id" class="fenceFact">{{ f.name }} · {{ f.radius_m }} 米内</text>
+            </view>
           </view>
-          <view class="factRow" v-if="a.status === 'published' && now.isBefore(a.deadline)">
-            <view class="deadlineClock" aria-hidden="true"></view>
-            <text class="grow">{{fmt(a.deadline, 'M月D日 HH:mm')}} 截止报名</text>
+          <view class="factRow" aria-label="报名名额">
+            <UniIcons type="staff" size="19" color="#087a5e" />
+            <text class="grow">已通过 {{ a.count }} / {{ a.capacity }} 人</text>
+            <text class="factHint slots">{{ view.seatLeft > 0 ? '剩余 ' + view.seatLeft + ' 席' : '名额已满' }}</text>
           </view>
         </view>
       </view>
@@ -272,13 +433,19 @@ onPullDownRefresh(pullRefresh)
         <text class="grow">活动已撤销{{ a.reason ? '：' + a.reason : '' }}</text>
       </view>
 
-      <view v-if="label === '可报名' && conflict" class="notice conflict noticeBlock" role="button" tabindex="0" @tap="go('detail', conflict.id)">
+      <view v-if="view.canApply && conflict" class="notice conflict noticeBlock" role="button" tabindex="0" @tap="go('detail', conflict.id)">
         <UniIcons type="info" size="16" color="#94522A" />
         <text class="grow">与「{{ title(conflict) }}」时间冲突 · {{ when(conflict) }}</text>
         <UniIcons type="right" size="14" color="#94522A" />
       </view>
+      <view v-if="a.leading && a.status === 'published' && (a.pending_count || 0) > 0" class="notice noticeBlock blue leaderNotice" role="button" tabindex="0" @tap="go('review-applications', a.id)">
+        <UniIcons type="notification" size="16" color="#08644d" />
+        <text class="grow">有 {{ a.pending_count }} 条待审核申请</text>
+        <text class="link">去审核</text>
+        <UniIcons type="right" size="14" color="#08644d" />
+      </view>
       <view v-if="closedTip" class="closedTip">{{ closedTip }}</view>
-      <view v-if="(a.joined || r) && a.status !== 'cancelled'" class="joinCard fade-up">
+      <view v-if="(view.active || r) && a.status !== 'cancelled'" class="joinCard fade-up">
         <text v-if="stageHint && !barNote" class="joinHint">{{ stageHint }}</text>
         <view class="steps">
           <view v-for="s in steps" :key="s.k" class="step" :class="[s.s, { 'line-on': s.line }]">
@@ -294,7 +461,7 @@ onPullDownRefresh(pullRefresh)
 
       <view class="infoBlock taskBlock fade-up">
         <view class="infoHead">
-          <view class="infoIcon"><UniIcons type="list" size="17" color="#087a5e"/></view>
+          <view class="infoIcon"><UniIcons type="list" size="17" color="#087a5e" /></view>
           <text class="infoTitle">劳动任务</text>
         </view>
         <text class="infoBody">{{ a.task }}</text>
@@ -302,7 +469,7 @@ onPullDownRefresh(pullRefresh)
 
       <view class="infoBlock standardBlock fade-up">
         <view class="infoHead">
-          <view class="infoIcon"><UniIcons type="checkbox-filled" size="17" color="#087a5e"/></view>
+          <view class="infoIcon"><UniIcons type="checkbox-filled" size="17" color="#087a5e" /></view>
           <text class="infoTitle">完成标准</text>
         </view>
         <text class="infoBody">{{ a.standard }}</text>
@@ -310,7 +477,7 @@ onPullDownRefresh(pullRefresh)
 
       <view v-if="a.notes" class="infoBlock notesBlock fade-up">
         <view class="infoHead">
-          <view class="infoIcon amber"><UniIcons type="info" size="17" color="#94522A"/></view>
+          <view class="infoIcon amber"><UniIcons type="info" size="17" color="#94522A" /></view>
           <text class="infoTitle">补充安排</text>
         </view>
         <text class="infoBody">{{ a.notes }}</text>
@@ -318,12 +485,8 @@ onPullDownRefresh(pullRefresh)
 
       <view v-if="a.status !== 'cancelled'" class="infoBlock timeCard fade-up">
         <view class="infoHead">
-          <view class="infoIcon"><UniIcons type="calendar" size="17" color="#087a5e"/></view>
+          <view class="infoIcon"><UniIcons type="calendar" size="17" color="#087a5e" /></view>
           <text class="infoTitle">考勤与认定</text>
-        </view>
-        <view class="pair" v-if="a.status !== 'published' || !now.isBefore(a.deadline)">
-          <text class="pk">报名时间</text>
-          <view class="pvWrap"><text class="pv">{{ signupText }}</text></view>
         </view>
         <view class="pair">
           <text class="pk">签到时间</text>
@@ -347,14 +510,17 @@ onPullDownRefresh(pullRefresh)
           </view>
         </view>
         <view class="pair geoPair" role="button" tabindex="0" @tap="geoHelp">
-          <text class="pk">定位核验</text>
+          <text class="pk">核验地点</text>
           <view class="pvWrap">
             <view class="geoLineHead">
               <view class="geoAim"><view class="geoAimDot"></view></view>
-              <text class="pv">{{ a.geo_radius_m || 150 }} 米内 · 现场定位</text>
+              <text class="pv">{{ fenceSummary }}</text>
               <UniIcons type="right" size="11" color="#67716d" />
             </view>
-            <text class="ps">签到或签退时定位，不持续追踪</text>
+            <view v-if="fences.length > 1" class="fenceChips">
+              <text v-for="f in fences" :key="f.id" class="fenceChip">{{ f.name }} · {{ f.radius_m }} 米内</text>
+            </view>
+            <text class="ps">{{ fences.length > 1 ? '签到或签退在任一地点范围内即可，定位不持续追踪' : '签到或签退时定位，不持续追踪' }}</text>
           </view>
         </view>
         <view class="pair">
@@ -376,15 +542,26 @@ onPullDownRefresh(pullRefresh)
       <text>活动可能已结束下架，或不在当前账号可见范围</text>
     </view>
 
-    <view v-if="bar" class="actionbar">
+    <view v-if="bar || barNote" class="actionbar">
       <view class="actionbar-inner">
         <button role="button" tabindex="0" v-if="bar === 'field'" class="btn btn-primary" @tap="go('field', a.id)">现场管理</button>
-        <template v-else-if="bar === 'join'">
-          <view class="seatCount">剩余 <text class="num">{{ a.capacity - a.count }}</text> 席</view>
-          <button role="button" :tabindex="(busy) ? -1 : 0" :aria-disabled="!!(busy)" class="btn btn-primary enrollBtn" :disabled="busy" @tap="join(true)"><Sprout v-if="busy" small/>立即报名</button>
+        <template v-else-if="bar === 'upcoming'">
+          <view class="seatCount soon"><text class="num">{{ fmt(a.signup_start, 'M月D日 HH:mm') }}</text><text> 开放报名</text></view>
+          <button role="button" tabindex="-1" aria-disabled="true" class="btn btn-primary enrollBtn soonBtn" disabled>报名未开放</button>
+        </template>
+        <template v-else-if="bar === 'pending'">
+          <view class="bar-note pendingNote">
+            <UniIcons type="notification" size="17" color="#94522A" />
+            <text>待带队人审核</text>
+          </view>
+          <button role="button" :tabindex="busy ? -1 : 0" :aria-disabled="busy" class="btn btn-ghost side-btn" :disabled="busy" @tap="withdraw"><Sprout v-if="busy" small />撤回申请</button>
+        </template>
+        <template v-else-if="bar === 'join' || bar === 'reapply'">
+          <view class="seatCount">剩余 <text class="num">{{ view.seatLeft }}</text> 席</view>
+          <button role="button" :tabindex="busy ? -1 : 0" :aria-disabled="busy" class="btn btn-primary enrollBtn" :disabled="busy" @tap="apply"><Sprout v-if="busy" small />{{ bar === 'reapply' ? '重新申请' : '申请报名' }}</button>
         </template>
         <template v-else-if="bar === 'cancel'">
-          <button role="button" tabindex="0" class="btn btn-ghost" :loading="busy" @tap="join(false)">取消报名</button>
+          <button role="button" :tabindex="busy ? -1 : 0" :aria-disabled="busy" class="btn btn-ghost" :disabled="busy" @tap="cancelEnroll"><Sprout v-if="busy" small />取消报名</button>
         </template>
         <template v-else-if="bar === 'record'">
           <button role="button" tabindex="0" class="btn btn-primary" @tap="go('record', r.id)">查看劳动记录</button>
@@ -397,16 +574,8 @@ onPullDownRefresh(pullRefresh)
             <UniIcons type="compose" color="#ffffff" size="20" />输入现场码
           </button>
         </template>
-      </view>
-    </view>
-    <view v-else-if="barNote" class="actionbar">
-      <view class="actionbar-inner">
-        <view class="bar-note">
-          <UniIcons
-            :type="label === '缺签到' || label === '缺签退' ? 'info' : 'checkbox-filled'"
-            size="17"
-            :color="label === '缺签到' || label === '缺签退' ? '#94522A' : '#087a5e'"
-          />
+        <view v-else class="bar-note">
+          <UniIcons :type="noteWarn ? 'info' : 'checkbox-filled'" size="17" :color="noteWarn ? '#94522A' : '#087a5e'" />
           <text>{{ barNote }}</text>
         </view>
       </view>
@@ -446,6 +615,12 @@ onPullDownRefresh(pullRefresh)
 .factRow { display: flex; gap: 10px; padding: 12px 0; font-size: 15px; line-height: 22px; align-items: flex-start; overflow-wrap: anywhere; }
 .factRow + .factRow { border-top: 1px solid #e0ebe7; }
 .factRow .uni-icons { flex: none; line-height: 22px; }
+.signupText { font-weight: 620; font-size: 14.5px; line-height: 1.5; }
+.signupCol { display: flex; flex-direction: column; gap: 1px; }
+.signupHint { font-size: 12px; line-height: 1.45; color: var(--muted); }
+.signupHint.hot { color: var(--blue); font-weight: 650; }
+.fenceFacts { display: flex; flex-direction: column; gap: 2px; }
+.fenceFact { display: block; font-size: 14.5px; font-weight: 620; line-height: 1.5; color: var(--ink); }
 .deadlineClock {
   box-sizing: border-box; flex: none; width: 16px; height: 16px; border: 1.5px solid #087a5e;
   border-radius: 50%; margin: 3px 1.5px; position: relative;
@@ -459,6 +634,8 @@ onPullDownRefresh(pullRefresh)
 .factHint.slots { color: var(--blue); font-weight: 650; }
 
 .noticeBlock { margin: 0 0 12px; }
+.noticeBlock .link { flex: none; color: inherit; }
+.leaderNotice { color: #08644d; }
 .closedTip { margin: 4px 2px 0; font-size: 12px; color: var(--muted); text-align: center; }
 
 .joinCard { padding: 15px 10px 14px; border-radius: 20px; background: #e5f5ef; border: 1px solid #b3d8ca; margin: 0 0 14px; }
@@ -514,17 +691,27 @@ onPullDownRefresh(pullRefresh)
 }
 @keyframes geoPing { 0% { transform: scale(1); opacity: 0.7; } 75%, 100% { transform: scale(1.75); opacity: 0; } }
 .geoAimDot { width: 6px; height: 6px; border-radius: 50%; background: #0b8a68; box-shadow: 0 0 0 3px rgba(8, 122, 94, 0.14); }
+.fenceChips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.fenceChip {
+  display: inline-block; padding: 2px 8px; border-radius: 999px; background: #e9f5f1;
+  border: 1px solid #b9d6cc; color: #0a6d55; font-size: 12px; font-weight: 620; line-height: 1.5;
+}
 
 .detailFoot { margin: 18px 2px 0; text-align: center; font-size: 11px; color: var(--faint); letter-spacing: 0.02em; }
 .detailEmpty { margin-top: 14vh; }
 
+.actionbar .side-btn { width: auto; flex: 0 0 auto; }
+.bar-note.pendingNote { color: var(--amber); font-weight: 650; font-size: 14px; gap: 6px; white-space: nowrap; }
 .actionbar-inner .btn.enrollBtn {
   flex: 0 0 55%; max-width: 235px; height: 46px; margin: 0; padding: 0 12px; border-radius: 99px;
   color: var(--control-text); background: var(--control-fill); box-shadow: var(--control-edge);
   font-size: 16px; font-weight: 690;
 }
 .actionbar-inner .btn.enrollBtn:active { background: #076c53; }
-.seatCount { flex: 1; display: flex; align-items: baseline; gap: 5px; padding-left: 4px; color: var(--muted); font-size: 14px; }
+.actionbar-inner .btn.enrollBtn.soonBtn { flex: 0 0 50%; font-size: 15px; }
+.seatCount { flex: 1; display: flex; align-items: baseline; gap: 5px; padding-left: 4px; color: var(--muted); font-size: 14px; min-width: 0; }
+.seatCount.soon { align-items: center; flex-wrap: wrap; gap: 2px 4px; font-size: 13px; line-height: 1.35; }
+.seatCount.soon .num { font-size: 14px; font-weight: 700; color: var(--ink); }
 .seatCount .num { font-size: 21px; font-weight: 700; color: var(--ink); }
 
 @media (max-width: 365px) {

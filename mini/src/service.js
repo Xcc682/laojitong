@@ -138,35 +138,113 @@ export const tone = (s) =>
     approved: 'green',
     rejected: 'gray',
   })[s] || 'gray'
-export function action(a) {
-  const r = record(a.id)
-  if (a.status === 'cancelled') return '已撤销'
-  if (a.status === 'closed') return r ? status[r.status] : '已结束'
-  if (a.leading) return '我带队'
-  if (a.joined) {
-    if (a.status === 'in') return r?.in_at ? '已签到' : '去签到'
-    if (a.status === 'out') return r?.out_at ? '已签退' : r?.in_at ? '去签退' : '缺签到'
-    return '已报名'
+// 报名区间与状态：与 contracts/api.md 及服务端写入保持同一边界。
+// 旧活动 signup_start=null 视为“发布即开放”，绝不把 deadline 当作开始时间。
+const ms = (t) => (typeof t === 'number' ? t : t && typeof t.valueOf === 'function' ? t.valueOf() : Date.now())
+export function signupPhase(a, at = now.value) {
+  if (!a || a.status !== 'published') return 'closed'
+  const t = ms(at)
+  const start = a.signup_start ? Date.parse(a.signup_start) : NaN
+  const end = a.deadline ? Date.parse(a.deadline) : NaN
+  if (Number.isFinite(start) && t < start) return 'upcoming'
+  if (!Number.isFinite(end) || t >= end) return 'ended'
+  return 'open'
+}
+export const leftLabel = (a) => (a?.enrollment_action === 'withdraw' ? '已撤回' : '已取消报名')
+// studentView 是学生端唯一的状态判断来源：卡片、详情、首页筛选、我的报名申请与快捷签到资格共用。
+// 学生状态以 enrollment_state + enrollment_action + joined（仅 active 为 true）为准。
+export function studentView(a, at = now.value) {
+  const view = {
+    kind: 'none',
+    label: '',
+    tone: 'gray',
+    phase: 'closed',
+    leading: false,
+    active: false,
+    enroll: '',
+    action: null,
+    canApply: false,
+    canWithdraw: false,
+    canCancel: false,
+    canAttend: false,
+    reapply: false,
+    full: false,
+    seatLeft: 0,
   }
-  if (a.status !== 'published' || !now.value.isBefore(a.deadline)) return '已截止'
-  return a.count >= a.capacity ? '已满员' : '可报名'
+  if (!a || !a.id) return view
+  const r = record(a.id)
+  const es = a.enrollment_state || ''
+  const ea = a.enrollment_action || null
+  const active = es === 'active' || a.joined === true
+  const leading = !!a.leading
+  const capacity = Math.max(0, Number(a.capacity) || 0)
+  const approved = Math.max(0, Number(a.count) || 0)
+  const seatLeft = Math.max(0, capacity - approved)
+  const phase = signupPhase(a, at)
+  Object.assign(view, {
+    enroll: es,
+    action: ea,
+    leading,
+    active,
+    phase,
+    seatLeft,
+    full: capacity > 0 && seatLeft <= 0,
+    canWithdraw: a.status === 'published' && es === 'pending',
+    canCancel: a.status === 'published' && active && phase === 'open',
+  })
+  const openSeat = phase === 'open' && !view.full
+  if (a.status === 'draft') return Object.assign(view, { kind: 'draft', label: '草稿' })
+  if (a.status === 'cancelled') return Object.assign(view, { kind: 'cancelled', label: '活动已撤销' })
+  if (a.status === 'closed') {
+    return Object.assign(
+      view,
+      r ? { kind: 'closed', label: status[r.status] || '已结束', tone: tone(r.status) } : { kind: 'closed', label: '已结束' },
+    )
+  }
+  if (leading) return Object.assign(view, { kind: 'leading', label: '我带队', tone: 'blue' })
+  if (a.status === 'in' || a.status === 'out') {
+    if (active) {
+      Object.assign(view, { kind: 'active', canAttend: true })
+      if (a.status === 'in') {
+        return r?.in_at
+          ? Object.assign(view, { label: '已签到', tone: 'blue' })
+          : Object.assign(view, { label: '去签到', tone: 'amber' })
+      }
+      if (r?.out_at) return Object.assign(view, { label: '已签退', tone: 'blue' })
+      if (r?.in_at) return Object.assign(view, { label: '去签退', tone: 'amber' })
+      return Object.assign(view, { label: '缺签到', tone: 'red' })
+    }
+    if (es === 'pending') return Object.assign(view, { kind: 'pending', label: '待带队人审核', tone: 'amber' })
+    if (es === 'rejected') return Object.assign(view, { kind: 'rejected', label: '未通过', tone: 'red' })
+    if (es === 'left') return Object.assign(view, { kind: 'left', label: leftLabel(a), tone: 'gray' })
+    if (es === 'expired') return Object.assign(view, { kind: 'expired', label: '已失效', tone: 'gray' })
+    if (es === 'cancelled') return Object.assign(view, { kind: 'cancelled', label: '活动已撤销', tone: 'gray' })
+    return Object.assign(view, { kind: 'started', label: a.status === 'in' ? '签到中' : '签退中', tone: 'blue' })
+  }
+  // status === 'published'
+  if (es === 'pending') return Object.assign(view, { kind: 'pending', label: '待带队人审核', tone: 'amber' })
+  if (active) return Object.assign(view, { kind: 'active', label: '已报名', tone: 'blue' })
+  if (es === 'rejected')
+    return Object.assign(view, { kind: 'rejected', label: '未通过', tone: 'red', canApply: openSeat, reapply: openSeat })
+  if (es === 'left')
+    return Object.assign(view, { kind: 'left', label: leftLabel(a), tone: 'gray', canApply: openSeat, reapply: openSeat })
+  if (es === 'expired') return Object.assign(view, { kind: 'expired', label: '已失效', tone: 'gray' })
+  if (es === 'cancelled') return Object.assign(view, { kind: 'cancelled', label: '活动已撤销', tone: 'gray' })
+  if (phase === 'upcoming') return Object.assign(view, { kind: 'upcoming', label: '未开放', tone: 'blue' })
+  if (phase === 'open') {
+    return view.full
+      ? Object.assign(view, { kind: 'full', label: '已满员', tone: 'amber' })
+      : Object.assign(view, { kind: 'open', label: '可报名', tone: 'green', canApply: true })
+  }
+  return Object.assign(view, { kind: 'ended', label: '已截止', tone: 'gray' })
+}
+export function action(a) {
+  return a && a.id ? studentView(a).label : ''
 }
 export function badge(a) {
-  const r = record(a.id)
-  if (a.status === 'cancelled') return ['已撤销', 'gray']
-  if (a.status === 'draft') return ['草稿', 'gray']
-  if (a.leading && a.status !== 'closed') return ['我带队','blue']
-  if (a.status === 'closed') return r ? [status[r.status], tone(r.status)] : ['已结束', 'gray']
-  if (a.joined) {
-    if (a.status === 'in') return r?.in_at ? ['已签到', 'blue'] : ['待签到', 'amber']
-    if (a.status === 'out') return r?.out_at ? ['已签退', 'blue'] : r?.in_at ? ['待签退', 'amber'] : ['缺签到', 'red']
-    return ['已报名', 'blue']
-  }
-  if (a.status === 'in') return ['签到中', 'blue']
-  if (a.status === 'out') return ['签退中', 'blue']
-  if (!now.value.isBefore(a.deadline)) return ['已截止', 'gray']
-  if (a.count >= a.capacity) return ['已满员', 'amber']
-  return ['可报名', 'green']
+  if (!a || !a.id) return ['', 'gray']
+  const v = studentView(a)
+  return [v.label, v.tone]
 }
 let openingPage = false
 export function go(name, id = '', mode = '') {

@@ -431,7 +431,8 @@ textarea {
   line-height:1.2;
   white-space:nowrap;
   margin:0;
-  flex-shrink: 0;
+  flex: 0 0 auto;
+  width: auto;
   height: 52px;
   padding: 0 17px;
   border-radius: 18px;
