@@ -7,7 +7,7 @@ import FloatingTabs from '../components/FloatingTabs.vue'
 import AppSheet from '../components/AppSheet.vue'
 import Sprout from '../components/Sprout.vue'
 import {askSheet} from '../sheet'
-import {go,activity,db,record,fmt,placeOf,when,refresh,request,locate,busy,error,toast,parseScanPayload,cover} from '../service'
+import {go,activity,db,record,fmt,placeOf,when,refresh,request,locate,busy,error,toast,parseScanPayload,cover,fencesOf,legacyGeoRadius} from '../service'
 import {locateNotice,serverNotice} from '../attendanceNotices'
 // #ifdef H5
 import {readCamera} from '../h5Scanner'
@@ -19,37 +19,64 @@ const emit=defineEmits(['leave'])
 const dockOrigin=ref()
 const fromNav=ref(false),ready=ref(false),locked=ref(''),selected=ref(''),code=ref(''),focused=ref(false)
 const progress=ref(''),issue=ref(''),geoNotice=ref(null),receipt=ref(null),camera=ref(false)
-let visible=false, timer, reader, first=true, mode, attempt=0, lastMethod='manual'
-// 进入待签场次时取一次定位作为预览。只在短时间内复用，核验失败、后台切换或重试后重新定位。
+let visible=false, timer, reader, first=true, mode, attempt=0
+// 定位预览与提交共用一次 fix：仅同一账号、同一活动、同一阶段且 10 秒内的定位可被手动提交复用。
+// 扫码提交不复用扫码前的定位；切换活动/阶段、后台返回、提交失败后的重试都会重新定位。
+const REUSE_FIX_MS=10000
 const position=ref(null),locating=ref(false),problem=ref('')
-let fixRequest,fixTime=0,fixVersion=0,queuedScan
-function positionOnce(){
- if(fixRequest)return fixRequest
- const version=++fixVersion
+let fix=null,fixTask=null,locateToken=0,queuedScan
+function currentId(){return locked.value||selected.value||''}
+function contextNow(){return {owner:db.user?.id||'',activityId:currentId(),phase:kind.value||''}}
+function sameContext(ctx){const c=contextNow();return !!ctx && ctx.owner===c.owner && ctx.activityId===c.activityId && ctx.phase===c.phase}
+function fixUsable(ctx){
+ const t=Date.now()
+ return !!fix && fix.owner===ctx.owner && fix.activityId===ctx.activityId && fix.phase===ctx.phase && t>=fix.at && t-fix.at<REUSE_FIX_MS
+}
+function locateProblem(e){return e?.code==='INSECURE'?'定位需要 HTTPS':e?.code==='PERMISSION'?'定位权限未开启':'暂时无法定位'}
+// 作废旧 fix 与在途定位的结果回写；clearDisplay=false 时仅保留地图展示（例如已出回执）。
+function invalidateFix(clearDisplay=true){
+ locateToken++
+ fixTask=null
+ fix=null
+ locating.value=false
+ if(clearDisplay){position.value=null;problem.value=''}
+}
+// 获取一次新定位。fresh=true 无条件发起新请求（取代在途请求）；否则并发同上下文的预览请求可合并。
+function positionOnce(opts={}){
+ const fresh=!!opts.fresh
+ const ctx=contextNow()
+ if(!fresh && fixTask && fixTask.token===locateToken &&
+    fixTask.owner===ctx.owner && fixTask.activityId===ctx.activityId && fixTask.phase===ctx.phase)
+   return fixTask.promise
+ const token=++locateToken
  locating.value=true
  problem.value=''
- fixTime=0
- fixRequest=locate().then(pos=>{
-   if(visible && version===fixVersion){
-     position.value=pos
-     fixTime=Date.now()
+ const task={token, owner:ctx.owner, activityId:ctx.activityId, phase:ctx.phase, promise:null}
+ task.promise=locate().then(pos=>{
+   const at=Date.now()
+   if(token===locateToken){
+     fix={pos,at,owner:ctx.owner,activityId:ctx.activityId,phase:ctx.phase}
+     if(visible && sameContext(ctx)){position.value=pos;problem.value=''}
    }
-   return pos
- }).catch(e=>{
-   if(visible && version===fixVersion){
-     position.value=null
-     problem.value=e.code==='INSECURE'?'定位需要 HTTPS':e.code==='PERMISSION'?'定位权限未开启':'暂时无法定位'
+   return {pos,at,owner:ctx.owner,activityId:ctx.activityId,phase:ctx.phase}
+ },e=>{
+   if(token===locateToken){
+     fix=null
+     if(visible && sameContext(ctx)){position.value=null;problem.value=locateProblem(e)}
    }
    throw e
  }).finally(()=>{
-   if(version===fixVersion){fixRequest=null;locating.value=false}
+   if(token===locateToken){fixTask=null;locating.value=false}
  })
- return fixRequest
+ fixTask=task
+ return task.promise
 }
-function previewLocation(){
- if(!visible || progress.value || receipt.value || pending.value || geoNotice.value)return
- positionOnce().catch(()=>{})
+function previewLocation(force=false){
+ if(!visible || !eligible.value || progress.value || receipt.value || pending.value || geoNotice.value)return
+ if(force!==true && (locating.value || fixUsable(contextNow())))return
+ positionOnce({fresh:force===true}).catch(()=>{})
 }
+function relocatePreview(){previewLocation(true)}
 function stage(a) {
   if(!a?.joined || a.leading) return ''
   const r=record(a.id)
@@ -64,6 +91,35 @@ const verb=computed(()=>kind.value==='out'?'签退':'签到')
 const pending=ref(null)
 const eligible=computed(()=>!!kind.value && !receipt.value && !pending.value)
 const verifyMode=computed(()=>a.value.attendance_mode==='qr'?'qr':'code')
+// 学生端 fences 只含 {id,name,radius_m}，不含精确坐标；列表逐处展示可签到地点与各自半径。
+const fences=computed(()=>fencesOf(a.value))
+const legacyRadius=computed(()=>legacyGeoRadius(a.value))
+const geoLead=computed(()=>{
+ const fs=fences.value
+ if(fs.length>1)return `在任一签到地点范围内可${verb.value}`
+ if(fs.length===1)return `在「${fs[0].name}」${fs[0].radius_m} 米内可${verb.value}`
+ return Array.isArray(a.value.fences)?`本场未设置定位范围`:`在场地 ${legacyRadius.value} 米内可${verb.value}`
+})
+const receiptGeo=computed(()=>receipt.value?.geo?.status==='ok'?receipt.value.geo:null)
+const receiptGeoMain=computed(()=>{
+ const g=receiptGeo.value
+ if(!g)return ''
+ const nm=(v)=>v!=null&&Number.isFinite(Number(v))?Math.round(Number(v)):null
+ const name=String(g.fence_name||'').trim(),dist=nm(g.distance_m)
+ if(dist==null)return name?`定位核验通过 · ${name}`:'定位核验通过'
+ return name?`定位核验通过 · 距${name}中心 ${dist} 米`:`定位核验通过 · 距场地中心 ${dist} 米`
+})
+const receiptGeoSub=computed(()=>{
+ const g=receiptGeo.value
+ if(!g)return ''
+ const nm=(v)=>v!=null&&Number.isFinite(Number(v))?Math.round(Number(v)):null
+ const parts=[]
+ if(g.accuracy_m!=null&&Number.isFinite(Number(g.accuracy_m)))parts.push(`精度 ±${nm(g.accuracy_m)} 米`)
+ parts.push(`围栏 ${nm(g.radius_m)!=null?nm(g.radius_m):legacyRadius.value} 米`)
+ if(g.tolerance_m!=null&&Number.isFinite(Number(g.tolerance_m)))parts.push(`精度容差 ${nm(g.tolerance_m)} 米`)
+ if(g.allowed_m!=null&&Number.isFinite(Number(g.allowed_m)))parts.push(`最远允许 ${nm(g.allowed_m)} 米`)
+ return parts.join(' · ')
+})
 const pendingTitle=computed(()=>activity(pending.value?.id)?.title||'')
 // 只在本场可签到/签退或已出回执时展示地图；选择与空状态使用整页布局，避免上下失衡。
 const showMap=computed(()=>ready.value && !camera.value && (receipt.value ? !!position.value : eligible.value))
@@ -83,9 +139,9 @@ const emptyTitle=computed(()=>{
  return '暂无签到签退任务'
 })
 const geoState=computed(()=>{
+ if(locating.value)return {tone:'busy',text:'正在定位'}
  if(problem.value)return {tone:'warn',text:problem.value}
  if(position.value)return {tone:'ok',text:'定位已就绪'}
- if(locating.value)return {tone:'busy',text:'正在定位'}
  return {tone:'idle',text:'待定位'}
 })
 function goDetail(x){
@@ -106,13 +162,13 @@ function statusText(x){
 function choose(x){
  attempt++
  selected.value=x.id
- if(!position.value)previewLocation()
  issue.value=''
  restore()
  if(pending.value){
    reconcile(pending.value,true)
    if(pending.value || receipt.value)return
  }
+ if(eligible.value)previewLocation()
  focusInput()
 }
 function switchTarget(){
@@ -122,7 +178,6 @@ function switchTarget(){
  issue.value=''
  geoNotice.value=null
  focused.value=false
- if(!position.value)previewLocation()
 }
 function focusInput(){
  focused.value=false
@@ -132,7 +187,6 @@ function updateCode(e){
  code.value=String(e.detail.value).replace(/\D/g,'').slice(0,6)
  issue.value=''
  geoNotice.value=null
- lastMethod='manual'
  return code.value
 }
 function reset(){
@@ -140,9 +194,16 @@ function reset(){
  issue.value=''
  geoNotice.value=null
  focused.value=false
- lastMethod='manual'
 }
-watch(()=>[a.value.id,kind.value,a.value.attendance_mode].join('|'),reset,{flush:'sync'})
+// 活动/阶段/核验方式变化时：丢弃旧尝试与旧定位；已展示签到回执时保留地图上的旧位置，其余全部清空重取。
+watch(()=>[a.value.id,kind.value,a.value.attendance_mode].join('|'),(nv,ov)=>{
+ const [newId]=String(nv||'').split('|'),[oldId]=String(ov||'').split('|')
+ reset()
+ attempt++
+ const keepMap=!!receipt.value && !!newId && newId===oldId
+ invalidateFix(!keepMap)
+ if(visible && eligible.value && !geoNotice.value)previewLocation()
+},{flush:'sync'})
 // 只保存核对所需的账号、活动、阶段和发起时间。现场码、二维码与坐标不落盘，也不自动重发。
 function pendingKey(owner,id){return 'attendance-pending:'+owner+':'+id}
 function readPending(key,owner){
@@ -192,6 +253,8 @@ function reconcile(check,fresh,result){
      if(receipt.value?.kind==='in')receipt.value=null
      selected.value=check.id
      reset()
+     invalidateFix(true)
+     if(visible && eligible.value && !pending.value && !geoNotice.value)previewLocation()
      return
    }
    receipt.value={activity:current,label,stamp:stamp || result.server_at,
@@ -260,15 +323,21 @@ function start(){
 }
 function stop(){
  visible=false
- fixVersion++
- fixRequest=null
- locating.value=false
- fixTime=0
- if(!receipt.value)position.value=null
+ invalidateFix(!receipt.value)
  clearInterval(timer)
  stopScan()
 }
 onBeforeUnmount(stop)
+// #ifdef H5
+// 浏览器标签页切后台再返回：丢弃切走前的位置，返回后重新定位，不复用旧位置。
+function onVisibilityChange(){
+ if(typeof document==='undefined'||!visible)return
+ if(document.hidden)invalidateFix(!receipt.value)
+ else if(eligible.value && !receipt.value && !pending.value && !geoNotice.value && !position.value && !problem.value)previewLocation()
+}
+document.addEventListener('visibilitychange',onVisibilityChange)
+onBeforeUnmount(()=>document.removeEventListener('visibilitychange',onVisibilityChange))
+// #endif
 defineExpose({load})
 function leave(target){
  if(target===1){if(visible && !camera.value)load();return}
@@ -335,7 +404,9 @@ async function submit(method='manual'){
  const sameActivity=()=>current.id===a.value.id
  const samePhase=()=>phase===kind.value
  const label=verb.value
- lastMethod=method
+ const ctx={owner:owner||'',activityId:current.id,phase}
+ // 扫码提交必须使用扫码之后的新定位，绝不复用扫码前的地图预览位置。
+ const mustRelocate=method==='scan'
  geoNotice.value=null
  issue.value=''
  focused.value=false
@@ -344,11 +415,22 @@ async function submit(method='manual'){
  try{
    let pos
    try{
-     pos=position.value && fixTime && Date.now()-fixTime<10000 ? position.value : await positionOnce()
-     fixTime=0
+     if(!mustRelocate && fixUsable(ctx)){
+       pos=fix.pos
+     }else{
+       const got=await positionOnce({fresh:mustRelocate})
+       if(got.owner!==ctx.owner || got.activityId!==ctx.activityId || got.phase!==ctx.phase)
+         throw Object.assign(Error('定位已更新，请重试'),{code:'STALE'})
+       pos=got.pos
+     }
+     // 一次定位只供一次提交：失败后的重试必须重新定位，不能复用上一场、过期或扫码前的旧位置。
+     fix=null
    }catch(e){
      // 页面进入后台后返回仍保留定位失败提示；只有切走活动、阶段或账号才丢弃。
-     if(sequence===attempt && owner===db.user?.id && sameActivity() && samePhase())geoNotice.value=locateNotice(e)
+     if(sequence===attempt && owner===db.user?.id && sameActivity() && samePhase()){
+       if(e?.code==='STALE')issue.value='定位已更新，请重试'
+       else geoNotice.value=locateNotice(e)
+     }
      return
    }
    if(sequence!==attempt || owner!==db.user?.id || !sameActivity() || !samePhase())return
@@ -383,24 +465,53 @@ async function submit(method='manual'){
    if(visible)syncTarget()
  }
 }
-function retryGeo(){
- fixTime=0
- if(lastMethod==='scan'){
-   code.value=''
-   return startScan()
- }
- if(!/^\d{6}$/.test(code.value)){
+// 结构化拦截面板上的“重新定位”：只刷新定位，不自动重试提交，也不放大任何阈值。
+async function relocateForRetry(){
+ if(!visible || progress.value || locating.value || busy.value)return
+ const ctx=contextNow()
+ try{
+   const got=await positionOnce()
+   if(!visible || got.owner!==ctx.owner || got.activityId!==ctx.activityId || got.phase!==ctx.phase)return
    geoNotice.value=null
-   if(eligible.value)focusInput()
-   return
+   issue.value=''
+   focused.value=false
+ }catch(e){
+   if(visible)geoNotice.value=locateNotice(e)
  }
- submit()
+}
+// 关闭拦截面板返回输入/扫码态：失败时的旧定位不再当作“已就绪”，重新定位待用户确认后再提交。
+function dismissGeo(){
+ if(locating.value)return
+ geoNotice.value=null
+ issue.value=''
+ invalidateFix(true)
+ if(eligible.value)previewLocation(true)
+}
+// 对应核验方式的重试入口：二维码重新扫码；现场码清空后重新输码（均不会自动提交纯现场码）。
+function retryEntry(){
+ if(!visible || progress.value || locating.value || busy.value)return
+ geoNotice.value=null
+ issue.value=''
+ invalidateFix(true)
+ if(verifyMode.value==='qr')return startScan()
+ code.value=''
+ focused.value=false
+ if(eligible.value){previewLocation(true);focusInput()}
+}
+// 授权恢复后的模式化重试（仅由用户授权动作触发；不用于越界拦截的自动重试）。
+function retryByMode(){
+ if(!visible || progress.value || locating.value || busy.value)return
+ geoNotice.value=null
+ if(verifyMode.value==='qr')return startScan()
+ if(/^\d{6}$/.test(code.value))return submit()
+ issue.value=''
+ if(eligible.value)focusInput()
 }
 function openSetting() {
   // #ifdef MP-WEIXIN
   uni.openSetting({
     success: (res) => {
-      if (res.authSetting && res.authSetting['scope.userLocation']) retryGeo()
+      if (res.authSetting && res.authSetting['scope.userLocation']) retryByMode()
     },
   })
   // #endif
@@ -430,7 +541,7 @@ function geoGuide() {
  <view class="wrap attendancePage" :class="{withDock:fromNav && !camera, withMap:showMap, plainPage:!showMap, inputMode:(eligible || !!pending && !receipt) && !camera}">
   <view v-if="showMap" class="mapLayer">
    <AttendanceMap :overlay="eligible" :position="position" :locating="locating" :problem="problem"
-    :frozen="!!receipt || !!progress || !!geoNotice" @relocate="previewLocation"/>
+    :frozen="!!receipt || !!progress || !!geoNotice" @relocate="relocatePreview"/>
   </view>
   <view v-if="ready || error" class="visitSheet" :class="{receiptSheet:!!receipt, plainSheet:!showMap}">
   <view v-if="error && !pending && !receipt" class="alert" role="button" tabindex="0" @tap="load">{{error}} · 重试</view>
@@ -448,9 +559,9 @@ function geoGuide() {
           <text class="passEventMeta">{{receipt.stamp ? fmt(receipt.stamp,'M月D日 HH:mm:ss')+' · ' : ''}}{{placeOf(receipt.activity)}}</text>
         </view>
       </view>
-      <view v-if="receipt.geo?.status==='ok'" class="passGeo">
-        <text class="passGeoMain">定位核验通过 · 距场地 {{Math.round(receipt.geo.distance_m)}} 米</text>
-        <text class="passGeoSub">精度 ±{{Math.round(receipt.geo.accuracy_m)}} 米 · 围栏 {{receipt.geo.radius_m || receipt.activity.geo_radius_m || 150}} 米</text>
+      <view v-if="receiptGeo" class="passGeo">
+        <text class="passGeoMain">{{ receiptGeoMain }}</text>
+        <text class="passGeoSub">{{ receiptGeoSub }}</text>
       </view>
       <view v-else class="passGeo">
         <text class="passGeoMain">现场记录已保存</text>
@@ -489,8 +600,13 @@ function geoGuide() {
             @input="updateCode" @confirm="submit()"/>
         </view>
         <view class="checkLocation" :class="'geo-' + geoState.tone">
-          <view class="geoStateDot"></view>
-          <text>{{geoState.text}} · 场地 {{a.geo_radius_m || 150}} 米内可{{verb}}</text>
+          <view class="geoCheckRow">
+            <view class="geoStateDot"></view>
+            <text class="geoCheckText">{{geoState.text}} · {{geoLead}}</text>
+          </view>
+          <view v-if="fences.length>1" class="geoFenceList">
+            <text v-for="f in fences" :key="f.id" class="geoFenceChip">{{f.name}} · {{f.radius_m}} 米内</text>
+          </view>
         </view>
         <view v-if="issue" class="alert inputAlert" role="alert">{{issue}}</view>
         <button role="button" :tabindex="(code.length!==6 || !!progress || busy) ? -1 : 0" :aria-disabled="!!(code.length!==6 || !!progress || busy)" class="btn btn-primary submitAttendance" :disabled="code.length!==6 || !!progress || busy" @tap="submit()">
@@ -504,8 +620,13 @@ function geoGuide() {
         </view>
         <view class="qrHero"><UniIcons type="scan" size="34" color="#087a5e"/></view>
         <view class="checkLocation" :class="'geo-' + geoState.tone">
-          <view class="geoStateDot"></view>
-          <text>{{geoState.text}} · 场地 {{a.geo_radius_m || 150}} 米内可{{verb}}</text>
+          <view class="geoCheckRow">
+            <view class="geoStateDot"></view>
+            <text class="geoCheckText">{{geoState.text}} · {{geoLead}}</text>
+          </view>
+          <view v-if="fences.length>1" class="geoFenceList">
+            <text v-for="f in fences" :key="f.id" class="geoFenceChip">{{f.name}} · {{f.radius_m}} 米内</text>
+          </view>
         </view>
         <view v-if="issue" class="alert inputAlert" role="alert">{{issue}}</view>
         <button role="button" :tabindex="(!!progress || busy) ? -1 : 0" :aria-disabled="!!(!!progress || busy)" class="btn btn-primary submitAttendance" :disabled="!!progress || busy" @tap="startScan">
@@ -522,18 +643,25 @@ function geoGuide() {
               <text v-if="geoNotice.badge" class="geoNBadge num">{{ geoNotice.badge }}</text>
             </view>
           </view>
-          <button role="button" tabindex="0" class="geoNClose" @tap="geoNotice = null">返回</button>
+          <button role="button" tabindex="0" class="geoNClose" @tap="dismissGeo">返回</button>
         </view>
         <text class="geoNMsg">{{ geoNotice.msg }}</text>
         <text v-if="geoNotice.detail" class="geoNDetail">{{ geoNotice.detail }}</text>
         <text v-if="geoNotice.tip" class="geoNTip">{{ geoNotice.tip }}</text>
         <view class="geoNActs">
-          <button role="button" tabindex="0"
+          <button role="button"
             v-if="geoNotice.retry"
             class="geoBtnPrimary"
-            :loading="!!progress || busy"
-            @tap="retryGeo"
-            >{{ progress || (verifyMode==='qr' ? '重新扫码' : '重新定位并' + verb) }}</button
+            :tabindex="(locating || !!progress || busy) ? -1 : 0"
+            :aria-disabled="!!(locating || progress || busy)"
+            @tap="relocateForRetry"
+            ><Sprout v-if="locating && !progress && !busy" small/>{{ (locating && !progress && !busy) ? '定位中…' : '重新定位' }}</button
+          >
+          <button role="button" tabindex="0"
+            v-if="geoNotice.retry && geoNotice.modeRetry"
+            class="geoBtnGhost"
+            @tap="retryEntry"
+            >{{ verifyMode==='qr' ? '扫码重试' : '输码重试' }}</button
           >
           <!-- #ifdef MP-WEIXIN -->
           <button role="button" tabindex="0" v-if="geoNotice.settings" class="geoBtnGhost" @tap="openSetting">去设置授权</button>
@@ -640,9 +768,17 @@ function geoGuide() {
  position:absolute;inset:0;display:block;width:100%;height:100%;padding:0;opacity:.01;z-index:1;
  caret-color:transparent;color:transparent;border:none;background:transparent;
 }
+/* 合格态：定位状态 + 可签到地点列表（逐处名称与各自半径） */
 .checkLocation {
- display:flex;align-items:center;justify-content:center;gap:6px;min-height:20px;
+ display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:20px;
  margin:13px 0 16px;font-size:12.5px;color:var(--muted);text-align:center;line-height:1.45;
+}
+.geoCheckRow {display:flex;align-items:center;justify-content:center;gap:6px;min-width:0;flex-wrap:wrap}
+.geoCheckText {min-width:0;overflow-wrap:anywhere}
+.geoFenceList {display:flex;flex-wrap:wrap;justify-content:center;gap:5px 6px}
+.geoFenceChip {
+ display:inline-block;padding:1px 8px;border-radius:999px;background:#e9f5f1;border:1px solid #b9d6cc;
+ color:#0a6d55;font-size:11.5px;font-weight:650;line-height:1.55;white-space:nowrap;
 }
 .geoStateDot {width:7px;height:7px;border-radius:50%;background:#b9c6c1;flex:none}
 .checkLocation.geo-ok .geoStateDot {background:#0b9a75;box-shadow:0 0 0 3px rgba(11,154,117,.16)}
@@ -685,8 +821,8 @@ function geoGuide() {
 .passEventTitle {display:block;font-size:15.5px;font-weight:700;line-height:1.35;color:var(--ink)}
 .passEventMeta {display:block;margin-top:3px;font-size:12px;line-height:1.45;color:var(--muted);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .passGeo {display:flex;flex-direction:column;gap:3px;margin-top:13px;padding-top:12px;border-top:1px solid #d7e6e1}
-.passGeoMain {font-size:14.5px;font-weight:680;color:#0a6d55;line-height:1.45}
-.passGeoSub {font-size:12.5px;color:var(--muted);line-height:1.5}
+.passGeoMain {font-size:14.5px;font-weight:680;color:#0a6d55;line-height:1.45;overflow-wrap:anywhere}
+.passGeoSub {font-size:12.5px;color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
 .passRecorded {display:block;font-size:12px;color:var(--muted);margin-top:8px}
 .receiptFoot {margin-top:16px;padding-bottom:2px}
 .receiptDone {height:52px}

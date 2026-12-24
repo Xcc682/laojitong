@@ -107,6 +107,49 @@ export const placeOf = (a) =>
   a?.place ? (a.place.includes(a.campus) ? a.place : a.campus + ' · ' + a.place) : '—'
 export const minutes = (a) =>
   a?.start_at && a?.end_at ? Math.max(0, Math.floor((Date.parse(a.end_at) - Date.parse(a.start_at)) / 60000)) : 0
+// 多围栏数据：服务端读模型 a.fences 恒为数组；学生视角仅公开 {id,name,radius_m}（带队的 student 也不含坐标），
+// 管理员/非学生视角可另含 lat/lng。旧响应缺少 fences 字段时返回空数组，由展示层按需回退，绝不伪造地点名称。
+export function fencesOf(a) {
+  const list = a && Array.isArray(a.fences) ? a.fences : []
+  const out = []
+  for (let i = 0; i < list.length; i++) {
+    const f = list[i]
+    if (!f || typeof f !== 'object') continue
+    const r = Number(f.radius_m)
+    if (!Number.isFinite(r) || r <= 0) continue
+    const item = {
+      id: String(f.id || 'fence-' + (i + 1)),
+      name: String(f.name || '').trim() || '活动场地',
+      radius_m: Math.round(r),
+    }
+    const lat = Number(f.lat),
+      lng = Number(f.lng)
+    if (f.lat != null && f.lng != null && Number.isFinite(lat) && Number.isFinite(lng)) {
+      item.lat = lat
+      item.lng = lng
+    }
+    out.push(item)
+  }
+  return out
+}
+export function legacyGeoRadius(a) {
+  const n = Number(a?.geo_radius_m)
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 150
+}
+// 逐个地点与各自半径的展示文案：“明德楼前广场 · 120 米内 / 图书馆北门 · 80 米内”；未配置时为空串。
+export function fenceText(a) {
+  return fencesOf(a)
+    .map((f) => f.name + ' · ' + f.radius_m + ' 米内')
+    .join(' / ')
+}
+// 单行总览：1 处给出地点与半径；多处汇总数量并提示任一地点；缺少 fences 字段的旧响应回退单一半径，不伪造名称。
+export function fenceSummary(a) {
+  const fs = fencesOf(a)
+  if (fs.length === 1) return fs[0].name + ' · ' + fs[0].radius_m + ' 米内'
+  if (fs.length > 1) return '共 ' + fs.length + ' 处 · 任一地点范围内'
+  if (Array.isArray(a?.fences)) return '未设置定位范围'
+  return '场地 ' + legacyGeoRadius(a) + ' 米内'
+}
 export const category = (t = '') =>
   /图书|阅读|档案/.test(t) ? 'purple' : /花|植|绿/.test(t) ? 'green' : /食|清扫|清洁|整理/.test(t) ? 'gold' : 'blue'
 const coverRules = [

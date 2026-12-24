@@ -76,8 +76,26 @@ const tip = computed(() => {
   if (x.status === 'active') return { tone: 'faint', text: '活动进行中，结束后统一核算有效时长。' }
   return null
 })
-const geoText = (g) =>
-  !g ? '未采集' : g.status === 'ok' ? `距场地 ${Math.round(g.distance_m)} 米 · 精度 ±${Math.round(g.accuracy_m)} 米` : '未记录（历史）'
+// 记录详情只展示事件发生时保存的围栏快照（fence_name/radius_m/distance_m）。
+// 旧事件没有快照：radius_m 按服务端回退口径显示，fence_name 缺失时不伪造地点名，仅用“场地”统称。
+const geoSnapMeta = computed(() => {
+  const list = [r.value?.geo_in, r.value?.geo_out].filter((g) => g && g.status === 'ok')
+  return list.some((g) => String(g.fence_name || '').trim()) ? '按命中地点快照' : `围栏 ${Math.round(Number(r.value?.geo_radius_m) || 150)} 米`
+})
+const geoText = (g) => {
+  if (!g) return '未采集'
+  if (g.status !== 'ok') return '未记录（历史）'
+  const num = (v) => (v != null && Number.isFinite(Number(v)) ? Math.round(Number(v)) : null)
+  const dist = num(g.distance_m),
+    acc = num(g.accuracy_m),
+    rad = num(g.radius_m),
+    name = String(g.fence_name || '').trim()
+  const parts = []
+  parts.push(dist != null ? (name ? `距${name}中心 ${dist} 米` : `距场地中心 ${dist} 米`) : name ? `命中${name}` : '定位已记录')
+  if (acc != null) parts.push(`精度 ±${acc} 米`)
+  if (rad != null) parts.push(`围栏 ${rad} 米`)
+  return parts.join(' · ')
+}
 const hasGeoAttendance = computed(() => !!(r.value?.in_at || r.value?.out_at))
 const rejCount = computed(() => (r.value?.geo_rejections || []).length)
 const shownRej = computed(() => {
@@ -85,7 +103,15 @@ const shownRej = computed(() => {
   return allRej.value ? list : list.slice(0, 3)
 })
 const rejKind = (g) => (g.kind === 'in' ? '签到' : '签退')
-const rejWhat = (g) => geoRejLabel(g.result) + (g.distance_m != null ? ` 约 ${Math.round(g.distance_m)} 米` : '')
+// 拦截明细同样优先使用当时保存的围栏快照；旧记录缺少 fence_name 时不补造地点名。
+const rejWhat = (g) => {
+  const parts = [geoRejLabel(g.result)]
+  const name = String(g.fence_name || '').trim()
+  if (name) parts.push(name)
+  if (g.distance_m != null && Number.isFinite(Number(g.distance_m))) parts.push(`约 ${Math.round(Number(g.distance_m))} 米`)
+  if (g.radius_m != null && Number.isFinite(Number(g.radius_m))) parts.push(`围栏 ${Math.round(Number(g.radius_m))} 米`)
+  return parts.join(' · ')
+}
 const canApply = computed(() => ['exception', 'returned', 'approved', 'rejected'].includes(r.value?.status))
 const applyLabel = computed(() => (r.value?.status === 'returned' ? '补充说明' : '申请核对'))
 const dotClass = (h) =>
@@ -181,7 +207,7 @@ onPullDownRefresh(pullRefresh)
       <view class="card evCard fade-up">
         <view class="secRow">
           <text class="section">考勤与核实</text>
-          <text class="geoMeta">围栏 {{ r.geo_radius_m || 150 }} 米</text>
+          <text class="geoMeta">{{ geoSnapMeta }}</text>
         </view>
         <view class="kv">
           <text class="k">原始签到</text>

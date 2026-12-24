@@ -5,8 +5,15 @@ import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import QRCode from 'qrcode-generator'
 import AppSheet from '../components/AppSheet.vue'
 import Sprout from '../components/Sprout.vue'
-import { activity, refresh, pullRefresh, loaded, request, busy, error, ask, now, title, when, placeOf, cover, go, toast } from '../service'
+import { activity, refresh, pullRefresh, loaded, request, busy, error, ask, now, title, when, placeOf, cover, go, toast, fencesOf, legacyGeoRadius } from '../service'
 const id=ref(''), a=computed(()=>activity(id.value))
+const fences=computed(()=>fencesOf(a.value))
+const fenceLead=computed(()=>{
+  const fs=fences.value
+  if(fs.length>1) return '学生须在任一签到地点范围内定位'
+  if(fs.length===1) return '学生须在以下签到地点范围内定位'
+  return Array.isArray(a.value.fences)?'本场尚未设置签到地点':`学生须在场地 ${legacyGeoRadius(a.value)} 米内定位`
+})
 const verifyMode=computed(()=>a.value.attendance_mode==='qr'?'qr':'code')
 const running=computed(()=>a.value.leading && ['in','out'].includes(a.value.status))
 const allowed=computed(()=>a.value.leading && (running.value || a.value.status==='published'))
@@ -193,11 +200,6 @@ async function change(){
       </view>
      </view>
      <view class="liveBar" aria-hidden="true"><view class="liveBarFill" :style="{width:progressPct + '%'}"></view></view>
-
-     <view class="fcHint">
-      <UniIcons type="location" size="13" color="#087a5e"/>
-      <text>学生须在场地 {{a.geo_radius_m || 150}} 米内定位</text>
-     </view>
     </template>
 
     <template v-else>
@@ -215,11 +217,22 @@ async function change(){
      <view class="liveStrip mellow">
       <view class="stripStat"><text class="stripK">已通过</text><view class="stripVal"><text class="stripV num">{{a.count}}</text><text class="stripTotal num">/{{a.capacity}} 人</text></view></view>
       <view class="stripDivider"></view>
-      <view class="stripStat"><text class="stripK">场地范围</text><view class="stripVal"><text class="stripV num">{{a.geo_radius_m || 150}}</text><text class="stripTotal">米</text></view></view>
+      <view class="stripStat"><text class="stripK">签到地点</text><view class="stripVal"><text class="stripV num">{{fences.length}}</text><text class="stripTotal">处</text></view></view>
       <view class="stripDivider"></view>
       <view class="stripStat"><text class="stripK">待开始</text><view class="stripVal"><text class="stripV num">{{Math.max(0,Math.ceil((Date.parse(a.start_at)-now.valueOf())/60000))}}</text><text class="stripTotal">分钟</text></view></view>
      </view>
     </template>
+
+    <!-- 场地范围列表：逐处展示地点名称与各自半径，替代旧的单一半径文案 -->
+    <view class="fcHint fcHintList">
+     <UniIcons type="location" size="13" color="#087a5e"/>
+     <view class="grow">
+      <text class="fcHintLead">{{fenceLead}}</text>
+      <view v-if="fences.length" class="fcFenceList">
+       <text v-for="f in fences" :key="f.id" class="fcFence">{{f.name}} · {{f.radius_m}} 米内</text>
+      </view>
+     </view>
+    </view>
 
     <button role="button" :tabindex="(busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at))) ? -1 : 0" :aria-disabled="!!(busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at)))" v-if="a.status!=='out'" class="btn btn-primary fieldBtn" :loading="busy" :disabled="busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at))" @tap="change">{{a.status==='in'?'切换签退':'开场签到'}}</button>
     <view v-else class="fieldDone"><UniIcons type="checkbox-filled" size="15" color="#087a5e"/><text>结束后自动结场</text></view>
@@ -352,6 +365,10 @@ async function change(){
 
 .fcHint {display:flex;align-items:flex-start;justify-content:center;gap:5px;margin:11px 0 13px;padding:0 2px;font-size:12px;line-height:1.5;color:var(--muted);text-align:center}
 .fcHint .uni-icons {flex:none;margin-top:2px}
+.fcHintList {justify-content:flex-start;gap:6px;text-align:left}
+.fcHintLead {display:block;font-size:12px;line-height:1.5;color:var(--muted)}
+.fcFenceList {display:flex;flex-wrap:wrap;gap:5px 6px;margin-top:5px}
+.fcFence {display:inline-block;padding:1px 8px;border-radius:999px;background:#e9f5f1;border:1px solid #b9d6cc;color:#0a6d55;font-size:11.5px;font-weight:650;line-height:1.55;white-space:nowrap}
 .fieldBtn {height:49px;font-size:16px;border-radius:16px}
 .fieldDone {display:flex;align-items:center;justify-content:center;gap:6px;height:46px;border-radius:15px;background:#eef7f4;border:1px solid #b9d6cc;color:#1f4c3f;font-size:13px;font-weight:650;line-height:1.4}
 

@@ -24,6 +24,10 @@ import {
   cover,
   loaded,
   toast,
+  fencesOf,
+  fenceText,
+  fenceSummary,
+  legacyGeoRadius,
 } from '../service'
 const id = ref('')
 const submitting = ref('')
@@ -37,19 +41,10 @@ const a = computed(() => activity(id.value)),
   kind = computed(() => view.value.kind),
   label = computed(() => view.value.label),
   tag = computed(() => [view.value.label, view.value.tone])
-const fences = computed(() => {
-  const list = Array.isArray(a.value.fences) ? a.value.fences : []
-  return list
-    .filter((f) => f && Number.isFinite(Number(f.radius_m)))
-    .map((f) => ({ id: String(f.id || ''), name: String(f.name || '活动场地'), radius_m: Math.round(Number(f.radius_m)) }))
-})
-const geoRadius = computed(() => Number(a.value.geo_radius_m) || 150)
-const fenceSummary = computed(() => {
-  const fs = fences.value
-  if (fs.length === 1) return fs[0].name + ' · ' + fs[0].radius_m + ' 米内'
-  if (fs.length > 1) return '共 ' + fs.length + ' 处 · 任一地点范围内'
-  return geoRadius.value + ' 米内 · 现场定位'
-})
+// 可签到地点与各自半径统一读取服务端 a.fences（学生端仅 {id,name,radius_m}，不含精确坐标）。
+const fences = computed(() => fencesOf(a.value))
+const geoRadius = computed(() => legacyGeoRadius(a.value))
+const geoSummary = computed(() => fenceSummary(a.value))
 const method = computed(() => (a.value.attendance_mode === 'qr' ? 'qr' : 'code'))
 const target = computed(() => Number(db.rule?.target_minutes || 480))
 const conflict = computed(() =>
@@ -184,8 +179,12 @@ const stageHint = computed(() => {
     if (cur.k !== '签到' && cur.k !== '签退') return '当前环节：' + cur.k
     if (fences.value.length > 1) return `到达现场后${cur.k}，在任一签到地点范围内定位`
     const scope =
-      fences.value.length === 1 ? `「${fences.value[0].name}」${fences.value[0].radius_m} 米内` : `${geoRadius.value} 米内`
-    return `到达现场后${cur.k}，核验${scope}定位`
+      fences.value.length === 1
+        ? `「${fences.value[0].name}」${fences.value[0].radius_m} 米内`
+        : Array.isArray(a.value.fences)
+          ? null
+          : `${geoRadius.value} 米内`
+    return scope ? `到达现场后${cur.k}，核验${scope}定位` : `到达现场后${cur.k}，现场未设置定位范围`
   }
   const miss = st.find((s) => s.s === 'miss')
   if (miss) return `${miss.k}未采集 · 结场后可申请核对`
@@ -346,10 +345,12 @@ function geoHelp() {
   const fs = fences.value
   const scope =
     fs.length > 1
-      ? `本场设有 ${fs.length} 处签到地点（${fs.map((f) => f.name + ' ' + f.radius_m + ' 米内').join('、')}），在任一地点范围内定位即可。`
+      ? `本场设有 ${fs.length} 处签到地点（${fenceText(a.value)}），在任一地点范围内定位即可。`
       : fs.length === 1
         ? `本场签到地点为「${fs[0].name}」，须在 ${fs[0].radius_m} 米内定位。`
-        : `须在场地 ${geoRadius.value} 米内定位。`
+        : Array.isArray(a.value.fences)
+          ? '本场尚未设置定位范围，请联系带队人。'
+          : `须在场地 ${geoRadius.value} 米内定位。`
   askSheet({
     title: '现场核验规则',
     icon: 'location',
@@ -414,7 +415,7 @@ onPullDownRefresh(pullRefresh)
             <UniIcons type="location" size="19" color="#087a5e" />
             <text class="grow" selectable>{{ placeOf(a) }}</text>
           </view>
-          <view class="factRow" aria-label="签到地点" v-if="fences.length">
+          <view class="factRow" aria-label="可签到地点" v-if="fences.length">
             <UniIcons type="flag" size="19" color="#087a5e" />
             <view class="grow fenceFacts">
               <text v-for="f in fences" :key="f.id" class="fenceFact">{{ f.name }} · {{ f.radius_m }} 米内</text>
@@ -514,7 +515,7 @@ onPullDownRefresh(pullRefresh)
           <view class="pvWrap">
             <view class="geoLineHead">
               <view class="geoAim"><view class="geoAimDot"></view></view>
-              <text class="pv">{{ fenceSummary }}</text>
+              <text class="pv">{{ geoSummary }}</text>
               <UniIcons type="right" size="11" color="#67716d" />
             </view>
             <view v-if="fences.length > 1" class="fenceChips">
