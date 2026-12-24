@@ -1,6 +1,8 @@
 package app
 
 import (
+	"bytes"
+	"encoding/json"
 	"sort"
 	"strings"
 	"time"
@@ -26,6 +28,56 @@ type activityInput struct {
 	GeoLng         *float64  `json:"geo_lng"`
 	GeoRadiusM     *int      `json:"geo_radius_m"`
 	AttendanceMode *string   `json:"attendance_mode"`
+
+	// nulls 记录请求体中显式传 null 的键，
+	// 用于区分“未传（保持原值）”与“传 null/空串（清空）”，主要服务于草稿编辑。
+	nulls map[string]bool `json:"-"`
+}
+
+// UnmarshalJSON 保留原字段解析，同时记录显式 null 键，避免 pointer 字段把 null 当成未传。
+func (in *activityInput) UnmarshalJSON(b []byte) error {
+	type plain activityInput
+	var p plain
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	*in = activityInput(p)
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	in.nulls = map[string]bool{}
+	for k, v := range raw {
+		if bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
+			in.nulls[k] = true
+		}
+	}
+	return nil
+}
+
+func (in *activityInput) fieldNull(key string) bool { return in.nulls != nil && in.nulls[key] }
+
+// leaderAccounts 返回本次请求是否显式提供了带队名单：数组为空或 null 视为清空，未传视为保持原值。
+func (in *activityInput) leaderAccounts() (accounts []string, provided bool) {
+	if in.LeaderAccounts != nil {
+		return *in.LeaderAccounts, true
+	}
+	if in.fieldNull("leader_accounts") {
+		return []string{}, true
+	}
+	return nil, false
+}
+
+// timeField 解析时间字段：未传返回 present=false；null、空串返回 present=true 且值为 nil（清空）。
+func (in *activityInput) timeField(field string, p *string, loc *time.Location) (*time.Time, bool, *APIError) {
+	if p != nil {
+		t, e := parseTimeField(field, p, loc)
+		return t, true, e
+	}
+	if in.fieldNull(field) {
+		return nil, true, nil
+	}
+	return nil, false, nil
 }
 
 type actFields struct {
@@ -61,60 +113,70 @@ func parseTimeField(field string, p *string, loc *time.Location) (*time.Time, *A
 func applyActInput(f *actFields, in *activityInput, loc *time.Location) *APIError {
 	if in.Title != nil {
 		f.Title = strings.TrimSpace(*in.Title)
+	} else if in.fieldNull("title") {
+		f.Title = ""
 	}
 	if in.Campus != nil {
 		f.Campus = strings.TrimSpace(*in.Campus)
+	} else if in.fieldNull("campus") {
+		f.Campus = ""
 	}
 	if in.Place != nil {
 		f.Place = strings.TrimSpace(*in.Place)
+	} else if in.fieldNull("place") {
+		f.Place = ""
 	}
 	if in.Task != nil {
 		f.Task = strings.TrimSpace(*in.Task)
+	} else if in.fieldNull("task") {
+		f.Task = ""
 	}
 	if in.Standard != nil {
 		f.Standard = strings.TrimSpace(*in.Standard)
+	} else if in.fieldNull("standard") {
+		f.Standard = ""
 	}
 	if in.Notes != nil {
 		f.Notes = strings.TrimSpace(*in.Notes)
+	} else if in.fieldNull("notes") {
+		f.Notes = ""
 	}
 	if in.Capacity != nil {
 		f.Capacity = *in.Capacity
+	} else if in.fieldNull("capacity") {
+		f.Capacity = 0
 	}
-	if in.StartAt != nil {
-		t, e := parseTimeField("start_at", in.StartAt, loc)
-		if e != nil {
-			return e
-		}
+	if t, present, e := in.timeField("start_at", in.StartAt, loc); e != nil {
+		return e
+	} else if present {
 		f.StartAt = t
 	}
-	if in.EndAt != nil {
-		t, e := parseTimeField("end_at", in.EndAt, loc)
-		if e != nil {
-			return e
-		}
+	if t, present, e := in.timeField("end_at", in.EndAt, loc); e != nil {
+		return e
+	} else if present {
 		f.EndAt = t
 	}
-	if in.SignupStart != nil {
-		t, e := parseTimeField("signup_start", in.SignupStart, loc)
-		if e != nil {
-			return e
-		}
+	if t, present, e := in.timeField("signup_start", in.SignupStart, loc); e != nil {
+		return e
+	} else if present {
 		f.SignupStart = t
 	}
-	if in.Deadline != nil {
-		t, e := parseTimeField("deadline", in.Deadline, loc)
-		if e != nil {
-			return e
-		}
+	if t, present, e := in.timeField("deadline", in.Deadline, loc); e != nil {
+		return e
+	} else if present {
 		f.Deadline = t
 	}
 	if in.GeoLat != nil {
 		v := *in.GeoLat
 		f.GeoLat = &v
+	} else if in.fieldNull("geo_lat") {
+		f.GeoLat = nil
 	}
 	if in.GeoLng != nil {
 		v := *in.GeoLng
 		f.GeoLng = &v
+	} else if in.fieldNull("geo_lng") {
+		f.GeoLng = nil
 	}
 	if in.GeoRadiusM != nil {
 		f.GeoRadiusM = *in.GeoRadiusM
@@ -161,10 +223,43 @@ func validateGeoFields(f *actFields, publish bool) *APIError {
 	return nil
 }
 
-// validateDraft 草稿允许不完整，仅校验已填内容的长度与容量上限。
-func validateDraft(f *actFields) *APIError {
-	if utf8.RuneCountInString(f.Title) > 40 {
-		return errValidation("title", "活动名称不能超过 40 个字")
+func timeWithinTerm(t time.Time, term *Term, loc *time.Location) bool {
+	if term == nil {
+		return true
+	}
+	d := localDate(t, loc)
+	return d >= term.StartDate && d <= term.EndDate
+}
+
+// validateDraftTimes 校验草稿中已填时间字段：缺项允许，但已填值须满足先后、同日与学期范围。
+func validateDraftTimes(f *actFields, term *Term, loc *time.Location) *APIError {
+	if f.SignupStart != nil && f.Deadline != nil && !f.SignupStart.Before(*f.Deadline) {
+		return errValidation("signup_start", "报名开始时间须早于报名结束时间")
+	}
+	if f.Deadline != nil && f.StartAt != nil && f.Deadline.After(*f.StartAt) {
+		return errValidation("deadline", "报名截止时间不得晚于计划开始时间")
+	}
+	if f.StartAt != nil && f.EndAt != nil {
+		if !f.StartAt.Before(*f.EndAt) {
+			return errValidation("end_at", "计划结束时间必须晚于计划开始时间")
+		}
+		if localDate(*f.StartAt, loc) != localDate(*f.EndAt, loc) {
+			return errValidation("end_at", "场次须在同一天内完成（开始与结束为同一自然日）")
+		}
+	}
+	if f.StartAt != nil && !timeWithinTerm(*f.StartAt, term, loc) {
+		return errValidation("start_at", "场次日期须在本学期 %s 至 %s 之内", term.StartDate, term.EndDate)
+	}
+	if f.StartAt == nil && f.EndAt != nil && !timeWithinTerm(*f.EndAt, term, loc) {
+		return errValidation("end_at", "场次日期须在本学期 %s 至 %s 之内", term.StartDate, term.EndDate)
+	}
+	return nil
+}
+
+// validateDraft 草稿允许缺项，校验已填内容的长度、容量、时间关系与围栏范围。
+func validateDraft(f *actFields, term *Term, loc *time.Location) *APIError {
+	if n := utf8.RuneCountInString(f.Title); n > 40 || (f.Title != "" && n < 2) {
+		return errValidation("title", "活动名称须为 2–40 个字")
 	}
 	if utf8.RuneCountInString(f.Campus) > 40 {
 		return errValidation("campus", "校区不能超过 40 个字")
@@ -184,14 +279,18 @@ func validateDraft(f *actFields) *APIError {
 	if f.Capacity < 0 || f.Capacity > 500 {
 		return errValidation("capacity", "名额须为 1–500 的整数")
 	}
+	if aerr := validateDraftTimes(f, term, loc); aerr != nil {
+		return aerr
+	}
 	if aerr := validateGeoFields(f, false); aerr != nil {
 		return aerr
 	}
 	return nil
 }
 
-// validatePublish 发布时的完整校验（PRD F02）。
-func validatePublish(f *actFields, now time.Time, term *Term, loc *time.Location) *APIError {
+// validatePublish 发布时的完整校验：四条发布路径共用同一口径。
+// 四时间点须齐全且 signup_start < deadline <= start_at < end_at；活动同日、学期内；报名截止晚于服务器当前时间；至少一名带队人。
+func validatePublish(f *actFields, leaderCount int, now time.Time, term *Term, loc *time.Location) *APIError {
 	if n := utf8.RuneCountInString(f.Title); n < 2 || n > 40 {
 		return errValidation("title", "活动名称须为 2–40 个字")
 	}
@@ -201,6 +300,42 @@ func validatePublish(f *actFields, now time.Time, term *Term, loc *time.Location
 	if f.Place == "" || utf8.RuneCountInString(f.Place) > 100 {
 		return errValidation("place", "请填写集合点（不超过 100 个字）")
 	}
+	if f.Capacity < 1 || f.Capacity > 500 {
+		return errValidation("capacity", "名额须为 1–500 的整数")
+	}
+	if leaderCount < 1 {
+		return errValidation("leader_accounts", "请至少选择一名带队人")
+	}
+	if f.StartAt == nil {
+		return errValidation("start_at", "请填写计划开始时间")
+	}
+	if f.EndAt == nil {
+		return errValidation("end_at", "请填写计划结束时间")
+	}
+	if f.SignupStart == nil {
+		return errValidation("signup_start", "请填写报名开始时间")
+	}
+	if f.Deadline == nil {
+		return errValidation("deadline", "请填写报名截止时间")
+	}
+	if !f.StartAt.Before(*f.EndAt) {
+		return errValidation("end_at", "计划结束时间必须晚于计划开始时间")
+	}
+	if localDate(*f.StartAt, loc) != localDate(*f.EndAt, loc) {
+		return errValidation("end_at", "场次须在同一天内完成（开始与结束为同一自然日）")
+	}
+	if !timeWithinTerm(*f.StartAt, term, loc) {
+		return errValidation("start_at", "场次日期须在本学期 %s 至 %s 之内", term.StartDate, term.EndDate)
+	}
+	if !f.SignupStart.Before(*f.Deadline) {
+		return errValidation("signup_start", "报名开始时间须早于报名结束时间")
+	}
+	if f.Deadline.After(*f.StartAt) {
+		return errValidation("deadline", "报名截止时间不得晚于计划开始时间")
+	}
+	if !now.Before(*f.Deadline) {
+		return errValidation("deadline", "报名截止时间必须晚于当前时间")
+	}
 	if f.Task == "" || utf8.RuneCountInString(f.Task) > 500 {
 		return errValidation("task", "请填写劳动任务（不超过 500 个字）")
 	}
@@ -209,37 +344,6 @@ func validatePublish(f *actFields, now time.Time, term *Term, loc *time.Location
 	}
 	if utf8.RuneCountInString(f.Notes) > 500 {
 		return errValidation("notes", "补充说明不能超过 500 个字")
-	}
-	if f.Capacity < 1 || f.Capacity > 500 {
-		return errValidation("capacity", "名额须为 1–500 的整数")
-	}
-	if f.Deadline == nil {
-		return errValidation("deadline", "请填写报名截止时间")
-	}
-	if f.StartAt == nil {
-		return errValidation("start_at", "请填写计划开始时间")
-	}
-	if f.EndAt == nil {
-		return errValidation("end_at", "请填写计划结束时间")
-	}
-	if f.SignupStart != nil && !f.SignupStart.Before(*f.Deadline) {
-		return errValidation("signup_start", "报名开始时间须早于报名结束时间")
-	}
-	if f.Deadline.After(*f.StartAt) {
-		return errValidation("deadline", "报名截止时间不得晚于计划开始时间")
-	}
-	if !f.StartAt.Before(*f.EndAt) {
-		return errValidation("end_at", "计划结束时间必须晚于计划开始时间")
-	}
-	if localDate(*f.StartAt, loc) != localDate(*f.EndAt, loc) {
-		return errValidation("end_at", "场次须在同一天内完成（开始与结束为同一自然日）")
-	}
-	sd := localDate(*f.StartAt, loc)
-	if sd < term.StartDate || sd > term.EndDate {
-		return errValidation("start_at", "场次日期须在本学期 %s 至 %s 之内", term.StartDate, term.EndDate)
-	}
-	if !now.Before(*f.Deadline) {
-		return errValidation("deadline", "报名截止时间必须晚于当前时间")
 	}
 	if aerr := validateGeoFields(f, true); aerr != nil {
 		return aerr
@@ -264,20 +368,30 @@ func (a *App) createActivity(w *writeCtx) (any, error) {
 	if aerr := applyActInput(f, &in, a.Loc); aerr != nil {
 		return nil, aerr
 	}
-	if in.Capacity != nil && *in.Capacity < 0 {
-		return nil, errValidation("capacity", "名额须为 1–500 的整数")
-	}
 	publish := in.Publish != nil && *in.Publish
+	rawAccounts, _ := in.leaderAccounts()
+	// 先解析并校验带队人身份（草稿也只做身份校验；冲突在发布时统一检查）。
+	members, err := resolveTeam(w, rawAccounts, "leader_accounts")
+	if err != nil {
+		return nil, err
+	}
+	students := memberIDs(members)
+	if publish {
+		if aerr := validatePublish(f, len(members), w.now, term, a.Loc); aerr != nil {
+			return nil, aerr
+		}
+	} else {
+		if aerr := validateDraft(f, term, a.Loc); aerr != nil {
+			return nil, aerr
+		}
+	}
+	// 锁顺序：按 student_id 升序锁 students_term → 写入/锁定活动行 → 检查冲突 → 写名单。
+	if err := lockTeamStudents(w, term.ID, students); err != nil {
+		return nil, err
+	}
 	status := "draft"
 	if publish {
-		if aerr := validatePublish(f, w.now, term, a.Loc); aerr != nil {
-			return nil, aerr
-		}
 		status = "published"
-	} else {
-		if aerr := validateDraft(f); aerr != nil {
-			return nil, aerr
-		}
 	}
 	id := newID("A")
 	now := w.now
@@ -287,10 +401,18 @@ func (a *App) createActivity(w *writeCtx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = saveActivityTeam(w, id, in.LeaderAccounts); err != nil {
+	if publish && len(members) > 0 {
+		if err := checkTeamConflicts(w, id, *f.StartAt, *f.EndAt, members, "leader_accounts"); err != nil {
+			return nil, err
+		}
+	}
+	if err := writeTeam(w, id, students); err != nil {
 		return nil, err
 	}
-	w.audit("activity_create", "activity", id, map[string]any{"status": status, "title": f.Title})
+	w.audit("activity_create", "activity", id, map[string]any{"status": status, "title": f.Title, "leaders": students})
+	if len(students) > 0 {
+		w.audit("activity_leader", "activity", id, map[string]any{"from": []string{}, "to": students, "added": students, "removed": []string{}})
+	}
 	act, err := loadActivity(w.ctx(), w.tx, id)
 	if err != nil {
 		return nil, err
@@ -312,7 +434,29 @@ func sameTimePtr(a, b *time.Time) bool {
 	return a.Equal(*b)
 }
 
-// patchActivity：PATCH /activities/:id（乐观锁 version；发布后仅 notes 可改）
+// tripStr 返回字段最终值及是否相对当前值发生变化（支持显式 null 清空）。
+func tripStr(p *string, isNull bool, cur string) (string, bool) {
+	if p != nil {
+		v := strings.TrimSpace(*p)
+		return v, v != cur
+	}
+	if isNull {
+		return "", cur != ""
+	}
+	return cur, false
+}
+
+func tripInt(p *int, isNull bool, cur int) (int, bool) {
+	if p != nil {
+		return *p, *p != cur
+	}
+	if isNull {
+		return 0, cur != 0
+	}
+	return cur, false
+}
+
+// patchActivity：PATCH /activities/:id（乐观锁 version；发布后仅备注与现场设置可改）
 func (a *App) patchActivity(w *writeCtx) (any, error) {
 	if !w.user.canPublish() {
 		return nil, errForbidden("仅管理员可修改活动")
@@ -328,6 +472,35 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 	if err := a.finalizeDue(w.ctx(), w.tx, w.now); err != nil {
 		return nil, err
 	}
+	term, err := w.currentTerm()
+	if err != nil {
+		return nil, err
+	}
+	// 只读预读：先确定活动状态与草稿最终带队名单，才能按“锁学生学期行 → 锁活动行”的固定顺序加锁。
+	pre, err := loadActivity(w.ctx(), w.tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if pre == nil || !w.user.manages(pre.OwnerID, pre.CollegeID) {
+		return nil, errNotFound("活动不存在或无权操作")
+	}
+	if *in.Version != pre.Version {
+		return nil, errConflict("STALE_VERSION", "活动已被修改，请刷新后重试", map[string]any{"current_version": pre.Version})
+	}
+	var draftMembers []teamMember
+	if pre.Status == "draft" {
+		raw, provided := in.leaderAccounts()
+		if !provided {
+			raw = leaderAccountsOf(pre)
+		}
+		draftMembers, err = resolveTeam(w, raw, "leader_accounts")
+		if err != nil {
+			return nil, err
+		}
+		if err = lockTeamStudents(w, term.ID, memberIDs(draftMembers)); err != nil {
+			return nil, err
+		}
+	}
 	if _, err := w.tx.Exec(w.ctx(), `SELECT id FROM activities WHERE id=$1 FOR UPDATE`, id); err != nil {
 		return nil, err
 	}
@@ -341,27 +514,34 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 	if *in.Version != act.Version {
 		return nil, errConflict("STALE_VERSION", "活动已被修改，请刷新后重试", map[string]any{"current_version": act.Version})
 	}
-	term, err := w.currentTerm()
-	if err != nil {
-		return nil, err
-	}
 	f := fieldsOf(act)
 	switch act.Status {
 	case "draft":
 		if aerr := applyActInput(&f, &in, a.Loc); aerr != nil {
 			return nil, aerr
 		}
-		if in.Capacity != nil && *in.Capacity < 0 {
-			return nil, errValidation("capacity", "名额须为 1–500 的整数")
-		}
+		publish := in.Publish != nil && *in.Publish
+		students := memberIDs(draftMembers)
+		before := leaderIDsOf(act)
 		newStatus := act.Status
-		if in.Publish != nil && *in.Publish {
-			if aerr := validatePublish(&f, w.now, term, a.Loc); aerr != nil {
+		if publish {
+			newStatus = "published"
+			if aerr := validatePublish(&f, len(students), w.now, term, a.Loc); aerr != nil {
 				return nil, aerr
 			}
-			newStatus = "published"
+			// 发布时按最终名单重新校验时段冲突；此前草稿保存不查冲突。
+			if len(students) > 0 {
+				if err := checkTeamConflicts(w, id, *f.StartAt, *f.EndAt, draftMembers, "leader_accounts"); err != nil {
+					return nil, err
+				}
+			}
 		} else {
-			if aerr := validateDraft(&f); aerr != nil {
+			if aerr := validateDraft(&f, term, a.Loc); aerr != nil {
+				return nil, aerr
+			}
+		}
+		if len(students) == 0 && len(before) > 0 {
+			if aerr := ensureTeamNotEmptyWithPending(w, id); aerr != nil {
 				return nil, aerr
 			}
 		}
@@ -370,70 +550,57 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err = saveActivityTeam(w, id, in.LeaderAccounts); err != nil {
+		if err = writeTeam(w, id, students); err != nil {
 			return nil, err
 		}
-		w.audit("activity_update", "activity", id, map[string]any{"status": newStatus})
+		w.audit("activity_update", "activity", id, map[string]any{"status": newStatus, "leaders": students})
+		if added, removed, changed := teamDiff(before, students); changed {
+			w.audit("activity_leader", "activity", id, map[string]any{"from": before, "to": students, "added": added, "removed": removed})
+		}
 	case "published", "in", "out":
 		// 发布后履约字段（名称、地点、时间、名额、任务与标准）锁定；
 		// 发布者仍可管理现场核验方式与签到范围（中心坐标、围栏半径），改动即时生效。
 		locked := map[string]string{}
-		if in.LeaderAccounts != nil {
+		if _, provided := in.leaderAccounts(); provided {
 			return nil, errValidation("leader_accounts", "请在活动详情调整带队人")
 		}
-		if in.SignupStart != nil {
-			t, ae := parseTimeField("signup_start", in.SignupStart, a.Loc)
-			if ae != nil {
-				return nil, ae
-			}
-			if !sameTimePtr(t, act.SignupStart) {
-				locked["signup_start"] = "报名开始时间"
-			}
+		if t, present, ae := in.timeField("signup_start", in.SignupStart, a.Loc); ae != nil {
+			return nil, ae
+		} else if present && !sameTimePtr(t, act.SignupStart) {
+			locked["signup_start"] = "报名开始时间"
 		}
-		if in.Title != nil && strings.TrimSpace(*in.Title) != act.Title {
+		if _, changed := tripStr(in.Title, in.fieldNull("title"), act.Title); changed {
 			locked["title"] = "活动名称"
 		}
-		if in.Campus != nil && strings.TrimSpace(*in.Campus) != act.Campus {
+		if _, changed := tripStr(in.Campus, in.fieldNull("campus"), act.Campus); changed {
 			locked["campus"] = "校区"
 		}
-		if in.Place != nil && strings.TrimSpace(*in.Place) != act.Place {
+		if _, changed := tripStr(in.Place, in.fieldNull("place"), act.Place); changed {
 			locked["place"] = "集合点"
 		}
-		if in.Task != nil && strings.TrimSpace(*in.Task) != act.Task {
+		if _, changed := tripStr(in.Task, in.fieldNull("task"), act.Task); changed {
 			locked["task"] = "劳动任务"
 		}
-		if in.Standard != nil && strings.TrimSpace(*in.Standard) != act.Standard {
+		if _, changed := tripStr(in.Standard, in.fieldNull("standard"), act.Standard); changed {
 			locked["standard"] = "完成标准"
 		}
-		if in.Capacity != nil && *in.Capacity != act.Capacity {
+		if _, changed := tripInt(in.Capacity, in.fieldNull("capacity"), act.Capacity); changed {
 			locked["capacity"] = "名额"
 		}
-		if in.StartAt != nil {
-			t, ae := parseTimeField("start_at", in.StartAt, a.Loc)
-			if ae != nil {
-				return nil, ae
-			}
-			if !sameTimePtr(t, act.StartAt) {
-				locked["start_at"] = "计划开始时间"
-			}
+		if t, present, ae := in.timeField("start_at", in.StartAt, a.Loc); ae != nil {
+			return nil, ae
+		} else if present && !sameTimePtr(t, act.StartAt) {
+			locked["start_at"] = "计划开始时间"
 		}
-		if in.EndAt != nil {
-			t, ae := parseTimeField("end_at", in.EndAt, a.Loc)
-			if ae != nil {
-				return nil, ae
-			}
-			if !sameTimePtr(t, act.EndAt) {
-				locked["end_at"] = "计划结束时间"
-			}
+		if t, present, ae := in.timeField("end_at", in.EndAt, a.Loc); ae != nil {
+			return nil, ae
+		} else if present && !sameTimePtr(t, act.EndAt) {
+			locked["end_at"] = "计划结束时间"
 		}
-		if in.Deadline != nil {
-			t, ae := parseTimeField("deadline", in.Deadline, a.Loc)
-			if ae != nil {
-				return nil, ae
-			}
-			if !sameTimePtr(t, act.Deadline) {
-				locked["deadline"] = "报名截止时间"
-			}
+		if t, present, ae := in.timeField("deadline", in.Deadline, a.Loc); ae != nil {
+			return nil, ae
+		} else if present && !sameTimePtr(t, act.Deadline) {
+			locked["deadline"] = "报名截止时间"
 		}
 		if len(locked) > 0 {
 			keys := make([]string, 0, len(locked))
@@ -453,12 +620,9 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 		if aerr := validateGeoFields(&f, true); aerr != nil {
 			return nil, aerr
 		}
-		notes := act.Notes
-		if in.Notes != nil {
-			notes = strings.TrimSpace(*in.Notes)
-			if utf8.RuneCountInString(notes) > 500 {
-				return nil, errValidation("notes", "补充说明不能超过 500 个字")
-			}
+		notes := f.Notes
+		if utf8.RuneCountInString(notes) > 500 {
+			return nil, errValidation("notes", "补充说明不能超过 500 个字")
 		}
 		modeChanged := f.AttendanceMode != attendanceModeOf(act.AttendanceMode)
 		geoChanged := f.GeoRadiusM != act.GeoRadiusM ||
@@ -523,6 +687,42 @@ func (a *App) activityAction(w *writeCtx) (any, error) {
 	if err := a.finalizeDue(w.ctx(), w.tx, w.now); err != nil {
 		return nil, err
 	}
+	term, err := w.currentTerm()
+	if err != nil {
+		return nil, err
+	}
+	var publishMembers []teamMember
+	if in.Action == "publish" {
+		// 草稿发布需先按最终名单锁学生学期行，再锁活动行，避免与改派/报名并发死锁。
+		pre, err := loadActivity(w.ctx(), w.tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if pre == nil {
+			if w.user.Role == RoleStudent {
+				return nil, errForbidden("你未获本场带队授权")
+			}
+			return nil, errNotFound("活动不存在或无权操作")
+		}
+		if w.user.Role == RoleStudent && !pre.canRunField(w.user) {
+			return nil, errForbidden("你未获本场带队授权")
+		}
+		if !pre.canRunField(w.user) || w.user.Role == RoleStudent {
+			return nil, errNotFound("活动不存在或无权操作")
+		}
+		if *in.Version != pre.Version {
+			return nil, errConflict("STALE_VERSION", "活动已被修改，请刷新后重试", map[string]any{"current_version": pre.Version})
+		}
+		if pre.Status == "draft" {
+			publishMembers, err = resolveTeam(w, leaderAccountsOf(pre), "leader_accounts")
+			if err != nil {
+				return nil, err
+			}
+			if err = lockTeamStudents(w, term.ID, memberIDs(publishMembers)); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if _, err := w.tx.Exec(w.ctx(), `SELECT id FROM activities WHERE id=$1 FOR UPDATE`, id); err != nil {
 		return nil, err
 	}
@@ -539,10 +739,6 @@ func (a *App) activityAction(w *writeCtx) (any, error) {
 	if *in.Version != act.Version {
 		return nil, errConflict("STALE_VERSION", "活动已被修改，请刷新后重试", map[string]any{"current_version": act.Version})
 	}
-	term, err := w.currentTerm()
-	if err != nil {
-		return nil, err
-	}
 	now := w.now
 	extra := map[string]any{}
 	switch in.Action {
@@ -551,16 +747,22 @@ func (a *App) activityAction(w *writeCtx) (any, error) {
 			return nil, errConflict("INVALID_STATE", "仅草稿可以发布", map[string]any{"status": act.Status})
 		}
 		f := fieldsOf(act)
-		if aerr := validatePublish(&f, now, term, a.Loc); aerr != nil {
+		if aerr := validatePublish(&f, len(publishMembers), now, term, a.Loc); aerr != nil {
 			return nil, aerr
+		}
+		students := memberIDs(publishMembers)
+		if len(publishMembers) > 0 {
+			if err := checkTeamConflicts(w, id, *act.StartAt, *act.EndAt, publishMembers, "leader_accounts"); err != nil {
+				return nil, err
+			}
 		}
 		if _, err := w.tx.Exec(w.ctx(), `UPDATE activities SET status='published', updated_at=$2, version=version+1 WHERE id=$1`, id, now); err != nil {
 			return nil, err
 		}
-		if err = saveActivityTeam(w, id, nil); err != nil {
+		if err = writeTeam(w, id, students); err != nil {
 			return nil, err
 		}
-		w.audit("activity_publish", "activity", id, nil)
+		w.audit("activity_publish", "activity", id, map[string]any{"leaders": students})
 	case "cancel":
 		if act.Status != "published" {
 			return nil, errConflict("INVALID_STATE", "仅未开场且已发布的活动可以撤销", map[string]any{"status": act.Status})
