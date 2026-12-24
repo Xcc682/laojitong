@@ -1,199 +1,340 @@
 <script setup>
-import { computed, nextTick, reactive, ref } from 'vue'
-import dayjs from 'dayjs'
+import { nextTick, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { MapPin, LocateFixed, ShieldCheck, QrCode, KeyRound } from 'lucide-vue-next'
-import { now, save, busy, geoPresets, data, admin } from '../store'
-import GeoMapPicker from './GeoMapPicker.vue'
+import { ShieldCheck, QrCode, KeyRound, Clock3, UserRoundCheck } from 'lucide-vue-next'
+import { now, api, refresh, busy, admin, fencesOf, error, data } from '../store'
+import LeaderPicker from './LeaderPicker.vue'
+import FenceEditor from './FenceEditor.vue'
+
 const props = defineProps({ initial: Object }),
   emit = defineEmits(['close'])
-const form = reactive({
-  title: '',
-  campus: '紫霄校区',
-  place: '',
-  capacity: 30,
-  start_at: null,
-  end_at: null,
-  signup_start: null,
-  deadline: null,
-  leader_accounts: (props.initial.leaders || []).map(s => s.account),
-  task: '',
-  standard: '',
-  notes: '',
-  geo_lat: geoPresets['紫霄校区'].lat,
-  geo_lng: geoPresets['紫霄校区'].lng,
-  geo_radius_m: 150,
-  attendance_mode: 'code',
-})
-for (const k of Object.keys(form)) if (props.initial[k] != null && props.initial[k] !== '') form[k] = props.initial[k]
-const ranges = [
-  { name: '活动时间', fields: [['start_at', '活动开始'], ['end_at', '活动结束']] },
-  { name: '报名时间', fields: [['signup_start', '报名开始'], ['deadline', '报名结束']] },
-]
-const times = reactive({})
-function setTime(key, value) {
-  const d = value && dayjs(value)
-  times[key] = { date: d ? d.format('YYYY-MM-DD') : '', time: d ? d.format('HH:mm') : '' }
+const editing = !!props.initial?.id
+
+// 北京时间（UTC+08:00）与原生日期/时间输入之间的显式换算：不依赖浏览器本地时区。
+const BJ_OFFSET = 8 * 3600 * 1000
+function toBeijing(value) {
+  if (!value) return { date: '', time: '' }
+  const ms = value instanceof Date ? value.getTime() : Date.parse(String(value))
+  if (!Number.isFinite(ms)) return { date: '', time: '' }
+  const iso = new Date(ms + BJ_OFFSET).toISOString()
+  return { date: iso.slice(0, 10), time: iso.slice(11, 16) }
 }
-for (const range of ranges) for (const [key] of range.fields) setTime(key, form[key])
+const toISO = (date, time) => (date && time ? `${date}T${time}:00+08:00` : null)
+const msOf = (iso) => (iso ? Date.parse(iso) : NaN)
+const charLen = (s) => [...String(s || '')].length
+
+const form = reactive({
+  title: props.initial?.title || '',
+  campus: props.initial?.campus || '紫霄校区',
+  place: props.initial?.place || '',
+  capacity: props.initial?.capacity != null && props.initial?.capacity !== '' ? Number(props.initial.capacity) : 30,
+  task: props.initial?.task || '',
+  standard: props.initial?.standard || '',
+  notes: props.initial?.notes || '',
+  attendance_mode: props.initial?.attendance_mode === 'qr' ? 'qr' : 'code',
+  leader_accounts: (props.initial?.leaders || []).map((s) => String(s?.account || '').trim()).filter(Boolean),
+})
+// 草稿/旧活动按服务端返回无损回显；新建不写入任何默认场地坐标（校区预设只作地图初始视野）
+const initFences = editing ? fencesOf(props.initial) : []
+
+const TIME_ROWS = [
+  {
+    group: '活动时间',
+    fields: [
+      { key: 'start_at', short: '开始', aria: '活动开始', missing: '请选择活动开始时间' },
+      { key: 'end_at', short: '结束', aria: '活动结束', missing: '请选择活动结束时间' },
+    ],
+  },
+  {
+    group: '报名时间',
+    fields: [
+      { key: 'signup_start', short: '开始', aria: '报名开始', missing: '请选择报名开始时间' },
+      { key: 'deadline', short: '结束', aria: '报名结束', missing: '请选择报名结束时间' },
+    ],
+  },
+]
+const ALL_TIMES = TIME_ROWS.flatMap((r) => r.fields)
+const times = reactive({
+  start_at: { date: '', time: '' },
+  end_at: { date: '', time: '' },
+  signup_start: { date: '', time: '' },
+  deadline: { date: '', time: '' },
+})
+for (const f of ALL_TIMES) Object.assign(times[f.key], toBeijing(props.initial?.[f.key]))
+// 新建活动默认「立即开放」：报名开始预填为当前北京时间（可随时改成未来时间预约开放）
+if (!editing) Object.assign(times.signup_start, toBeijing(new Date(now.value.valueOf())))
+const iso = reactive({ start_at: '', end_at: '', signup_start: '', deadline: '' })
+for (const f of ALL_TIMES) iso[f.key] = toISO(times[f.key].date, times[f.key].time)
+
 function syncTime(key) {
-  const {date, time} = times[key]
-  form[key] = date && time ? new Date(date + 'T' + time + ':00+08:00') : null
+  iso[key] = toISO(times[key].date, times[key].time)
   errors[key] = ''
 }
-function copyDate(key) {
-  const end = { start_at:'end_at', signup_start:'deadline' }[key]
-  if (end && !times[end].date) {
-    times[end].date = times[key].date
-    syncTime(end)
+function validDate(s) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''))
+}
+function autoCopyDates(key) {
+  if (key === 'start_at' && validDate(times.start_at.date)) {
+    if (!times.end_at.date) {
+      times.end_at.date = times.start_at.date
+      syncTime('end_at')
+      errors.end_at = ''
+    }
+    if (!times.deadline.date) {
+      times.deadline.date = times.start_at.date
+      syncTime('deadline')
+      errors.deadline = ''
+    }
   }
+  if (key === 'signup_start' && validDate(times.signup_start.date)) {
+    if (!times.deadline.date) {
+      times.deadline.date = times.signup_start.date
+      syncTime('deadline')
+      errors.deadline = ''
+    }
+  }
+}
+function onDateInput(key) {
+  syncTime(key)
+  autoCopyDates(key)
+}
+function onTimeInput(key) {
   syncTime(key)
 }
+function fillTime(key, value) {
+  const p = toBeijing(value)
+  times[key].date = p.date
+  times[key].time = p.time
+  syncTime(key)
+}
+const snapMinute = (ms) => Math.floor(ms / 60000) * 60000
+function presetAll() {
+  const base = snapMinute(now.value.valueOf())
+  const start = base + 3 * 60000
+  fillTime('signup_start', new Date(base))
+  fillTime('start_at', new Date(start))
+  fillTime('deadline', new Date(start))
+  fillTime('end_at', new Date(start + 30 * 60000))
+}
+function openNow() {
+  fillTime('signup_start', new Date(snapMinute(now.value.valueOf())))
+  errors.signup_start = ''
+}
+
+const ERR_KEYS = ['title', 'campus', 'place', 'capacity', 'leader_accounts', 'start_at', 'end_at', 'signup_start', 'deadline', 'task', 'standard', 'notes', 'attendance_mode']
 const errors = reactive({
   title: '',
   campus: '',
   place: '',
-  geo_lat: '',
-  geo_lng: '',
-  geo_radius_m: '',
-  attendance_mode: '',
   capacity: '',
+  leader_accounts: '',
   start_at: '',
   end_at: '',
   signup_start: '',
   deadline: '',
-  leader_accounts: '',
   task: '',
   standard: '',
+  notes: '',
+  attendance_mode: '',
 })
-const order = ['title','campus','place','capacity','leader_accounts','start_at','end_at','signup_start','deadline','task','standard','attendance_mode','geo_lat','geo_lng','geo_radius_m']
-const locating = ref(false)
-const radiusOptions = [50, 80, 100, 120, 150, 200, 300, 500]
-const radiusM = computed(() => Number(form.geo_radius_m) || 150)
-const tolMax = computed(() => Math.min(20, radiusM.value / 2))
-const allowedMax = computed(() => radiusM.value + tolMax.value)
-function setGeo(name) {
-  const p = geoPresets[name]
-  form.geo_lat = p.lat
-  form.geo_lng = p.lng
-  errors.geo_lat = errors.geo_lng = ''
-  ElMessage.success(`已填入${name}坐标`)
-}
-function locateMe() {
-  if (!navigator.geolocation) return ElMessage.warning('浏览器不支持定位，请手动填写坐标')
-  locating.value = true
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      form.geo_lat = Number(pos.coords.latitude.toFixed(6))
-      form.geo_lng = Number(pos.coords.longitude.toFixed(6))
-      errors.geo_lat = errors.geo_lng = ''
-      locating.value = false
-      ElMessage.success(`已填入当前位置（精度约 ±${Math.round(pos.coords.accuracy)} 米）`)
-    },
-    (err) => {
-      locating.value = false
-      ElMessage.warning(
-        err.code === 1
-          ? '未获得定位权限，请允许定位或手动填写坐标'
-          : err.code === 3
-            ? '定位超时，请到开阔处重试或手动填写坐标'
-            : '无法获取当前位置，请手动填写坐标',
-      )
-    },
-    { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 },
-  )
-}
-function preset() {
-  const start = now.value.add(2, 'minute').startOf('minute')
-  for (const [key,value] of Object.entries({
-    start_at:start, end_at:start.add(2,'minute'), signup_start:now.value.startOf('minute'), deadline:start,
-  })) {
-    setTime(key,value)
-    syncTime(key)
+const fenceRef = ref(null)
+
+function checkTimeField(key, publish, field) {
+  const pair = times[key]
+  const hasDate = validDate(pair.date)
+  const hasTime = /^\d{2}:\d{2}$/.test(String(pair.time || ''))
+  if (!pair.date && !pair.time) {
+    if (publish) errors[key] = field.missing
+    return false
   }
-}
-function validate(publish) {
-  for (const k of order) errors[k] = ''
-  const fail = (k, m) => {
-    if (!errors[k]) errors[k] = m
-  }
-  const title = String(form.title || '').trim()
-  if (!title) fail('title', '请填写活动名称')
-  else if (title.length < 2) fail('title', '活动名称至少 2 个字')
-  const cap = Number(form.capacity)
-  if (!Number.isInteger(cap) || cap < 1 || cap > 500) fail('capacity', '名额需为 1–500 的整数')
-  const lat = form.geo_lat,
-    lng = form.geo_lng,
-    rad = Number(form.geo_radius_m)
-  if (lat != null && (typeof lat !== 'number' || !Number.isFinite(lat) || lat < -90 || lat > 90))
-    fail('geo_lat', '纬度须为 -90 至 90 之间的数字')
-  if (lng != null && (typeof lng !== 'number' || !Number.isFinite(lng) || lng < -180 || lng > 180))
-    fail('geo_lng', '经度须为 -180 至 180 之间的数字')
-  if (!Number.isInteger(rad) || rad < 30 || rad > 500) fail('geo_radius_m', '请选择 30–500 米之间的围栏半径')
-  if (!['code', 'qr'].includes(form.attendance_mode)) fail('attendance_mode', '请选择现场核验方式')
-  if (publish) {
-    if (lat == null) fail('geo_lat', '请填写场地纬度或使用“使用当前定位”')
-    if (lng == null) fail('geo_lng', '请填写场地经度或使用“使用当前定位”')
-    if (lat === 0 && lng === 0) fail('geo_lat', '场地坐标不能为 0,0，请填写有效位置')
-  }
-  if (publish) {
-    if (!String(form.campus || '').trim()) fail('campus', '请填写校区')
-    if (!String(form.place || '').trim()) fail('place', '请填写集合点')
-    if (!String(form.task || '').trim()) fail('task', '请填写劳动任务')
-    if (!String(form.standard || '').trim()) fail('standard', '请填写完成标准')
-    if (!form.start_at) fail('start_at', '请选择开始时间')
-    if (!form.end_at) fail('end_at', '请选择结束时间')
-    if (!form.leader_accounts.length) fail('leader_accounts','请选择至少一名带队人')
-    if (!form.signup_start) fail('signup_start','请选择报名开始时间')
-    if (!form.deadline) fail('deadline', '请选择报名结束时间')
-    if (form.signup_start && form.deadline && form.signup_start >= form.deadline)
-      fail('deadline','报名结束须晚于报名开始')
-    if (form.start_at && form.end_at) {
-      if (new Date(form.start_at) >= new Date(form.end_at)) fail('end_at', '结束时间须晚于开始时间')
-      else if (!dayjs(form.start_at).isSame(form.end_at, 'day')) fail('end_at', '开始与结束须在同一天')
-    }
-    if (form.deadline && new Date(form.deadline) <= now.value.valueOf())
-      fail('deadline', '报名结束须晚于当前时间')
-    else if (form.deadline && form.start_at && new Date(form.deadline) > new Date(form.start_at))
-      fail('deadline', '报名结束不能晚于活动开始')
-  }
-  for (const [key, pair] of Object.entries(times)) {
-    if (!!pair.date !== !!pair.time) fail(key, '请选择完整的日期和时间')
-  }
-  const first = order.find((k) => errors[k])
-  if (first) {
-    nextTick(() => {
-      const el = document.querySelector('#ed-' + first + ' input, #ed-' + first + ' textarea')
-      if (el) {
-        el.focus({ preventScroll: true })
-        el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      }
-    })
+  if (!hasDate || !hasTime) {
+    errors[key] = '请选择完整的日期和时间'
     return false
   }
   return true
 }
+
+function focusField(key) {
+  nextTick(() => {
+    const wrap = document.querySelector('#ed-' + key)
+    const el = wrap?.querySelector('input, textarea')
+    if (el) {
+      el.focus({ preventScroll: true })
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    } else {
+      wrap?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }
+  })
+}
+
+// 与 contracts/api.md 及服务端校验同口径；发布校验全部必填项并按分区顺序定位首个错误字段。
+function validate(publish) {
+  for (const k of ERR_KEYS) errors[k] = ''
+  const fail = (k, m) => {
+    if (!errors[k]) errors[k] = m
+  }
+
+  // 1. 基本信息
+  const title = String(form.title || '').trim()
+  if (!title) {
+    if (publish) fail('title', '请填写活动名称')
+  } else if (charLen(title) < 2) fail('title', '活动名称至少 2 个字')
+  else if (charLen(title) > 40) fail('title', '活动名称不能超过 40 个字')
+
+  const campus = String(form.campus || '').trim()
+  if (!campus) {
+    if (publish) fail('campus', '请填写校区')
+  } else if (charLen(campus) > 40) fail('campus', '校区不能超过 40 个字')
+
+  const place = String(form.place || '').trim()
+  if (!place) {
+    if (publish) fail('place', '请填写集合点')
+  } else if (charLen(place) > 100) fail('place', '集合点不能超过 100 个字')
+
+  const capRaw = form.capacity
+  const capEmpty = capRaw === null || capRaw === undefined || capRaw === ''
+  const cap = Number(capRaw)
+  if (capEmpty) {
+    if (publish) fail('capacity', '名额需为 1–500 的整数')
+  } else if (!Number.isInteger(cap) || cap < 0 || cap > 500 || (publish && cap < 1)) {
+    fail('capacity', '名额需为 1–500 的整数')
+  }
+
+  // 2. 带队人
+  const leaders = []
+  for (const raw of form.leader_accounts || []) {
+    const acc = String(raw || '').trim()
+    if (acc && !leaders.includes(acc)) leaders.push(acc)
+  }
+  if (publish && !leaders.length) fail('leader_accounts', '请选择至少一名带队人')
+
+  // 3/4. 活动时间与报名时间
+  const ok = {}
+  for (const f of ALL_TIMES) ok[f.key] = checkTimeField(f.key, publish, f)
+  const startOK = ok.start_at,
+    endOK = ok.end_at,
+    signupOK = ok.signup_start,
+    deadlineOK = ok.deadline
+  const stMs = msOf(iso.start_at),
+    etMs = msOf(iso.end_at),
+    ssMs = msOf(iso.signup_start),
+    dlMs = msOf(iso.deadline)
+  const termInfo = data.term && data.term.start_date ? data.term : null
+  if (startOK && endOK) {
+    if (stMs >= etMs) fail('end_at', '结束时间须晚于开始时间')
+    else if (times.start_at.date !== times.end_at.date) fail('end_at', '活动开始与结束须在同一天')
+  }
+  if (signupOK && deadlineOK && ssMs >= dlMs) fail('deadline', '报名结束须晚于报名开始')
+  if (deadlineOK && startOK && dlMs > stMs) fail('deadline', '报名结束不能晚于活动开始')
+  if (publish && deadlineOK && !(dlMs > now.value.valueOf())) fail('deadline', '报名结束须晚于当前时间')
+  // 学期范围（服务端兜底；有 term 信息时前端同步提示）
+  if (termInfo && termInfo.start_date && termInfo.end_date) {
+    for (const [key, dateVal] of [
+      ['start_at', startOK ? times.start_at.date : ''],
+      ['end_at', endOK ? times.end_at.date : ''],
+    ]) {
+      if (dateVal && !errors[key] && (dateVal < termInfo.start_date || dateVal > termInfo.end_date))
+        fail(key, `场次日期须在本学期 ${termInfo.start_date} 至 ${termInfo.end_date} 之内`)
+    }
+  }
+
+  // 5. 劳动内容
+  const task = String(form.task || '').trim()
+  if (!task) {
+    if (publish) fail('task', '请填写劳动任务')
+  } else if (charLen(task) > 500) fail('task', '劳动任务不能超过 500 个字')
+  const standard = String(form.standard || '').trim()
+  if (!standard) {
+    if (publish) fail('standard', '请填写完成标准')
+  } else if (charLen(standard) > 500) fail('standard', '完成标准不能超过 500 个字')
+  if (charLen(String(form.notes || '').trim()) > 500) fail('notes', '补充说明不能超过 500 个字')
+
+  // 6. 现场核验
+  if (!['code', 'qr'].includes(form.attendance_mode)) fail('attendance_mode', '请选择现场核验方式')
+  const fv = fenceRef.value ? fenceRef.value.validate(true, { reveal: false }) : { ok: true, first: '', payload: [] }
+
+  const firstField = ERR_KEYS.find((k) => errors[k])
+  if (firstField) {
+    focusField(firstField)
+    return null
+  }
+  if (!fv.ok) {
+    fenceRef.value?.focusFirstError(fv.first)
+    return null
+  }
+  return { payload: fv.payload || [] }
+}
+
+async function applyServerError(e) {
+  let toast = true
+  const field = e.field || e.data?.field || ''
+  if (e.code === 'STALE_VERSION') {
+    toast = false
+    ElMessage.warning('活动已被其他人修改，本次未保存；请关闭后重新打开编辑以载入最新内容')
+    return
+  }
+  if (e.code === 'VALIDATION_ERROR' && field) {
+    if (field.startsWith('fences') || field.startsWith('geo_')) {
+      fenceRef.value?.applyServerError(field, e.message)
+    } else if (ERR_KEYS.includes(field)) {
+      errors[field] = e.message
+      focusField(field)
+    }
+  } else if (field === 'leader_accounts' || e.code === 'TIME_CONFLICT' || e.code === 'LEADER_REQUIRED') {
+    errors.leader_accounts = e.message
+    focusField('leader_accounts')
+  }
+  if (toast) ElMessage.error(e.message || '保存失败，请稍后重试')
+}
+
 async function send(publish) {
-  if (!validate(publish)) return
-  const id = props.initial.id
-  const ok = await save(
-    '/activities' + (id ? '/' + id : ''),
-    { ...form, ...Object.fromEntries(Object.keys(times).map(k => [k, form[k] || ''])), version: props.initial.version, publish },
-    id ? 'PATCH' : 'POST',
-    publish ? '活动已发布，学生端可见' : '草稿已保存',
-  )
-  if (ok) emit('close')
+  if (busy.value) return
+  const checked = validate(publish)
+  if (!checked) return
+  const body = {
+    title: String(form.title || '').trim(),
+    campus: String(form.campus || '').trim(),
+    place: String(form.place || '').trim(),
+    capacity: form.capacity === null || form.capacity === undefined || form.capacity === '' ? null : Number(form.capacity),
+    task: String(form.task || '').trim(),
+    standard: String(form.standard || '').trim(),
+    notes: String(form.notes || '').trim(),
+    start_at: iso.start_at || '',
+    end_at: iso.end_at || '',
+    signup_start: iso.signup_start || '',
+    deadline: iso.deadline || '',
+    leader_accounts: [...new Set((form.leader_accounts || []).map((s) => String(s || '').trim()).filter(Boolean))],
+    attendance_mode: form.attendance_mode,
+    fences: checked.payload,
+    publish: !!publish,
+  }
+  if (editing) body.version = props.initial.version
+  busy.value = true
+  try {
+    await api('/activities' + (editing ? '/' + props.initial.id : ''), body, editing ? 'PATCH' : 'POST')
+    await refresh()
+    if (!error.value) ElMessage.success(publish ? '活动已发布，学生端可见' : '草稿已保存')
+    emit('close')
+  } catch (e) {
+    await applyServerError(e)
+    await refresh()
+  } finally {
+    busy.value = false
+  }
 }
 </script>
+
 <template>
   <el-drawer
     :model-value="true"
-    :title="initial.id ? '编辑活动草稿' : '新建活动'"
+    :title="editing ? '编辑活动草稿' : '新建活动'"
     size="620px"
-    @close="emit('close')"
+    class="editorDrawer"
     :close-on-click-modal="false"
+    @close="emit('close')"
   >
     <el-form label-position="top" class="editorForm" @submit.prevent>
+      <!-- 1. 基本信息 -->
       <section class="edSec">
         <div class="edSecHead">
           <h4>基本信息</h4>
@@ -233,31 +374,86 @@ async function send(publish) {
         </div>
       </section>
 
+      <!-- 2. 带队人 -->
       <section class="edSec">
-        <div class="edSecHead"><h4>带队与报名</h4></div>
-        <el-form-item label="指派带队人" id="ed-leader_accounts" :error="errors.leader_accounts">
-          <el-select v-model="form.leader_accounts" multiple filterable :reserve-keyword="false" :allow-create="!admin"
-            placeholder="搜索姓名、账号或班级，可多选" no-match-text="未找到学生" @change="errors.leader_accounts=''">
-            <el-option v-for="s in data.students.filter(s => s.account)" :key="s.id" :value="s.account"
-              :label="s.name + ' · ' + s.account + ' · ' + s.class_name">
-              <b>{{ s.name }}</b>　{{ s.account }}　{{ s.class_name }}
-            </el-option>
-          </el-select>
-        </el-form-item>
-        <div v-for="(range,index) in ranges" :key="range.name" class="timeRange">
-          <div class="edSecHead">
-            <h4>{{ range.name }}</h4>
-            <button v-if="!index" type="button" class="link edPreset" @click="preset">填入演示时段</button>
-          </div>
-          <div v-for="[key,label] in range.fields" :key="key" :id="'ed-'+key" class="timeRow">
-            <span>{{ label.slice(-2) }}</span>
-            <input type="date" v-model="times[key].date" :aria-label="label+'日期'" @input="copyDate(key)" />
-            <input type="time" v-model="times[key].time" :aria-label="label+'时间'" @input="syncTime(key)" />
-            <small v-if="errors[key]" role="alert">{{ errors[key] }}</small>
-          </div>
+        <div class="edSecHead">
+          <h4><UserRoundCheck :size="15" class="edSecIc" aria-hidden="true" />带队人</h4>
+          <span class="edCount">已选 {{ form.leader_accounts.length }} 人</span>
         </div>
+        <el-form-item label="指派带队人" id="ed-leader_accounts" :error="errors.leader_accounts">
+          <LeaderPicker
+            v-model="form.leader_accounts"
+            :leaders="initial.leaders || []"
+            aria-label="选择带队人"
+            @change="errors.leader_accounts = ''"
+          />
+        </el-form-item>
+        <p class="edHint">
+          {{ admin ? '按姓名、账号或班级搜索，可多选；同名同学以账号区分，点已选标签上的 × 可移除。' : '旧版活动管理账号：可输入学生账号后回车添加，或从本人活动学生中选择。' }}
+        </p>
       </section>
 
+      <!-- 3. 活动时间 -->
+      <section class="edSec">
+        <div class="edSecHead">
+          <h4><Clock3 :size="15" class="edSecIc" aria-hidden="true" />活动时间</h4>
+          <button type="button" class="link edPreset" @click="presetAll">填入演示时段</button>
+        </div>
+        <div v-for="f in TIME_ROWS[0].fields" :key="f.key" class="timeRow" :id="'ed-' + f.key">
+          <span class="trLabel">{{ f.short }}</span>
+          <input
+            type="date"
+            :id="'ed-' + f.key + '-date'"
+            v-model="times[f.key].date"
+            :aria-label="f.aria + '日期'"
+            @input="onDateInput(f.key)"
+            @change="onDateInput(f.key)"
+          />
+          <input
+            type="time"
+            step="60"
+            :id="'ed-' + f.key + '-time'"
+            v-model="times[f.key].time"
+            :aria-label="f.aria + '时间'"
+            @input="onTimeInput(f.key)"
+            @change="onTimeInput(f.key)"
+          />
+          <small v-if="errors[f.key]" class="trErr" role="alert">{{ errors[f.key] }}</small>
+        </div>
+        <p class="edHint">活动起止须在同一自然日内，时间精确到分钟。</p>
+      </section>
+
+      <!-- 4. 报名时间 -->
+      <section class="edSec">
+        <div class="edSecHead">
+          <h4>报名时间</h4>
+          <button type="button" class="link edPreset" @click="openNow">立即开放</button>
+        </div>
+        <div v-for="f in TIME_ROWS[1].fields" :key="f.key" class="timeRow" :id="'ed-' + f.key">
+          <span class="trLabel">{{ f.short }}</span>
+          <input
+            type="date"
+            :id="'ed-' + f.key + '-date'"
+            v-model="times[f.key].date"
+            :aria-label="f.aria + '日期'"
+            @input="onDateInput(f.key)"
+            @change="onDateInput(f.key)"
+          />
+          <input
+            type="time"
+            step="60"
+            :id="'ed-' + f.key + '-time'"
+            v-model="times[f.key].time"
+            :aria-label="f.aria + '时间'"
+            @input="onTimeInput(f.key)"
+            @change="onTimeInput(f.key)"
+          />
+          <small v-if="errors[f.key]" class="trErr" role="alert">{{ errors[f.key] }}</small>
+        </div>
+        <p class="edHint">报名开始默认立即开放，可改为未来时间预约开放；报名结束须晚于当前时间且不晚于活动开始。</p>
+      </section>
+
+      <!-- 5. 劳动内容 -->
       <section class="edSec">
         <div class="edSecHead">
           <h4>劳动内容</h4>
@@ -284,17 +480,21 @@ async function send(publish) {
             @input="errors.standard = ''"
           />
         </el-form-item>
-        <el-form-item label="补充安排（选填）">
+        <el-form-item label="补充安排（选填）" :error="errors.notes" id="ed-notes">
           <el-input
             v-model="form.notes"
             maxlength="200"
             placeholder="如：提供扫帚、垃圾夹和手套；雨天改为楼道清洁"
+            @input="errors.notes = ''"
           />
         </el-form-item>
       </section>
+
+      <!-- 6. 现场核验 -->
       <section class="edSec edGeoSection">
         <div class="edSecHead">
-          <h4><ShieldCheck :size="15" class="edSecIc" aria-hidden="true" />现场核验与范围</h4>
+          <h4><ShieldCheck :size="15" class="edSecIc" aria-hidden="true" />现场核验</h4>
+          <span>现场码或动态二维码二选一，随后设置一处或多处签到范围</span>
         </div>
         <div class="edModeWrap" id="ed-attendance_mode">
           <span class="edModeLabel">现场核验方式</span>
@@ -326,73 +526,8 @@ async function send(publish) {
           </div>
           <p v-if="errors.attendance_mode" class="edModeErr">{{ errors.attendance_mode }}</p>
         </div>
-        <GeoMapPicker v-model:lat="form.geo_lat" v-model:lng="form.geo_lng" :radius="radiusM" />
-        <div class="edGeoOps">
-          <span class="edGeoOpsLabel">快速定位</span>
-          <div class="edGeoChips">
-            <button type="button" class="geoChip" @click="setGeo('紫霄校区')"
-              ><MapPin :size="13" aria-hidden="true" />紫霄校区坐标</button
-            >
-            <button type="button" class="geoChip" @click="setGeo('学园校区')"
-              ><MapPin :size="13" aria-hidden="true" />学园校区坐标</button
-            >
-            <button type="button" class="geoChip geoLocate" :disabled="locating" @click="locateMe"
-              ><LocateFixed :size="13" aria-hidden="true" />{{ locating ? '定位中…' : '使用当前定位' }}</button
-            >
-          </div>
-        </div>
-        <div class="edGeoFine">
-          <div class="edGeoFineGrid">
-            <el-form-item label="场地纬度" :error="errors.geo_lat" id="ed-geo_lat">
-              <el-input-number
-                v-model="form.geo_lat"
-                :precision="6"
-                :step="0.0001"
-                :min="-90"
-                :max="90"
-                :controls="false"
-                placeholder="如 25.511800"
-                style="width: 100%"
-                @change="errors.geo_lat = ''"
-              />
-            </el-form-item>
-            <el-form-item label="场地经度" :error="errors.geo_lng" id="ed-geo_lng">
-              <el-input-number
-                v-model="form.geo_lng"
-                :precision="6"
-                :step="0.0001"
-                :min="-180"
-                :max="180"
-                :controls="false"
-                placeholder="如 119.048330"
-                style="width: 100%"
-                @change="errors.geo_lng = ''"
-              />
-            </el-form-item>
-            <el-form-item label="围栏半径" :error="errors.geo_radius_m" id="ed-geo_radius_m">
-              <el-select
-                v-model="form.geo_radius_m"
-                placeholder="选择围栏半径"
-                style="width: 100%"
-                @change="errors.geo_radius_m = ''"
-              >
-                <el-option
-                  v-for="r in radiusOptions"
-                  :key="r"
-                  :label="r + ' 米' + (r === 150 ? '（推荐）' : '')"
-                  :value="r"
-                />
-              </el-select>
-            </el-form-item>
-          </div>
-          <div class="geoKpiRow">
-            <span><b>{{ radiusM }}<small>米</small></b>围栏半径</span>
-            <span><b>+{{ tolMax }}<small>米</small></b>精度容差上限</span>
-            <span><b>≈{{ allowedMax }}<small>米</small></b>最远允许</span>
-          </div>
-        </div>
+        <FenceEditor ref="fenceRef" :initial="initFences" :campus="form.campus" />
       </section>
-
     </el-form>
     <template #footer>
       <div class="edFooter">
@@ -407,15 +542,76 @@ async function send(publish) {
 </template>
 
 <style scoped>
-.timeRange {margin-top:20px}
-.timeRange .edSecHead {margin-bottom:9px}
-.timeRange .edSecHead h4 {font-size:14px}
-.timeRow {display:grid;grid-template-columns:36px minmax(0,1.5fr) minmax(0,1fr);gap:6px 10px;align-items:center;margin-top:9px;color:#50625d;font-size:14px}
-.timeRow input {width:100%;min-width:0;height:42px;box-sizing:border-box;padding:0 10px;border-radius:12px;border:1px solid #9fbab0;background:#fff;font:inherit;color:#162e28;color-scheme:light}
-.timeRow input:focus {outline:3px solid #0a956521;border-color:#087457}
-.timeRow small {grid-column:2/-1;color:#b0312d;font-size:12px}
-@media(max-width:440px){.timeRow {grid-template-columns:1fr;gap:5px}.timeRow span {font-size:13px}.timeRow small {grid-column:auto}.timeRow input {height:44px}}
-
+.edSecHead { flex-wrap: wrap; row-gap: 3px; align-items: flex-start; }
+.edSecHead h4 { display: flex; align-items: center; gap: 6px; white-space: nowrap; flex: none; }
+.edSecHead > span { text-align: right; line-height: 1.45; }
+.edCount { font-size: 12px; color: var(--grey); white-space: nowrap; }
+.edHint { margin: 0 0 10px; font-size: 12px; line-height: 1.6; color: var(--grey); }
+.edSecHead + .edHint { margin-top: -4px; }
+.timeRow {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 6px 10px;
+  align-items: center;
+  margin-top: 10px;
+  color: #50625d;
+  font-size: 14px;
+}
+.timeRow .trLabel {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink-2);
+}
+.timeRow input {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border-radius: 12px;
+  border: 1px solid #9fbab0;
+  background: #fff;
+  font: inherit;
+  font-size: 14px;
+  color: #162e28;
+  color-scheme: light;
+  scroll-margin-bottom: 110px;
+}
+.timeRow input:focus {
+  outline: 3px solid rgba(10, 149, 101, 0.16);
+  border-color: #087457;
+}
+.timeRow .trErr {
+  grid-column: 2 / -1;
+  margin-top: -2px;
+  color: #b0312d;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.timeRow:has(.trErr) input[type='date'],
+.timeRow:has(.trErr) input[type='time'] {
+  border-color: #d98b86;
+}
+@media (max-width: 440px) {
+  .timeRow {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 6px 8px;
+    margin-top: 12px;
+  }
+  .timeRow .trLabel {
+    grid-column: 1 / -1;
+    font-size: 12.5px;
+    line-height: 1.3;
+  }
+  .timeRow input {
+    height: 44px;
+    font-size: 15px;
+    padding: 0 8px;
+  }
+  .timeRow .trErr {
+    grid-column: 1 / -1;
+  }
+}
 .edModeWrap { margin-bottom: 14px; }
 .edModeLabel { display: block; margin-bottom: 7px; font-size: 13px; font-weight: 600; color: var(--el-text-color-regular, #4b5551); }
 .edModes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -426,21 +622,14 @@ async function send(publish) {
 }
 .edMode:hover { border-color: #9ebcb2; background: #f8fbfa; }
 .edMode.on { border-color: #0b8a68; background: #eef8f4; box-shadow: 0 0 0 3px rgba(11, 138, 104, 0.12); }
-.edModeIc {
-  display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 11px;
-  background: #e2f4ee; color: #087a5e;
-}
+.edModeIc { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 11px; background: #e2f4ee; color: #087a5e; }
 .edMode.on .edModeIc { background: #0b8a68; color: #fff; }
 .edModeCopy { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
 .edModeCopy strong { font-size: 14px; font-weight: 700; line-height: 1.35; }
 .edModeCopy small { font-size: 12px; line-height: 1.5; color: #5b6764; }
-.edModeRadio {
-  width: 18px; height: 18px; flex: none; margin-top: 2px; border-radius: 50%;
-  border: 1.5px solid #a9bdb6; background: #fff; display: grid; place-items: center;
-}
+.edModeRadio { width: 18px; height: 18px; flex: none; margin-top: 2px; border-radius: 50%; border: 1.5px solid #a9bdb6; background: #fff; display: grid; place-items: center; }
 .edMode.on .edModeRadio { border-color: #0b8a68; }
 .edMode.on .edModeRadio i { width: 9px; height: 9px; border-radius: 50%; background: #0b8a68; }
-.edModeHint { margin: 8px 0 0; font-size: 12px; line-height: 1.55; color: #63706c; }
 .edModeErr { margin: 6px 0 0; font-size: 12px; color: #c45656; }
 @media (max-width: 560px) { .edModes { grid-template-columns: 1fr; } }
 </style>

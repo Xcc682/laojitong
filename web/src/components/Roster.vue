@@ -1,9 +1,11 @@
 <script setup>
-import { ref, reactive, computed, watch, onUnmounted } from 'vue'
-import { admin, data, now, save, refresh, error, busy, fmt, time, status, api, prompt, confirm, labels, title, coverOf, radiusOf, geoRejLabel, geoPresets } from '../store'
+import { ref, reactive, computed, watch, onUnmounted, nextTick } from 'vue'
+import { ElMessage } from 'element-plus'
+import { data, now, save, refresh, error, busy, fmt, time, status, api, prompt, confirm, labels, title, coverOf, radiusOf, fencesOf, signupText, geoRejLabel } from '../store'
 import QRCode from 'qrcode'
 import { QrCode, MapPin, Clock3, Maximize2, TriangleAlert, Settings2, KeyRound, ShieldCheck } from 'lucide-vue-next'
-import GeoMapPicker from './GeoMapPicker.vue'
+import LeaderPicker from './LeaderPicker.vue'
+import FenceEditor from './FenceEditor.vue'
 const props = defineProps({ a: Object }),
   emit = defineEmits(['close', 'review', 'edit'])
 const rows = computed(() => data.records.filter((r) => r.activity_id === props.a.id))
@@ -12,17 +14,25 @@ const count = (k) => rows.value.filter((r) => r[k]).length
 const stageTotal = computed(() => props.a.status === 'out' ? count('in_at') : rows.value.length)
 const stageDone = computed(() => count(props.a.status === 'out' ? 'out_at' : 'in_at'))
 const todo = computed(() => rows.value.filter((r) => ['exception', 'submitted', 'returned'].includes(r.status)).length)
-const radius = computed(() => radiusOf(props.a))
+const fences = computed(() => fencesOf(props.a))
+const radius = computed(() => Number(fences.value[0]?.radius_m) || radiusOf(props.a))
+const activeCount = computed(() => (props.a.count != null ? Number(props.a.count) : rows.value.length))
+const pendingCount = computed(() => (props.a.pending_count != null ? Number(props.a.pending_count) : null))
 const modeOf = (a) => (a?.attendance_mode === 'qr' ? 'qr' : 'code')
 const mode = computed(() => modeOf(props.a))
 const modeLabel = (m) => (m === 'qr' ? '动态二维码' : '6 位现场码')
 function rejTitle(row) {
   return (row.geo_rejections || [])
-    .map((g) => `${g.kind === 'in' ? '签到' : '签退'} ${geoRejLabel(g.result)}${g.distance_m != null ? ' 约 ' + Math.round(g.distance_m) + ' 米' : ''}${g.at ? '（' + fmt(g.at, 'MM-DD HH:mm') + '）' : ''}`)
+    .map((g) => {
+      const rad = g.radius_m != null ? '（半径 ' + g.radius_m + ' 米）' : ''
+      return `${g.kind === 'in' ? '签到' : '签退'} ${geoRejLabel(g.result)}${g.fence_name ? '「' + g.fence_name + '」' : ''}${g.distance_m != null ? ' 约 ' + Math.round(g.distance_m) + ' 米' : ''}${rad}${g.at ? '（' + fmt(g.at, 'MM-DD HH:mm') + '）' : ''}`
+    })
     .join('；')
 }
-const geoTitle = (g, kind) =>
-  `${kind}定位：距场地约 ${Math.round(g.distance_m)} 米 · 精度 ±${Math.round(g.accuracy_m)} 米（围栏 ${radius.value} 米）`
+const geoTitle = (g, kind) => {
+  const rad = g.radius_m != null ? Math.round(g.radius_m) : radius.value
+  return `${kind}定位：${g.fence_name ? '命中「' + g.fence_name + '」 · ' : ''}距围栏中心约 ${Math.round(g.distance_m)} 米 · 精度 ±${Math.round(g.accuracy_m)} 米（当时围栏 ${rad} 米）`
+}
 const screen = ref(false),
   round = ref(null),
   image = ref(''),
@@ -84,11 +94,56 @@ const timer = setInterval(() => {
   if (!seconds.value && Date.now() >= nextAttempt) generate()
 }, 250)
 onUnmounted(() => clearInterval(timer))
+const ACTION_MSG = { publish: '活动已发布', cancel: '活动已撤销', open: '已开场签到', switch_out: '已切换签退', close: '已结束并核对' }
+async function rawAction(a, payload) {
+  if (busy.value) return { ok: false, skipped: true }
+  busy.value = true
+  try {
+    await api('/activities/' + a.id + '/actions', payload)
+    await refresh()
+    if (!error.value) ElMessage.success(ACTION_MSG[payload.action] || '操作已生效')
+    checked.value = []
+    return { ok: true }
+  } catch (e) {
+    await refresh()
+    return { ok: false, error: e }
+  } finally {
+    busy.value = false
+  }
+}
+async function actOpen(a) {
+  if (busy.value) return
+  const version = a.version
+  let confirmPending = false
+  const pending = Number(a.pending_count || 0)
+  if (pending > 0) {
+    const ok = await confirm(
+      `本场仍有 ${pending} 份待审报名申请。开场后剩余申请将失效且不能再审核，建议先通知带队学生处理。确认继续开场？`,
+      '仍有待审申请',
+    )
+    if (!ok) return
+    confirmPending = true
+  }
+  let res = await rawAction(a, { action: 'open', version, ...(confirmPending ? { confirm_pending: true } : {}) })
+  if (!res.ok && res.error && res.error.code === 'PENDING_APPLICATIONS') {
+    const n = Number(res.error.data?.pending_count ?? props.a.pending_count ?? 0)
+    const ok = await confirm(
+      `本场仍有 ${n} 份待审报名申请。开场后剩余申请将失效且不能再审核，建议先通知带队学生处理。确认继续开场？`,
+      '仍有待审申请',
+    )
+    if (!ok) return
+    const latest = props.a
+    res = await rawAction(latest, { action: 'open', version: latest.version, confirm_pending: true })
+  }
+  if (!res.ok && res.error) ElMessage.error(res.error.message || '开场失败，请稍后重试')
+}
 async function act(action) {
   const a = props.a
+  if (action === 'open') return actOpen(a)
   let reason = ''
-  if (action === 'cancel' || (action === 'close' && now.value.isBefore(a.end_at))) {
-    reason = await prompt('填写原因', action === 'cancel' ? '撤销活动' : '提前结束')
+  const unstarted = a.status === 'published'
+  if (action === 'cancel' || (action === 'close' && (unstarted || now.value.isBefore(a.end_at)))) {
+    reason = await prompt('填写原因', action === 'cancel' ? '撤销活动' : unstarted ? '关闭未开展场次' : '提前结束')
     if (!reason) return
   }
   if (
@@ -102,60 +157,59 @@ async function act(action) {
   if (
     action === 'close' &&
     !(await confirm(
-      count('in_at') - count('out_at') ? '已签到但未签退 ' + (count('in_at') - count('out_at')) + ' 人，结束后将无法再签退。' : '确认结束本场活动？',
-      '结束并核对',
+      unstarted && Number(a.pending_count || 0) > 0
+        ? `未开展关闭后 ${a.pending_count} 份待审申请将自动失效，且不会产生缺勤记录。确认关闭本场活动？`
+        : count('in_at') - count('out_at')
+          ? '已签到但未签退 ' + (count('in_at') - count('out_at')) + ' 人，结束后将无法再签退。'
+          : '确认结束本场活动？',
+      action === 'close' && unstarted ? '关闭活动' : '结束并核对',
     ))
   )
     return
-  if (await save('/activities/' + a.id + '/actions', { action, reason, version: a.version })) {
-    checked.value = []
-  }
+  const res = await rawAction(a, { action, reason, version: a.version })
+  if (!res.ok && res.error) ElMessage.error(res.error.message || '操作失败，请稍后重试')
 }
 const leaderDraft = ref(null)
-const candidates = computed(() => data.students.filter(s => s.account))
 function editLeaders() {
   const { id, version, leaders = [] } = props.a
-  leaderDraft.value = { id, version, accounts: leaders.map(s => s.account) }
+  leaderDraft.value = { id, version, accounts: leaders.map((s) => s.account), leaders: [...leaders] }
 }
 async function saveLeaders() {
   const draft = leaderDraft.value
   if (!draft || busy.value || draft.id !== props.a.id) return
   const { id, version, accounts } = draft
-  const removed = (props.a.leaders || []).filter(s => !accounts.includes(s.account))
-  if (removed.length && !await confirm('取消' + removed.map(s => s.name).join('、') + '的带队权限？', '调整带队人')) return
-  if (await save('/activities/' + id + '/leader', { accounts, version }, 'PUT', '已更新带队人')) {
-    leaderDraft.value = null
-  }
+  const removed = (props.a.leaders || []).filter((s) => !accounts.includes(s.account))
+  if (removed.length && !(await confirm('取消' + removed.map((s) => s.name).join('、') + '的带队权限？', '调整带队人'))) return
+  if (await save('/activities/' + id + '/leader', { accounts, version }, 'PUT', '已更新带队人')) leaderDraft.value = null
 }
-// 发布者现场设置：进行中也可切换核验方式、调整签到范围（服务端即时生效）
+// 发布者现场设置：打开时记录活动版本，提交时用该版本乐观锁；4.5s 轮询不覆盖正在编辑的围栏与核验方式。
 const settingsOpen = ref(false)
-const sf = reactive({ attendance_mode: 'code', geo_lat: null, geo_lng: null, geo_radius_m: 150 })
-const settingsRadiusOptions = [30, 50, 80, 100, 120, 150, 200, 300, 500]
-const settingsRadius = computed(() => Number(sf.geo_radius_m) || 150)
-const settingsAllowed = computed(() => Math.round(settingsRadius.value + Math.min(20, settingsRadius.value / 2)))
+const settingsKey = ref(0)
+const fenceRef = ref(null)
+const sf = reactive({ id: '', attendance_mode: 'code', version: 0, stale: false })
 function openSettings() {
   const a = props.a
+  sf.id = a.id
   sf.attendance_mode = modeOf(a)
-  sf.geo_lat = Number(a.geo_lat ?? geoPresets['紫霄校区'].lat)
-  sf.geo_lng = Number(a.geo_lng ?? geoPresets['紫霄校区'].lng)
-  sf.geo_radius_m = Number(a.geo_radius_m) || 150
+  sf.version = a.version
+  sf.stale = false
+  settingsKey.value++
   settingsOpen.value = true
 }
-function quickCenter(name) {
-  const p = geoPresets[name]
-  if (!p) return
-  sf.geo_lat = p.lat
-  sf.geo_lng = p.lng
+function reloadSettings() {
+  const a = props.a
+  sf.attendance_mode = modeOf(a)
+  sf.version = a.version
+  sf.stale = false
+  settingsKey.value++
+  ElMessage.success('已载入最新现场设置')
 }
 async function saveSettings() {
   const a = props.a
-  const rad = Number(sf.geo_radius_m)
-  if (!Number.isInteger(rad) || rad < 30 || rad > 500) {
-    await confirm('围栏半径需为 30–500 米的整数。', '请检查签到范围')
-    return
-  }
-  if (sf.geo_lat == null || sf.geo_lng == null || !Number.isFinite(Number(sf.geo_lat)) || !Number.isFinite(Number(sf.geo_lng))) {
-    await confirm('请在地图上选点或填写有效的场地纬度与经度。', '请检查签到范围')
+  if (busy.value || sf.id !== a.id) return
+  const fv = fenceRef.value?.validate(true, { reveal: false })
+  if (!fv || !fv.ok) {
+    fenceRef.value?.focusFirstError?.(fv?.first || 'fences')
     return
   }
   if (sf.attendance_mode !== modeOf(a)) {
@@ -165,18 +219,33 @@ async function saveSettings() {
     }
     if (!(await confirm(tips[sf.attendance_mode], '切换核验方式'))) return
   }
-  const body = {
-    attendance_mode: sf.attendance_mode,
-    geo_lat: Number(sf.geo_lat),
-    geo_lng: Number(sf.geo_lng),
-    geo_radius_m: rad,
-    version: a.version,
-  }
-  if (await save('/activities/' + a.id, body, 'PATCH', '现场设置已生效')) {
+  busy.value = true
+  try {
+    await api(
+      '/activities/' + a.id,
+      { attendance_mode: sf.attendance_mode, fences: fv.payload || [], version: sf.version },
+      'PATCH',
+    )
+    await refresh()
+    if (!error.value) ElMessage.success('现场设置已生效')
     settingsOpen.value = false
     screen.value = false
     round.value = null
     image.value = ''
+  } catch (e) {
+    if (e.code === 'STALE_VERSION') {
+      sf.stale = true
+      ElMessage.error(
+        `活动已被其他人修改（当前版本 v${e.data?.current_version ?? props.a.version}），本次保存未生效；你的输入已保留，请载入最新设置后重试`,
+      )
+      nextTick(() => document.querySelector('.fsStale')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+    } else {
+      fenceRef.value?.applyServerError?.(e.field || e.data?.field || '', e.message)
+      ElMessage.error(e.message || '保存失败，请稍后重试')
+    }
+    await refresh()
+  } finally {
+    busy.value = false
   }
 }
 async function complete(done) {
@@ -200,7 +269,7 @@ async function complete(done) {
       </div>
     </div>
     <div class="rosterStats">
-      <div class="rsMain"><span>已报名</span><b>{{ rows.length }}<small> / {{ a.capacity }}</small></b></div>
+      <div class="rsMain"><span>已通过</span><b>{{ activeCount }}<small> / {{ a.capacity }}</small></b><span v-if="pendingCount != null" class="rsPending" :class="{ hot: pendingCount > 0 }">待审核 <b>{{ pendingCount }}</b></span></div>
       <div class="rsChips">
         <span class="rsChip ok"><i></i>已签到 <b>{{ count('in_at') }}</b></span>
         <span class="rsChip info"><i></i>已签退 <b>{{ count('out_at') }}</b></span>
@@ -210,13 +279,23 @@ async function complete(done) {
     <div class="info">
       <dl>
         <dt>报名时间</dt>
-        <dd>{{ a.signup_start ? fmt(a.signup_start) : '发布时' }} 至 {{ fmt(a.deadline) }}</dd>
-        <template v-if="a.pending_count"><dt>待审核</dt><dd>{{ a.pending_count }} 人</dd></template>
+        <dd>{{ signupText(a) }}</dd>
+        <dt>报名名额</dt>
+        <dd>已通过 {{ activeCount }} / {{ a.capacity }}<template v-if="pendingCount != null"> · 待审核 {{ pendingCount }} 人</template></dd>
+        <template v-if="pendingCount != null"
+          ><dt>待审核</dt>
+          <dd>{{ pendingCount }} 人 · 由本场带队学生审核<template v-if="pendingCount > 0">（开场前请先处理或确认）</template></dd></template
+        >
         <dt>现场核验</dt>
         <dd>{{ modeLabel(mode) }} · {{ mode === 'qr' ? '每 15 秒更新' : '仅手动输入' }}</dd>
         <dt>定位围栏</dt>
         <dd>
-          {{ radius }} 米内有效 · 签到、签退均核验
+          <template v-if="fences.length">
+            <span class="rosterFenceList"
+              ><span v-for="(f, i) in fences" :key="f.id || i" class="rosterFenceItem">{{ f.name }} · {{ f.radius_m }} 米</span></span
+            ><span class="rosterFenceHint">共 {{ fences.length }} 处，签到、签退命中任一处范围内有效</span>
+          </template>
+          <template v-else>未设置签到范围</template>
         </dd>
         <dt>劳动任务</dt>
         <dd>{{ a.task }}</dd>
@@ -234,16 +313,11 @@ async function complete(done) {
     <div v-if="a.status==='published' || open || a.leader_name" class="leaderLine">
       <strong>带队人</strong>
       <template v-if="!leaderDraft">
-        <span class="leaderNames">{{ a.leader_name || '未指派' }}</span>
+        <span class="leaderNames">{{ a.leader_name || '待指派' }}</span>
         <el-button v-if="a.status==='published' || open" @click="editLeaders">{{ a.leader_name ? '调整带队人' : '指派带队人' }}</el-button>
       </template>
       <template v-else>
-        <el-select v-model="leaderDraft.accounts" multiple filterable :allow-create="!admin" :reserve-keyword="false"
-          aria-label="选择带队人" :placeholder="admin ? '搜索姓名、班级或账号' : '输入学生账号后回车'" no-match-text="未找到学生">
-          <el-option v-for="s in candidates" :key="s.id" :value="s.account" :label="s.name + ' · ' + s.account + ' · ' + s.class_name">
-            <b>{{ s.name }}</b>　{{ s.account }}　{{ s.class_name }}
-          </el-option>
-        </el-select>
+        <LeaderPicker v-model="leaderDraft.accounts" :leaders="leaderDraft.leaders || []" aria-label="选择带队人" />
         <el-button :disabled="busy" @click="leaderDraft = null">取消</el-button>
         <el-button v-if="leaderDraft.version !== a.version" @click="editLeaders">重新载入名单</el-button>
         <el-button v-else type="primary" :loading="busy" @click="saveLeaders">保存名单</el-button>
@@ -251,8 +325,7 @@ async function complete(done) {
     </div>
     <div class="commands">
       <template v-if="a.status === 'draft'"
-        ><el-button @click="emit('edit')">编辑草稿</el-button
-        ><el-button type="primary" @click="emit('edit')">编辑并发布</el-button></template
+        ><el-button type="primary" @click="emit('edit')">编辑草稿</el-button></template
       >
       <template v-if="a.status === 'published'"
         ><el-button @click="act('cancel')">撤销活动</el-button
@@ -294,10 +367,10 @@ async function complete(done) {
         ><template #default="{ row }">
           <div class="geoCell">
             <span v-if="row.geo_in" class="geoTag ok" :title="geoTitle(row.geo_in, '签到')"
-              ><i class="geoDot"></i>签 {{ Math.round(row.geo_in.distance_m) }} 米</span
+              ><i class="geoDot"></i>签 {{ Math.round(row.geo_in.distance_m) }} 米<template v-if="row.geo_in.fence_name"> · {{ row.geo_in.fence_name }}</template></span
             >
             <span v-if="row.geo_out" class="geoTag ok" :title="geoTitle(row.geo_out, '签退')"
-              ><i class="geoDot"></i>退 {{ Math.round(row.geo_out.distance_m) }} 米</span
+              ><i class="geoDot"></i>退 {{ Math.round(row.geo_out.distance_m) }} 米<template v-if="row.geo_out.fence_name"> · {{ row.geo_out.fence_name }}</template></span
             >
             <span v-if="!row.geo_in && !row.geo_out && !row.geo_rejection_count" class="muted">—</span>
             <span v-if="row.geo_rejection_count" class="geoTag bad" :title="rejTitle(row)"
@@ -346,7 +419,7 @@ async function complete(done) {
                 </div>
               </div>
             </div>
-            <p class="projGeo"><ShieldCheck :size="15" aria-hidden="true" />{{ mode === 'qr' ? '手机扫码' + (a.status === 'in' ? '签到' : '签退') : '输入现场码' + (a.status === 'in' ? '签到' : '签退') }} · 须在场地 {{ radius }} 米内定位</p>
+            <p class="projGeo"><ShieldCheck :size="15" aria-hidden="true" />{{ mode === 'qr' ? '手机扫码' + (a.status === 'in' ? '签到' : '签退') : '输入现场码' + (a.status === 'in' ? '签到' : '签退') }} · {{ fences.length > 1 ? `须在任一签到范围（共 ${fences.length} 处）内定位` : `须在场地 ${fences[0]?.name ? '「' + fences[0].name + '」' : ''} ${radius} 米内定位` }}</p>
           </div>
           <div class="projCard" :class="mode">
             <template v-if="round && seconds && (mode === 'qr' ? image : round.code)">
@@ -365,8 +438,12 @@ async function complete(done) {
       </div>
     </el-dialog>
 
-    <el-dialog v-model="settingsOpen" title="现场设置" width="620px" append-to-body destroy-on-close align-center modal-class="sheetOverlay" class="fieldSettingsDialog">
+    <el-dialog v-model="settingsOpen" title="现场设置" width="680px" append-to-body destroy-on-close align-center modal-class="sheetOverlay" class="fieldSettingsDialog">
       <div class="fsBody">
+        <div v-if="sf.stale" class="fsStale" role="alert">
+          <span>活动已被其他人修改（最新 v{{ a.version }}，当前编辑基于 v{{ sf.version }}）。本次保存未生效，你的输入已保留。</span>
+          <el-button size="small" type="primary" plain @click="reloadSettings">载入最新设置</el-button>
+        </div>
         <div class="fsBlock">
           <h5>现场核验方式</h5>
           <div class="fsModes" role="radiogroup" aria-label="现场核验方式">
@@ -381,28 +458,24 @@ async function complete(done) {
               <i class="fsRadio" />
             </button>
           </div>
+          <p class="fsHint">切换核验方式后旧码立即失效；只调整围栏不会改写已发生的考勤证据。</p>
         </div>
-        <div class="fsBlock">
-          <h5>签到范围</h5>
-          <GeoMapPicker v-model:lat="sf.geo_lat" v-model:lng="sf.geo_lng" :radius="settingsRadius" />
-          <div class="fsRadiusRow">
-            <span class="fsRadiusLabel">围栏半径</span>
-            <el-select v-model="sf.geo_radius_m" style="width: 180px" aria-label="围栏半径">
-              <el-option v-for="r in settingsRadiusOptions" :key="r" :label="r + ' 米'" :value="r" />
-            </el-select>
-            <span class="fsMuted">最远允许约 {{ settingsAllowed }} 米（含精度容差）</span>
-          </div>
-          <div class="fsQuick">
-            <span class="fsMuted">快捷中心</span>
-            <el-button size="small" @click="quickCenter('紫霄校区')">紫霄校区</el-button>
-            <el-button size="small" @click="quickCenter('学园校区')">学园校区</el-button>
-          </div>
-          <p class="fsHint">定位精度须在 1–80 米内</p>
+        <div class="fsBlock fsFenceBlock">
+          <FenceEditor v-if="settingsOpen" :key="settingsKey" ref="fenceRef" :initial="fences" :campus="a.campus" />
+          <p class="fsHint">定位精度须在 1–80 米内；每处独立计算中心距离与精度容差，命中任意一处即可。</p>
         </div>
       </div>
       <template #footer>
         <div class="fsFoot">
-          <span class="fsFootHint">{{ sf.attendance_mode !== mode ? '保存后旧码立即失效' : '已签记录保留' }}</span>
+          <span class="fsFootHint">{{
+            sf.stale
+              ? '请先载入最新设置，或关闭后重新打开'
+              : a.version !== sf.version
+                ? '活动后台版本已更新（v' + a.version + '），保存时将校验版本'
+                : sf.attendance_mode !== modeOf(a)
+                  ? '保存后旧码立即失效；已签到记录保留'
+                  : '已签记录与证据保留；调整范围不改写旧记录'
+          }}</span>
           <div class="fsFootBtns">
             <el-button :disabled="busy" @click="settingsOpen = false">取消</el-button>
             <el-button type="primary" :loading="busy" @click="saveSettings">保存并生效</el-button>
@@ -490,7 +563,7 @@ async function complete(done) {
   border-top: 1px solid #e1ebe7;
   background: #ffffff;
 }
-.fieldSettingsDialog .geoMapBox { height: 184px; }
+.fieldSettingsDialog .geoMapBox { height: 210px; }
 
 /* 投屏舞台：封面底图 + 深松绿渐变遮罩 + 白色凭证卡，兼顾远距离可读与信息密度 */
 .screen.el-dialog { margin: 0 !important; padding: 0 !important; border-radius: 0 !important; background: #0b1a15; }

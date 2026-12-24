@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { Clock3, MapPin, ArrowRight, ChevronLeft, ChevronRight, Search, Check } from 'lucide-vue-next'
-import { data, now, page, status, time, fmt, pending, activity, title, coverOf } from '../store'
+import { data, now, page, status, time, fmt, signupText, pending, activity, title, coverOf } from '../store'
 const emit = defineEmits(['open', 'go', 'edit', 'review'])
 const home = computed(() => page.value === 'home'),
   month = ref(now.value.startOf('month')),
@@ -93,7 +93,7 @@ watch(list, (v) => (pg.value = Math.min(pg.value, Math.max(1, Math.ceil(v.length
           <button
             v-for="t in home
               ? ['全部', '报名中', '进行中', '已结束']
-              : ['全部', '未开放', '报名中', '已截止', '进行中', '已结束', '草稿', '已撤销']"
+              : ['全部', '未开放', '报名中', '已满员', '已截止', '进行中', '已结束', '草稿', '已撤销']"
             :class="{ on: tab === t }" :aria-pressed="tab === t"
             @click="tab = t"
             :key="t"
@@ -123,13 +123,18 @@ watch(list, (v) => (pg.value = Math.min(pg.value, Math.max(1, Math.ceil(v.length
                     <b class="pic"><img :src="coverOf(a)" alt="" loading="lazy" /></b>
                     <div>
                       <strong>{{ title(a) || '未命名活动' }}</strong
-                      ><small>{{ a.place || '—' }}<template v-if="a.leader_name"> · 带队 {{ a.leader_name }}</template></small>
+                      ><small
+                        >{{ a.place || '—' }}
+                        <template v-if="a.leader_name">· 带队 {{ a.leader_name }}</template>
+                        <template v-else>· 待指派</template></small
+                      >
                     </div>
                   </div>
                 </td>
                 <td>
                   {{ fmt(a.start_at, 'M月D日')
                   }}<small>{{ fmt(a.start_at, 'HH:mm') }} – {{ fmt(a.end_at, 'HH:mm') }}</small>
+                  <em class="signupMini">报名 {{ signupText(a, 'M月D日 HH:mm') }}</em>
                 </td>
                 <td>
                   <strong>{{ a.count }}</strong
@@ -137,6 +142,7 @@ watch(list, (v) => (pg.value = Math.min(pg.value, Math.max(1, Math.ceil(v.length
                   <div class="bar">
                     <i :style="{ width: Math.min(100, (100 * a.count) / a.capacity) + '%' }"></i>
                   </div>
+                  <em v-if="a.pending_count" class="pendingMini">待审核 {{ a.pending_count }} 人</em>
                 </td>
                 <td>
                   <span class="pill" :class="a.status">{{ status(a) }}</span>

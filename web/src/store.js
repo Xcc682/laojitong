@@ -23,14 +23,26 @@ export const stages = {
   closed: '已结束',
   cancelled: '已撤销',
 }
-export const status = (a) =>
-  a.status === 'published' && a.signup_start && now.value.isBefore(a.signup_start)
-    ? '未开放'
-    : a.status === 'published' && !now.value.isBefore(dayjs(a.deadline))
-    ? '已截止'
-    : a.status === 'published' && a.count >= a.capacity
-      ? '已满员'
-      : stages[a.status]
+// 报名/状态边界与服务器一致：signup_start 为 null 视为发布即开放（绝不把 deadline 当开始）；
+// 未开放 → 已截止（含 deadline 为空/已到活动结束时间）→ 已满员（仅计 active）→ 报名中。
+export const signupReady = (a) =>
+  a?.status === 'published' &&
+  !(a.signup_start && now.value.isBefore(a.signup_start)) &&
+  !!a.deadline &&
+  now.value.isBefore(a.deadline) &&
+  !(a.end_at && !now.value.isBefore(a.end_at))
+export const seatsLeft = (a) => Math.max(0, (Number(a?.capacity) || 0) - (Number(a?.count) || 0))
+export const status = (a) => {
+  if (!a) return ''
+  if (a.status === 'published') {
+    if (a.signup_start && now.value.isBefore(a.signup_start)) return '未开放'
+    if (!a.deadline || !now.value.isBefore(a.deadline)) return '已截止'
+    if (a.end_at && !now.value.isBefore(a.end_at)) return '已截止'
+    if (Number(a.count) >= Number(a.capacity)) return '已满员'
+    return '报名中'
+  }
+  return stages[a.status] || a.status || ''
+}
 export const labels = {
   active: '待完成',
   exception: '待核实',
@@ -93,7 +105,39 @@ export const geoPresets = {
   紫霄校区: { lat: 25.5118, lng: 119.04833 },
   学园校区: { lat: 25.44873, lng: 119.00392 },
 }
-export const radiusOf = (a) => Number(a?.geo_radius_m) || 150
+// 管理端读模型：新服务端恒返回 fences 数组（草稿未配置为 []）；旧服务端缺字段时按单点 geo_* 无损合成一处。
+export const fencesOf = (a) => {
+  if (Array.isArray(a?.fences)) return a.fences
+  const lat = Number(a?.geo_lat),
+    lng = Number(a?.geo_lng)
+  if (
+    a?.geo_lat != null &&
+    a?.geo_lng != null &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lng) <= 180 &&
+    !(lat === 0 && lng === 0)
+  ) {
+    return [{ id: '', name: String(a.place || '').trim() || '活动场地', lat, lng, radius_m: Number(a.geo_radius_m) || 150 }]
+  }
+  return []
+}
+export const radiusOf = (a) => {
+  const first = fencesOf(a)[0]
+  return Number(first?.radius_m) || Number(a?.geo_radius_m) || 150
+}
+// 报名区间文案：旧活动 signup_start=null 按“发布即开放”展示，不回填虚假时间。
+export const signupText = (a, f = 'MM月DD日 HH:mm') =>
+  `${a?.signup_start ? fmt(a.signup_start, f) : '发布即开放'} 至 ${a?.deadline ? fmt(a.deadline, f) : '—'}`
+export const enrollmentLabels = {
+  pending: '待带队人审核',
+  active: '已报名',
+  rejected: '未通过',
+  left: '已撤回或取消',
+  expired: '已失效',
+  cancelled: '活动已撤销',
+}
 export const geoText = (g) =>
   !g ? '未采集' : g.status === 'ok' ? `${Math.round(g.distance_m)}m · ±${Math.round(g.accuracy_m)}m` : '未记录'
 export const geoRejLabel = (r) =>
@@ -143,7 +187,13 @@ export async function api(url, body, method = body ? 'POST' : 'GET', blob = fals
   const d = await res.json().catch(() => null)
   if (!res.ok || !d) {
     if (res.status === 401 && url != '/sessions') logout()
-    throw Error(d?.message || d?.error || '服务暂不可用，请稍后重试')
+    const err = Error(d?.message || d?.error || '服务暂不可用，请稍后重试')
+    // 把错误码 / 字段定位 / 额外信息（如 current_version、pending_count）带给调用方，便于字段级反馈与冲突处理
+    err.code = d?.code || ''
+    err.status = res.status
+    err.field = d?.field || ''
+    err.data = d || {}
+    throw err
   }
   return d
 }

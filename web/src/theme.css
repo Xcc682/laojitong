@@ -2135,6 +2135,7 @@ header button .spin {
   line-height: 1.4;
   box-shadow: 0 2px 8px rgba(233, 240, 234, 0.1);
   pointer-events: none;
+  max-width: calc(100% - 20px);
 }
 .geoMapTip svg {
   color: var(--blue);
@@ -2177,7 +2178,7 @@ header button .spin {
   position: absolute;
   z-index: 600;
   left: 10px;
-  bottom: 10px;
+  top: 42px;
   padding: 3px 8px;
   border-radius: 7px;
   background: rgba(255,255,255,.93);
@@ -2788,4 +2789,134 @@ header button .spin {
 @media(prefers-reduced-motion:reduce){
  .spin,.geoSpin {animation:none}
  .roleCard,.action,.shell nav button {transition:none}
+}
+
+/* ===== 2026-12-25 P0A–P0C：编辑抽屉、多围栏标记、带队人与报名进度 ===== */
+/* 编辑抽屉：标题与底部操作固定，正文内部滚动；窄屏与键盘弹出时最后一项可滚入视口 */
+.el-drawer.editorDrawer { height: 100dvh; max-height: 100dvh; }
+.editorDrawer .el-drawer__header { flex: none; }
+.editorDrawer .el-drawer__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-padding-bottom: 110px;
+  padding-bottom: 28px;
+}
+.editorDrawer .el-drawer__body .el-form-item { scroll-margin-bottom: 110px; }
+.editorDrawer .el-drawer__footer {
+  flex: none;
+  position: relative;
+  z-index: 3;
+  background: #fff;
+  padding-bottom: calc(15px + env(safe-area-inset-bottom));
+}
+.editorDrawer .el-drawer__footer .commands { flex-wrap: nowrap; }
+.leaderPicker .el-select__wrapper { min-height: 42px; }
+.leaderPicker .el-tag { max-width: 100%; }
+.leaderPicker .el-tag__content { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 720px) {
+  .el-drawer.editorDrawer { height: 100dvh; }
+  .editorDrawer .el-drawer__footer { padding-top: 10px; }
+  .editorDrawer .el-drawer__footer .commands .el-button { min-height: 44px; }
+}
+
+/* 多围栏地图标记（AMap Marker content，需全局样式） */
+.geoFencePin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: auto;
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+}
+.geoFencePin .geoFenceLbl {
+  max-width: 168px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #d2dfd9;
+  color: #31443d;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.55;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 2px 6px rgba(20, 50, 40, 0.14);
+}
+.geoFencePin.is-active .geoFenceLbl { background: #1E4B3B; border-color: #1E4B3B; color: #fff; }
+.geoFencePin svg { display: block; filter: drop-shadow(0 2px 4px rgba(20, 40, 30, 0.22)); }
+.geoPickedMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.geoSource { font-style: normal; font-weight: 700; color: #0a6f57; }
+.geoPicked.empty .geoSource { color: var(--grey); }
+
+/* 名单与活动列表：通过 / 待审核 / 围栏列表 */
+.rsPending {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f1f5f2;
+  border: 1px solid #d3e0da;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #41544d;
+  white-space: nowrap;
+}
+.rsPending b { font-size: 12.5px; font-weight: 760; color: #18211e; font-variant-numeric: tabular-nums; }
+.rsPending.hot { background: #fff5e6; border-color: #e6c38d; color: #814307; }
+.rsPending.hot b { color: #8a4808; }
+.rosterFenceList { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.rosterFenceItem {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 7px;
+  background: #eef6f2;
+  border: 1px solid #cfe0d8;
+  color: #1f493d;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.rosterFenceHint { display: block; margin-top: 3px; font-size: 11.5px; color: var(--grey); line-height: 1.5; }
+.signupMini,
+.pendingMini {
+  display: block;
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--grey);
+  font-variant-numeric: tabular-nums;
+}
+.pendingMini { color: #8a4808; font-weight: 650; }
+
+/* 现场设置弹窗：更宽的围栏编辑 + 版本冲突提示 */
+.fieldSettingsDialog.el-dialog { width: min(680px, calc(100vw - 32px)) !important; }
+.fsStale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff4e8;
+  border: 1px solid #efcf9f;
+  color: #7c4307;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.fsStale span { flex: 1; min-width: 200px; }
+@media (max-width: 600px) {
+  .rsMain { flex-wrap: wrap; }
+  .rsPending { margin-left: 4px; }
+  .activityTable td .signupMini { white-space: normal; }
 }

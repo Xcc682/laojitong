@@ -24,7 +24,7 @@ export function resetMapLoader() {
  *  JS API 2.0 需要安全密钥：设置同源 serviceHost 代理，由 Go 服务端注入 jscode，密钥不下发浏览器。 */
 export async function loadAMapSDK() {
   const settings = await mapSettings()
-  if (!settings.enabled || !settings.key) throw Error(settings.message || '高德地图尚未配置，可继续使用校区演示坐标或手动填写经纬度')
+  if (!settings.enabled || !settings.key) throw Error(settings.message || '高德地图尚未配置，可继续手动填写经纬度')
   if (window.AMap && window.AMap.Map) return window.AMap
   if (sdkPromise) return sdkPromise
   if (settings.service_host) {
@@ -51,7 +51,7 @@ export async function loadAMapSDK() {
       clearTimeout(timer)
       script.remove()
       sdkPromise = undefined
-      reject(Error('高德地图加载失败，请检查网络后重试；也可继续使用校区坐标或手动经纬度'))
+      reject(Error('高德地图加载失败，请检查网络后重试；也可继续手动填写经纬度'))
     }
     document.head.appendChild(script)
   })

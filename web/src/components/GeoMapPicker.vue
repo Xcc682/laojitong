@@ -1,20 +1,59 @@
 <script setup>
-// 高德地图选点：搜索地点、点击地图、拖动图钉；底图 GCJ-02 展示，v-model 双向绑定 WGS84 坐标。
-// 地图不可用时（未配置 Key / 断网）自动降级为提示，表单仍可继续用校区预设或手动经纬度。
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+// 多围栏地图选点（与 FenceEditor 配合）：
+// - 底图 / POI / 逆地理编码为 GCJ-02，props.points 与 emit('pick') 均为 WGS84；
+// - 只在“高德 GCJ-02 → WGS84”的选点边界转换一次（点击、搜索、拖动），浏览器定位与手动输入直接是 WGS84；
+// - 所有围栏同时绘制并标注地点名；当前项高亮，点击/拖动图钉可切换或移动对应围栏；
+// - 地图 SDK 失败时保留已选点与坐标来源，继续支持手动输入核对。
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Search, X, MapPin, MapPinOff, Crosshair, Check } from 'lucide-vue-next'
 import { loadAMapSDK, searchPlaces, regeocode } from '../amap'
 import { wgs84ToGcj02, gcj02ToWgs84, round6 } from '../amapGeo'
+import { geoPresets } from '../store'
 
 const props = defineProps({
-  lat: { type: Number, default: null },
-  lng: { type: Number, default: null },
-  radius: { type: Number, default: 150 },
+  // [{ key, index, name, lat, lng, radius_m, source, accuracy }]；WGS84；无效坐标的点自动忽略绘制
+  points: { type: Array, default: () => [] },
+  activeKey: { type: [String, Number], default: null },
+  // 仅作为无已选点时的地图初始视野，绝不写入实际围栏
+  campus: { type: String, default: '' },
 })
-const emit = defineEmits(['update:lat', 'update:lng'])
+const emit = defineEmits(['pick', 'select'])
 
-const PIN_HTML =
-  '<div class="geoMapPin"><svg width="34" height="42" viewBox="0 0 34 42" xmlns="http://www.w3.org/2000/svg"><ellipse cx="17" cy="39.2" rx="7" ry="2.2" fill="rgba(40, 34, 24, .26)"/><path d="M17 1.8C9.2 1.8 3 8 3 15.8c0 9.8 11.4 20.2 13.2 21.8a1.15 1.15 0 0 0 1.6 0C19.6 36 31 25.6 31 15.8 31 8 24.8 1.8 17 1.8z" fill="#1E4B3B" stroke="#fff" stroke-width="2.4"/><circle cx="17" cy="15.8" r="5.3" fill="#fff"/><circle cx="17" cy="15.8" r="2.1" fill="#1E4B3B"/></svg></div>'
+const TEMP_KEY = '__pending__'
+const keyStr = (k) => (k == null ? '' : String(k))
+const validCoords = (lat, lng) =>
+  typeof lat === 'number' &&
+  typeof lng === 'number' &&
+  Number.isFinite(lat) &&
+  Number.isFinite(lng) &&
+  Math.abs(lat) <= 90 &&
+  Math.abs(lng) <= 180 &&
+  !(lat === 0 && lng === 0)
+const clampRadius = (r) => Math.min(500, Math.max(30, Number(r) || 150))
+const approxWgs = (a, b) => Math.abs(a - b) <= 1.5e-6
+const esc = (s) =>
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+const sourceLabel = (s) => {
+  const v = String(s || '')
+  if (!v) return '已选择位置'
+  if (v.startsWith('preset:')) return '校区预设（' + v.slice(7) + '）'
+  return { amap: '高德选点', locate: '当前定位', manual: '手动输入', saved: '已保存位置' }[v] || v
+}
+
+const validPoints = computed(() => {
+  const out = []
+  for (const p of props.points || []) {
+    if (!p) continue
+    const lat = typeof p.lat === 'number' ? p.lat : p.lat === null || p.lat === '' || p.lat === undefined ? NaN : Number(p.lat)
+    const lng = typeof p.lng === 'number' ? p.lng : p.lng === null || p.lng === '' || p.lng === undefined ? NaN : Number(p.lng)
+    if (!validCoords(lat, lng)) continue
+    const r = typeof p.radius_m === 'number' ? p.radius_m : Number(p.radius_m)
+    out.push({ ...p, lat, lng, radius_m: Number.isFinite(r) ? r : 150 })
+  }
+  return out
+})
+const activeK = computed(() => keyStr(props.activeKey))
+const activePoint = computed(() => validPoints.value.find((p) => keyStr(p.key) === activeK.value) || null)
 
 const wrapEl = ref(null)
 const mapEl = ref(null)
@@ -26,31 +65,26 @@ const results = ref([])
 const searching = ref(false)
 const searchMsg = ref('')
 const showResults = ref(false)
-const address = ref('')
-const addressLoading = ref(false)
+const addresses = reactive({})
+const addrLoading = reactive({})
+const addrFailed = reactive({})
 
 let sdk = null
 let map = null
-let marker = null
-let circle = null
-let lastPicked = null
-let geoSeq = 0
+let draggingKey = ''
+const markers = new Map()
+const circles = new Map()
+const localPoints = new Map() // key -> { wgsLat, wgsLng, gcjLat, gcjLng }；记录最近一次落图坐标，避免二次转换与回写漂移
+const lastAddr = new Map() // key -> { lat, lng, source }
+const addrSeq = new Map()
+const regeoTimers = new Map()
 let searchSeq = 0
 let searchTimer
 let resizeTimers = []
+let markerClickAt = 0
 
-const validCoords = (lat, lng) =>
-  typeof lat === 'number' &&
-  typeof lng === 'number' &&
-  Number.isFinite(lat) &&
-  Number.isFinite(lng) &&
-  Math.abs(lat) <= 90 &&
-  Math.abs(lng) <= 180 &&
-  !(lat === 0 && lng === 0)
-
-const hasCoords = computed(() => validCoords(props.lat, props.lng))
+const hasActiveCoords = computed(() => !!activePoint.value)
 const canSearch = computed(() => state.value === 'ready' && query.value.trim().length > 0 && !searching.value)
-const radius = computed(() => Math.min(500, Math.max(30, Number(props.radius) || 150)))
 
 function pointOf(p) {
   if (!p) return null
@@ -71,146 +105,283 @@ function pointOf(p) {
   return [lng, lat]
 }
 
+function campusPreset() {
+  return geoPresets[props.campus] || geoPresets['紫霄校区']
+}
 function initialCenter() {
-  if (hasCoords.value) {
-    const g = wgs84ToGcj02(props.lat, props.lng)
-    return [g.lng, g.lat]
-  }
-  const g = wgs84ToGcj02(25.5118, 119.04833)
+  const p = activePoint.value || validPoints.value[0]
+  const wgs = p || campusPreset()
+  const g = wgs84ToGcj02(wgs.lat, wgs.lng)
   return [g.lng, g.lat]
 }
 
-function placeOverlay(point, opts = {}) {
+// 取某点用于落图的 GCJ-02 坐标：若与最近一次落图/选点 WGS84 一致，沿用当时的 GCJ-02（避免往返抖动）。
+function gcjFor(p, updateLocal = true) {
+  const ks = keyStr(p.key)
+  const local = localPoints.get(ks)
+  if (local && approxWgs(local.wgsLat, p.lat) && approxWgs(local.wgsLng, p.lng)) {
+    return { lng: local.gcjLng, lat: local.gcjLat, changed: false }
+  }
+  const g = wgs84ToGcj02(p.lat, p.lng)
+  if (updateLocal) localPoints.set(ks, { wgsLat: p.lat, wgsLng: p.lng, gcjLat: g.lat, gcjLng: g.lng })
+  return { lng: g.lng, lat: g.lat, changed: true }
+}
+
+const PIN_SVG = (active) =>
+  `<svg width="${active ? 38 : 32}" height="${active ? 46 : 40}" viewBox="0 0 34 42" xmlns="http://www.w3.org/2000/svg"><ellipse cx="17" cy="39.2" rx="7" ry="2.2" fill="rgba(40, 34, 24, .26)"/><path d="M17 1.8C9.2 1.8 3 8 3 15.8c0 9.8 11.4 20.2 13.2 21.8a1.15 1.15 0 0 0 1.6 0C19.6 36 31 25.6 31 15.8 31 8 24.8 1.8 17 1.8z" fill="${active ? '#1E4B3B' : '#4E7568'}" stroke="#fff" stroke-width="2.4"/><circle cx="17" cy="15.8" r="5.3" fill="#fff"/><circle cx="17" cy="15.8" r="2.1" fill="${active ? '#1E4B3B' : '#4E7568'}"/></svg>`
+function pinHtml(p, active) {
+  const label = String(p.name || '').trim() || `第 ${Number(p.index ?? 0) + 1} 处`
+  return `<div class="geoMapPin geoFencePin${active ? ' is-active' : ''}"><span class="geoFenceLbl">${esc(label)}</span>${PIN_SVG(active)}</div>`
+}
+function circleOptions(active) {
+  return {
+    strokeColor: active ? '#1E4B3B' : '#5E8577',
+    strokeWeight: active ? 2.5 : 1.6,
+    strokeOpacity: active ? 0.95 : 0.68,
+    fillColor: active ? '#1E4B3B' : '#5E8577',
+    fillOpacity: active ? 0.17 : 0.07,
+    zIndex: active ? 60 : 50,
+    clickable: false,
+    bubble: true,
+  }
+}
+
+function upsertMarker(p, gcj, active) {
   if (!sdk || !map) return
-  if (!marker) {
-    marker = new sdk.Marker({
-      position: point,
+  const ks = keyStr(p.key)
+  let m = markers.get(ks)
+  if (!m) {
+    m = new sdk.Marker({
+      position: [gcj.lng, gcj.lat],
       draggable: true,
       anchor: 'bottom-center',
-      content: PIN_HTML,
-      zIndex: 120,
+      content: pinHtml(p, active),
+      zIndex: active ? 130 : 110,
     })
-    marker.on('dragend', () => {
-      const p = pointOf(marker && marker.getPosition())
-      if (p) applyPoint(p[0], p[1], { center: false })
+    m.on('click', () => {
+      markerClickAt = Date.now()
+      emit('select', p.key)
     })
+    m.on('dragstart', () => {
+      markerClickAt = Date.now()
+      draggingKey = ks
+      emit('select', p.key)
+    })
+    m.on('dragend', () => {
+      draggingKey = ''
+      const pos = pointOf(m.getPosition())
+      if (pos) applyGcjPoint(p.key, pos[0], pos[1], { source: 'amap', zoom: false })
+    })
+    m.setMap(map)
+    markers.set(ks, m)
   }
-  marker.setPosition(point)
-  marker.setMap(map)
-  if (!circle) {
+  if (draggingKey !== ks) {
+    m.setPosition([gcj.lng, gcj.lat])
+    m.setContent(pinHtml(p, active))
     try {
-      circle = new sdk.Circle({
-        center: point,
-        radius: radius.value,
-        strokeColor: '#1E4B3B',
-        strokeWeight: 2,
-        strokeOpacity: 0.85,
-        fillColor: '#1E4B3B',
-        fillOpacity: 0.12,
-        zIndex: 50,
-        clickable: false,
-        bubble: true,
-      })
+      m.setzIndex?.(active ? 130 : 110)
+    } catch {}
+    m.setMap(map)
+  }
+}
+
+function upsertCircle(p, gcj, active) {
+  if (!sdk || !map) return
+  const ks = keyStr(p.key)
+  const rad = clampRadius(p.radius_m)
+  let entry = circles.get(ks)
+  if (entry && (entry.active !== active || entry.radius !== rad)) {
+    try {
+      entry.circle.setMap(null)
+    } catch {}
+    circles.delete(ks)
+    entry = null
+  }
+  if (!entry) {
+    try {
+      const circle = new sdk.Circle({ center: [gcj.lng, gcj.lat], radius: rad, ...circleOptions(active) })
+      circle.setMap(map)
+      entry = { circle, active, radius: rad }
+      circles.set(ks, entry)
     } catch {
-      circle = null
+      return
     }
   }
-  if (circle) {
-    circle.setCenter(point)
-    circle.setRadius(radius.value)
-    circle.setMap(map)
+  if (draggingKey !== ks) {
+    try {
+      entry.circle.setCenter([gcj.lng, gcj.lat])
+      entry.circle.setRadius(rad)
+      entry.circle.setMap(map)
+    } catch {}
   }
-  if (opts.center !== false) map.setZoomAndCenter(opts.zoom || 16, point, true)
 }
 
-function clearOverlay() {
+function removeOverlay(ks) {
   try {
-    if (marker) marker.setMap(null)
-    if (circle) circle.setMap(null)
+    if (markers.has(ks)) markers.get(ks).setMap(null)
+    if (circles.has(ks)) circles.get(ks).circle.setMap(null)
   } catch {}
-  lastPicked = null
-  geoSeq++
-  address.value = ''
-  addressLoading.value = false
+  markers.delete(ks)
+  circles.delete(ks)
+  localPoints.delete(ks)
 }
 
-async function resolveAddress(point, description = '') {
-  const seq = ++geoSeq
-  if (description) {
-    address.value = description
-    addressLoading.value = false
+function syncAll(opts = {}) {
+  if (state.value !== 'ready' || !map || !sdk) return
+  const pts = validPoints.value
+  const seen = new Set()
+  for (const p of pts) {
+    const ks = keyStr(p.key)
+    seen.add(ks)
+    const gcj = gcjFor(p, true)
+    const active = ks === activeK.value
+    upsertMarker(p, gcj, active)
+    upsertCircle(p, gcj, active)
+  }
+  for (const ks of [...markers.keys()]) if (!seen.has(ks)) removeOverlay(ks)
+  for (const ks of [...circles.keys()]) {
+    if (!seen.has(ks)) {
+      try {
+        circles.get(ks).circle.setMap(null)
+      } catch {}
+      circles.delete(ks)
+    }
+  }
+  if (opts.center) {
+    const p = activePoint.value || pts[0]
+    if (p) {
+      const gcj = gcjFor(p, false)
+      map.setZoomAndCenter(opts.zoom || 16, [gcj.lng, gcj.lat], false)
+    }
+  }
+}
+
+// ---- 地址解析（输入 GCJ-02） ----
+function setAddress(key, desc) {
+  const ks = keyStr(key)
+  const seq = (addrSeq.get(ks) || 0) + 1
+  addrSeq.set(ks, seq)
+  addrLoading[ks] = false
+  delete addrFailed[ks]
+  if (desc) addresses[ks] = desc
+  else delete addresses[ks]
+}
+function geocode(key, gcjLng, gcjLat) {
+  const ks = keyStr(key)
+  const seq = (addrSeq.get(ks) || 0) + 1
+  addrSeq.set(ks, seq)
+  addrLoading[ks] = true
+  delete addrFailed[ks]
+  regeocode(gcjLng, gcjLat)
+    .then((d) => {
+      if (addrSeq.get(ks) !== seq) return
+      const addr = String(d?.address || '').trim()
+      if (addr) addresses[ks] = addr
+      else delete addresses[ks]
+    })
+    .catch(() => {
+      if (addrSeq.get(ks) !== seq) return
+      delete addresses[ks]
+      addrFailed[ks] = true
+    })
+    .finally(() => {
+      if (addrSeq.get(ks) === seq) addrLoading[ks] = false
+    })
+}
+function scheduleRegeo(key, gcj, delay = 0) {
+  const ks = keyStr(key)
+  const exist = regeoTimers.get(ks)
+  if (exist) {
+    clearTimeout(exist)
+    regeoTimers.delete(ks)
+  }
+  if (delay <= 0) {
+    geocode(key, gcj.lng, gcj.lat)
     return
   }
-  address.value = ''
-  addressLoading.value = true
-  try {
-    const d = await regeocode(point[0], point[1])
-    if (seq !== geoSeq) return
-    address.value = String(d?.address || '').trim() || '已选择地图位置（未解析到详细地址）'
-  } catch {
-    if (seq !== geoSeq) return
-    address.value = '已选择地图位置（地址暂不可用）'
-  } finally {
-    if (seq === geoSeq) addressLoading.value = false
+  regeoTimers.set(
+    ks,
+    setTimeout(() => {
+      regeoTimers.delete(ks)
+      geocode(key, gcj.lng, gcj.lat)
+    }, delay),
+  )
+}
+// 外部（手动输入/当前定位/校区预设/已保存）坐标变化时，更新来源与地址。
+function ensureAddresses() {
+  for (const p of validPoints.value) {
+    const ks = keyStr(p.key)
+    const prev = lastAddr.get(ks)
+    if (prev && prev.lat === p.lat && prev.lng === p.lng && prev.source === (p.source || '')) continue
+    lastAddr.set(ks, { lat: p.lat, lng: p.lng, source: p.source || '' })
+    const gcj = gcjFor(p, false)
+    const timer = regeoTimers.get(ks)
+    if (timer) {
+      clearTimeout(timer)
+      regeoTimers.delete(ks)
+    }
+    delete addresses[ks]
+    delete addrFailed[ks]
+    scheduleRegeo(p.key, gcj, p.source === 'manual' ? 450 : 0)
   }
 }
 
-// 用户在地图上选点 / 搜索结果 / 拖动图钉：GCJ-02 → WGS84 后回写表单。
-function applyPoint(gcjLng, gcjLat, opts = {}) {
+// 用户在地图上选点 / 搜索结果 / 拖动图钉：GCJ-02 → WGS84（仅此一次），回传父组件。
+function applyGcjPoint(key, gcjLng, gcjLat, opts = {}) {
   if (!Number.isFinite(gcjLng) || !Number.isFinite(gcjLat) || Math.abs(gcjLng) > 180 || Math.abs(gcjLat) > 90) return
-  const point = [gcjLng, gcjLat]
   const w = gcj02ToWgs84(gcjLat, gcjLng)
   const lat = round6(w.lat)
   const lng = round6(w.lng)
   if (!validCoords(lat, lng)) return
-  lastPicked = { lat, lng }
-  placeOverlay(point, opts)
-  resolveAddress(point, opts.description || '')
-  emit('update:lat', lat)
-  emit('update:lng', lng)
-}
-
-// 外部（校区预设 / 使用当前定位 / 手动输入）修改坐标：WGS84 → GCJ-02 后移动地图与图钉。
-function syncFromProps(lat, lng, initial = false) {
-  if (state.value !== 'ready' || !map) return
-  if (!validCoords(lat, lng)) {
-    clearOverlay()
-    return
+  const ks = keyStr(key ?? TEMP_KEY)
+  localPoints.set(ks, { wgsLat: lat, wgsLng: lng, gcjLat, gcjLng })
+  const source = opts.source || 'amap'
+  lastAddr.set(ks, { lat, lng, source })
+  if (opts.description) setAddress(ks, opts.description)
+  else scheduleRegeo(ks, { lng: gcjLng, lat: gcjLat }, 0)
+  const p = validPoints.value.find((x) => keyStr(x.key) === ks)
+  if (sdk && map) {
+    // 立即落图，父组件异步回写后 syncAll 会识别同一坐标并沿用此次 GCJ-02，不再二次转换或漂移
+    const temp = p || {
+      key: key ?? TEMP_KEY,
+      index: 0,
+      name: '',
+      lat,
+      lng,
+      radius_m: clampRadius(150),
+      source,
+      accuracy: opts.accuracy ?? null,
+    }
+    const active = keyStr(props.activeKey) === ks
+    upsertMarker(temp, { lng: gcjLng, lat: gcjLat }, active || !p)
+    upsertCircle(temp, { lng: gcjLng, lat: gcjLat }, active || !p)
+    if (opts.zoom === 17 || opts.zoom === 16) map.setZoomAndCenter(opts.zoom, [gcjLng, gcjLat], true)
   }
-  if (lastPicked && Math.abs(lastPicked.lat - lat) < 2e-7 && Math.abs(lastPicked.lng - lng) < 2e-7) return
-  lastPicked = null
-  const g = wgs84ToGcj02(lat, lng)
-  const point = [g.lng, g.lat]
-  placeOverlay(point, { center: true, zoom: initial ? 16 : 17 })
-  resolveAddress(point)
+  emit('pick', {
+    key: key ?? null,
+    lat,
+    lng,
+    source,
+    description: opts.description || '',
+    accuracy: opts.accuracy ?? null,
+  })
 }
-
-watch(
-  () => [props.lat, props.lng],
-  ([lat, lng]) => syncFromProps(lat, lng),
-)
-watch(radius, (r) => {
-  if (circle) {
-    try {
-      circle.setRadius(r)
-    } catch {}
-  }
-})
 
 function destroyMap() {
   clearTimeout(searchTimer)
   resizeTimers.forEach((t) => clearTimeout(t))
   resizeTimers = []
   try {
-    if (marker) marker.setMap(null)
-    if (circle) circle.setMap(null)
+    for (const m of markers.values()) m.setMap(null)
+    for (const c of circles.values()) c.circle.setMap(null)
     if (map) map.destroy()
   } catch {}
+  markers.clear()
+  circles.clear()
+  localPoints.clear()
+  draggingKey = ''
   map = null
-  marker = null
-  circle = null
   sdk = null
-  lastPicked = null
 }
 
 async function initMap() {
@@ -230,13 +401,23 @@ async function initMap() {
       doubleClickZoom: true,
     })
     map.on('click', (e) => {
+      if (Date.now() - markerClickAt < 350) return
       const p = pointOf(e && e.lnglat)
-      if (p) applyPoint(p[0], p[1], { zoom: Math.max(16, map?.getZoom?.() || 16) })
+      if (!p) return
+      applyGcjPoint(props.activeKey, p[0], p[1], { source: 'amap', zoom: Math.max(16, map?.getZoom?.() || 16) })
     })
     state.value = 'ready'
     await nextTick()
-    syncFromProps(props.lat, props.lng, true)
-    ;[140, 420, 720].forEach((ms) => resizeTimers.push(setTimeout(() => { try { map?.resize?.() } catch {} }, ms)))
+    syncAll({ center: true, zoom: 16 })
+    ;[140, 420, 720].forEach((ms) =>
+      resizeTimers.push(
+        setTimeout(() => {
+          try {
+            map?.resize?.()
+          } catch {}
+        }, ms),
+      ),
+    )
   } catch (e) {
     state.value = 'failed'
     failMsg.value = (e && e.message) || '高德地图加载失败，请稍后重试'
@@ -295,8 +476,11 @@ function pickResult(p) {
   searchMsg.value = ''
   query.value = p.name || ''
   searchInput.value?.blur?.()
+  const lng = Number(p.lng)
+  const lat = Number(p.lat)
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return
   const desc = [p.district, p.address].filter(Boolean).join(' · ')
-  applyPoint(Number(p.lng), Number(p.lat), { zoom: 17, description: desc })
+  applyGcjPoint(props.activeKey, lng, lat, { source: 'amap', zoom: 17, description: desc })
 }
 function clearSearch() {
   clearTimeout(searchTimer)
@@ -317,14 +501,28 @@ function zoomBy(delta) {
     else map.setZoom?.(z)
   } catch {}
 }
-function focusMarker() {
-  if (!map || !hasCoords.value) return
-  const g = wgs84ToGcj02(props.lat, props.lng)
-  map.setZoomAndCenter(17, [g.lng, g.lat], true)
+function focusKey(key) {
+  const ks = keyStr(key ?? props.activeKey)
+  if (!map || !ks) return
+  const p = validPoints.value.find((x) => keyStr(x.key) === ks)
+  if (!p) return
+  try {
+    const gcj = gcjFor(p, false)
+    map.setZoomAndCenter(Math.max(16, map.getZoom?.() || 16), [gcj.lng, gcj.lat], true)
+  } catch {}
 }
 function onDocPointerDown(e) {
   if (wrapEl.value && !wrapEl.value.contains(e.target)) showResults.value = false
 }
+
+watch(
+  () => [props.points, props.activeKey],
+  () => {
+    if (state.value === 'ready') syncAll()
+    ensureAddresses()
+  },
+  { deep: true, immediate: true },
+)
 
 onMounted(() => {
   document.addEventListener('pointerdown', onDocPointerDown, true)
@@ -332,8 +530,11 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocPointerDown, true)
+  regeoTimers.forEach((t) => clearTimeout(t))
+  regeoTimers.clear()
   destroyMap()
 })
+defineExpose({ focusKey })
 </script>
 
 <template>
@@ -392,7 +593,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="geoMapBox" :class="'is-' + state">
-      <div ref="mapEl" class="geoMapCanvas" role="application" aria-label="高德地图选点"></div>
+      <div ref="mapEl" class="geoMapCanvas" role="application" aria-label="高德地图多围栏选点"></div>
       <div v-if="state === 'loading'" class="geoMapCover">
         <span class="geoSpin"></span>
         <strong>正在加载高德地图…</strong>
@@ -403,31 +604,40 @@ onBeforeUnmount(() => {
         <span>{{ failMsg }}</span>
         <div class="geoFallbackActs">
           <button type="button" class="geoRetryBtn" @click="initMap">重新加载地图</button>
-          <span>可继续用校区坐标或手动填写</span>
+          <span>已选点位与坐标会保留，可在下方手动填写或核对经纬度</span>
         </div>
       </div>
       <template v-else-if="state === 'ready'">
-        <div class="geoMapTip"><MapPin :size="11" aria-hidden="true" />点击地图或拖动图钉选点</div>
+        <div class="geoMapTip"><MapPin :size="11" aria-hidden="true" />点击地图选点 · 点图钉切换 · 拖图钉微调</div>
+        <div class="geoMapDatum">底图 GCJ-02 · 存储 WGS84</div>
         <div class="geoMapTools">
           <button type="button" title="放大" aria-label="放大地图" @click="zoomBy(1)">+</button>
           <button type="button" title="缩小" aria-label="缩小地图" @click="zoomBy(-1)">−</button>
-          <button v-if="hasCoords" type="button" title="回到围栏中心" aria-label="回到围栏中心" @click="focusMarker">
+          <button v-if="hasActiveCoords" type="button" title="回到当前围栏中心" aria-label="回到当前围栏中心" @click="focusKey(activeKey)">
             <Crosshair :size="14" aria-hidden="true" />
           </button>
         </div>
       </template>
     </div>
 
-    <div class="geoPicked" :class="{ empty: !hasCoords }">
+    <div class="geoPicked" :class="{ empty: !activePoint }">
       <div class="geoPickedIc"><MapPin :size="16" aria-hidden="true" /></div>
       <div class="geoPickedBody">
-        <strong v-if="!hasCoords">尚未选择场地中心</strong>
-        <strong v-else-if="addressLoading">正在获取地址…</strong>
-        <strong v-else>{{ address || '已选择地图位置' }}</strong>
-        <span v-if="hasCoords">WGS84 {{ Number(lat).toFixed(6) }}, {{ Number(lng).toFixed(6) }} · 围栏 {{ Math.round(radius) }} 米</span>
-        <span v-else>搜索地点或点击地图选点</span>
+        <template v-if="!activePoint">
+          <strong>尚未选择场地中心</strong>
+          <span>搜索地点、点击地图、拖动图钉，或在下方手动填写经纬度</span>
+        </template>
+        <template v-else>
+          <strong v-if="addrLoading[activeK]">正在获取地址…</strong>
+          <strong v-else>{{ addresses[activeK] || (activePoint.source === 'manual' ? '手动输入坐标' : '已选择地图位置') }}</strong>
+          <span class="geoPickedMeta">
+            <em class="geoSource">{{ sourceLabel(activePoint.source) }}</em>
+            <template v-if="activePoint.accuracy"> ±{{ Math.round(activePoint.accuracy) }} 米</template>
+            · WGS84 {{ Number(activePoint.lat).toFixed(6) }}, {{ Number(activePoint.lng).toFixed(6) }} · 围栏 {{ Math.round(activePoint.radius_m) }} 米
+          </span>
+        </template>
       </div>
-      <span v-if="hasCoords" class="geoPickedOk"><Check :size="12" aria-hidden="true" />已定位</span>
+      <span v-if="activePoint" class="geoPickedOk"><Check :size="12" aria-hidden="true" />已定位</span>
     </div>
   </div>
 </template>

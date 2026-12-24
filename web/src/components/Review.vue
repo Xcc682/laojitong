@@ -39,16 +39,20 @@ const canForm = computed(() =>
     ? ['submitted', 'exception', 'approved'].includes(props.r.status)
     : ['ready', 'verified', 'returned', 'exception'].includes(props.r.status),
 )
-const geoLine = (g) =>
-  !g
-    ? '无定位记录'
-    : g.status === 'ok'
-      ? `距场地约 ${Math.round(g.distance_m)} 米 · 精度 ±${Math.round(g.accuracy_m)} 米 · 围栏 ${g.radius_m} 米`
-      : '旧版记录未保存定位'
+const geoLine = (g) => {
+  if (!g) return '无定位记录'
+  if (g.status !== 'ok') return '旧版记录未保存定位'
+  const hit = g.fence_name ? `命中「${g.fence_name}」 · ` : ''
+  const rad = g.radius_m != null ? ` · 当时围栏 ${g.radius_m} 米` : ''
+  return `${hit}距围栏中心约 ${Math.round(g.distance_m)} 米 · 精度 ±${Math.round(g.accuracy_m)} 米${rad}`
+}
 const rejSummary = computed(() =>
   (props.r.geo_rejections || [])
     .slice(0, 3)
-    .map((g) => `${g.kind === 'in' ? '签到' : '签退'} ${geoRejLabel(g.result)}${g.distance_m != null ? ' 约 ' + Math.round(g.distance_m) + ' 米' : ''}（${fmt(g.at, 'MM-DD HH:mm')}）`)
+    .map((g) => {
+      const rad = g.radius_m != null ? '（半径 ' + g.radius_m + ' 米）' : ''
+      return `${g.kind === 'in' ? '签到' : '签退'} ${geoRejLabel(g.result)}${g.fence_name ? '「' + g.fence_name + '」' : ''}${g.distance_m != null ? ' 约 ' + Math.round(g.distance_m) + ' 米' : ''}${rad}（${fmt(g.at, 'MM-DD HH:mm')}）`
+    })
     .join('；') + ((props.r.geo_rejections || []).length > 3 ? ' 等' : ''),
 )
 const hint = computed(() => {
