@@ -17,6 +17,11 @@ func TestStudentFieldLeader(t *testing.T) {
 	e.fail("PUT", base+"/leader", h, assign("stu1", v), 409, "TIME_CONFLICT")
 	e.ok("PUT", base+"/leader", h, assign("stu2", v))
 	e.fail("PUT", base+"/leader", h, assign("", v), 409, "STALE_VERSION")
+	// 旧用例顶替的申请在开场前撤回，避免触发“有待审申请开场须确认”（待审拦截另由新用例覆盖）。
+	wd := e.ok("PUT", base+"/enrollment", other, map[string]any{"active": false, "expected_state": "pending", "version": 1})
+	if str(wd["enrollment_state"]) != "left" || str(wd["enrollment_action"]) != "withdraw" {
+		t.Fatalf("撤回待审申请失败: %v", wd)
+	}
 	state := e.state(s)
 	if len(recordsOf(state, id)) != 0 || findActivity(t, state, id)["leading"] != true || findActivity(t, state, id)["geo_lat"] != nil || findActivity(t, e.state(other), id)["leading"] != false {
 		t.Fatal("学生带队不应共享其他学生记录或场地坐标")
@@ -28,7 +33,15 @@ func TestStudentFieldLeader(t *testing.T) {
 	e.fail("POST", base+"/actions", s, map[string]any{"action": "cancel", "version": v + 1}, 404, "NOT_FOUND")
 	e.fail("POST", base+"/completion", s, map[string]any{}, 403, "FORBIDDEN")
 	e.fail("POST", "/credits", s, map[string]any{}, 403, "FORBIDDEN")
-	e.ok("PUT", "/activities/A-101/enrollment", s, map[string]any{"active": true})
+	// 学生带队人仍可报名其他活动（真实链路：指派带队 → 申请 → 审核通过）。
+	e.assignLeaders(h, "A-101", testDefaultLeader)
+	ap101 := e.enrollApproved("A-101", s, e.login(testDefaultLeader))
+	if st101 := findActivity(t, e.state(s), "A-101"); st101["joined"] != true || st101["leading"] != false || str(st101["enrollment_state"]) != "active" || str(st101["enrollment_action"]) != "approve" {
+		t.Fatalf("学生带队人报名其他活动后展示异常: %v", st101)
+	}
+	if recs := recordsOf(e.state(s), "A-101"); len(recs) != 1 || str(recs[0]["id"]) != str(ap101["record_id"]) {
+		t.Fatalf("学生带队人报名其他活动应生成唯一记录: %v", recs)
+	}
 	now := e.now()
 	e.exec("UPDATE activities SET start_at=$2,deadline=$2,end_at=$3 WHERE id=$1", id, now.Add(-time.Minute), now.Add(time.Hour))
 	open := e.ok("POST", base+"/actions", s, map[string]any{"action": "open", "version": v + 1})
@@ -57,7 +70,7 @@ func TestAdminActivityTeam(t *testing.T) {
 	team := func(version int, accounts ...string) map[string]any {
 		return map[string]any{"accounts": append([]string{}, accounts...), "version": version}
 	}
-	e.ok("PUT", path+"/enrollment", other, map[string]any{"active": true})
+	e.enrollApproved(id, other, e.login(testDefaultLeader))
 	e.ok("PUT", path+"/leader", admin, team(v, "stu2", "s01", "s01"))
 	v++
 	e.ok("PUT", path+"/leader", admin, team(v, "s01", "stu2"))
@@ -82,7 +95,9 @@ func TestAdminActivityTeam(t *testing.T) {
 	same, sv := e.createActivity(admin, e.activityBody("同期", 12))
 	e.fail("PUT", "/activities/"+same+"/leader", admin, team(sv, "s01"), 409, "TIME_CONFLICT")
 	e.fail("PUT", "/activities/"+same+"/enrollment", second, map[string]any{"active": true}, 409, "TIME_CONFLICT")
-	otherCollege, ov := e.createActivity(e.login("host2"), e.activityBody("外院", 12))
+	otherCollegeBody := e.activityBody("外院", 12)
+	otherCollegeBody["leader_accounts"] = []string{"d01"} // host2 属机电学院，只能指派本院学生
+	otherCollege, ov := e.createActivity(e.login("host2"), otherCollegeBody)
 	e.fail("PUT", "/activities/"+otherCollege+"/leader", admin, team(ov, "s01"), 404, "NOT_FOUND")
 	later := e.activityBody("另一场", 12)
 	later["start_at"], later["deadline"], later["end_at"] = e.iso(e.dayAt(3, 8, 0)), e.iso(e.dayAt(3, 8, 0)), e.iso(e.dayAt(3, 10, 0))
@@ -97,7 +112,19 @@ func TestAdminActivityTeam(t *testing.T) {
 	if findActivity(t, st, id)["leading"] != false || findActivity(t, st, extra)["leading"] != true {
 		t.Fatal("清空本场名单影响了另一场")
 	}
-	e.ok("PUT", path+"/enrollment", second, map[string]any{"active": true})
+	if a := findActivity(t, e.state(admin), id); len(a["leaders"].([]any)) != 0 || num(a["count"]) != 1 {
+		t.Fatalf("清空无待审场次名单后应无带队人且正式报名不变: %v", a)
+	}
+	// 清空后重新指派带队人，已撤权的 s01 可以参与者身份重新报名并通过审核。
+	e.assignLeaders(admin, id, "s02")
+	ap := e.enrollApproved(id, second, e.login("s02"))
+	st = e.state(second)
+	if act := findActivity(t, st, id); act["leading"] != false || act["joined"] != true || str(act["enrollment_state"]) != "active" || str(act["enrollment_action"]) != "approve" || num(act["count"]) != 2 {
+		t.Fatalf("撤权后重新报名展示异常: %v", act)
+	}
+	if recs := recordsOf(e.state(admin), id); len(recs) != 2 || str(recordOfStudent(t, e.state(admin), id, "U-S01")["id"]) != str(ap["record_id"]) {
+		t.Fatalf("撤权后重新报名应生成唯一记录且保留原正式记录: %v", recs)
+	}
 }
 
 func TestLeaderMigration(t *testing.T) {

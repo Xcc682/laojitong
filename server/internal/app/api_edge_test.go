@@ -28,8 +28,9 @@ func TestOverlapConflict(t *testing.T) {
 	}
 	idA, vA := mk("重叠验证甲", 10, 12)
 	idB, vB := mk("重叠验证乙", 12, 14)
-	e.ok(http.MethodPut, "/activities/"+idA+"/enrollment", stu1, map[string]any{"active": true})
-	e.ok(http.MethodPut, "/activities/"+idB+"/enrollment", stu1, map[string]any{"active": true})
+	leader := e.login(testDefaultLeader)
+	e.enrollApproved(idA, stu1, leader)
+	e.enrollApproved(idB, stu1, leader)
 
 	// 测试内时间前移：两场都在 now-10min 开始，模拟完成签到签退与带队确认
 	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, e.loc)

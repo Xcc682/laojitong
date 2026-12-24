@@ -257,8 +257,9 @@ func TestGeoFenceAndAntiCheat(t *testing.T) {
 	b := e.activityBody("定位防作弊集成测试", 10)
 	b["geo_lat"], b["geo_lng"], b["geo_radius_m"] = cLat, cLng, radius
 	id, v := e.createActivity(host, b)
+	leader := e.login(testDefaultLeader)
 	for _, tok := range []string{stu1, stu2, s01, s02} {
-		e.ok(http.MethodPut, "/activities/"+id+"/enrollment", tok, map[string]any{"active": true})
+		e.enrollApproved(id, tok, leader)
 	}
 	now := e.now().Truncate(time.Second)
 	e.exec(`UPDATE activities SET start_at=$2, deadline=$2, end_at=$3 WHERE id=$1`, id, now.Add(-10*time.Minute), now.Add(25*time.Minute))
@@ -308,8 +309,8 @@ func TestGeoFenceAndAntiCheat(t *testing.T) {
 	if num(out.Body["radius_m"]) != radius || out.Body["tolerance_m"] == nil || out.Body["allowed_m"] == nil {
 		t.Errorf("围栏外响应缺少阈值明细: %v", out.Body)
 	}
-	if !strings.Contains(str(out.Body["message"]), "超出签到范围") {
-		t.Errorf("围栏外提示应说明超出签到范围: %v", out.Body["message"])
+	if msg := str(out.Body["message"]); !strings.Contains(msg, "距测试集合点中心") || !strings.Contains(msg, "超出范围约") || !strings.Contains(msg, "签到需在围栏") {
+		t.Errorf("围栏外提示应说明距所选围栏中心、超出范围与签到围栏要求: %v", out.Body["message"])
 	}
 	if er := att(stu1, "in", codeIn, withGeo(cLat, cLng, 10), noDevice()).Body; str(er["code"]) != "DEVICE_REQUIRED" {
 		t.Errorf("缺设备标识应返回 DEVICE_REQUIRED: %v", er)
@@ -417,8 +418,8 @@ func TestGeoFenceAndAntiCheat(t *testing.T) {
 	if out := att(stu1, "out", codeOut, withGeo(cLat, cLng, 0.6), withDevice("device-stu1-0001")); out.Status != 422 || str(out.Body["code"]) != "GEO_ACCURACY_LOW" {
 		t.Errorf("签退低精度应拒绝: %d %v", out.Status, out.Body)
 	}
-	if out := att(stu1, "out", codeOut, withGeo(farLat, farLng, 10), withDevice("device-stu1-0001")); out.Status != 422 || str(out.Body["code"]) != "GEO_OUT_OF_RANGE" || !strings.Contains(str(out.Body["message"]), "超出签退范围") {
-		t.Errorf("签退围栏外应拒绝并说明超出签退范围: %d %v", out.Status, out.Body)
+	if out := att(stu1, "out", codeOut, withGeo(farLat, farLng, 10), withDevice("device-stu1-0001")); out.Status != 422 || str(out.Body["code"]) != "GEO_OUT_OF_RANGE" || !strings.Contains(str(out.Body["message"]), "签退需在围栏") || !strings.Contains(str(out.Body["message"]), "超出范围约") {
+		t.Errorf("签退围栏外应拒绝并说明签退围栏要求与超出距离: %d %v", out.Status, out.Body)
 	}
 	outOK := att(stu1, "out", codeOut, withGeo(inLat, inLng, 15), withDevice("device-stu1-0001"))
 	if outOK.Status != 200 || str(outOK.Body["kind"]) != "out" {
@@ -448,8 +449,9 @@ func TestGeoTeleport(t *testing.T) {
 	bB["start_at"], bB["deadline"], bB["end_at"] = e.iso(e.dayAt(1, 12, 0)), e.iso(e.dayAt(1, 12, 0)), e.iso(e.dayAt(1, 14, 0))
 	bB["geo_lat"], bB["geo_lng"], bB["geo_radius_m"] = xLat, xLng, 150
 	idB, vB := e.createActivity(host, bB)
+	leader := e.login(testDefaultLeader)
 	for _, id := range []string{idA, idB} {
-		e.ok(http.MethodPut, "/activities/"+id+"/enrollment", s01, map[string]any{"active": true})
+		e.enrollApproved(id, s01, leader)
 	}
 	// 平移到此刻：A 正在签到，B 紧随其后也已开场（允许 15 分钟内提前开场）
 	now := e.now().Truncate(time.Second)

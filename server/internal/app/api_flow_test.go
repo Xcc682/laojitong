@@ -562,7 +562,7 @@ func TestBatchDecisionsAndReports(t *testing.T) {
 	if a := findActivity(t, e.state(host), fid); str(a["title"]) != "=SUM(A1:A2)" {
 		t.Errorf("界面数据不应被转义改写: %v", a["title"])
 	}
-	e.ok(http.MethodPut, "/activities/"+fid+"/enrollment", c01, map[string]any{"active": true})
+	e.enrollApproved(fid, c01, e.login(testDefaultLeader))
 	rActCSV := e.req(http.MethodGet, "/reports/activities?activity_id="+fid, audit, nil)
 	if rActCSV.Status != 200 {
 		t.Fatalf("活动明细 CSV 失败: %d", rActCSV.Status)
@@ -665,7 +665,7 @@ func TestCreditRulesAndConcurrency(t *testing.T) {
 	//    通过正常流程：创建活动 → 报名 → 开场 → 逾窗自动结场（无考勤）
 	now := e.now().Truncate(time.Second)
 	bid, bv := e.createActivity(host, e.activityBody("阻断授分的未处理异常", 5))
-	e.ok(http.MethodPut, "/activities/"+bid+"/enrollment", stu2, map[string]any{"active": true})
+	e.enrollApproved(bid, stu2, e.login(testDefaultLeader))
 	e.exec(`UPDATE activities SET start_at=$2, deadline=$2, end_at=$3 WHERE id=$1`, bid, now.Add(-30*time.Minute), now.Add(20*time.Minute))
 	r := e.ok(http.MethodPost, "/activities/"+bid+"/actions", host, map[string]any{"action": "open", "version": bv})
 	_ = r

@@ -298,15 +298,22 @@ func (e *testEnv) dayAt(offset, h, m int) time.Time {
 	return time.Date(d.Year(), d.Month(), d.Day(), h, m, 0, 0, e.loc)
 }
 
-// activityBody 构造一个可发布的完整活动请求体（默认明天 10:00–12:00，截止=开始）。
+// testDefaultLeader 是旧用例新建活动时默认指定的带队学生账号：
+// 旧用例由 host/admin 管理现场，不直接参与报名；选一个各旧用例默认不当作参与者的本院学生。
+const testDefaultLeader = "s05"
+
+// activityBody 构造一个可发布的完整活动请求体（默认明天 10:00–12:00，截止=开始，默认带队人 s05，报名已开放）。
 func (e *testEnv) activityBody(title string, cap int) map[string]any {
 	start := e.dayAt(1, 10, 0)
 	end := e.dayAt(1, 12, 0)
 	g := seedVenueGeo["A-LIVE1"]
 	return map[string]any{
 		"title": title, "campus": "紫霄校区", "place": "测试集合点", "task": "完成测试区域清扫", "standard": "分区验收合格",
-		"notes": "集成测试活动", "capacity": cap, "start_at": e.iso(start), "end_at": e.iso(end), "deadline": e.iso(start), "publish": true,
-		"geo_lat": g.Lat, "geo_lng": g.Lng, "geo_radius_m": g.RadiusM,
+		"notes": "集成测试活动", "capacity": cap, "start_at": e.iso(start), "end_at": e.iso(end), "deadline": e.iso(start),
+		"signup_start":    e.iso(e.now().Add(-time.Hour).Truncate(time.Second)),
+		"leader_accounts": []string{testDefaultLeader},
+		"publish":         true,
+		"geo_lat":         g.Lat, "geo_lng": g.Lng, "geo_radius_m": g.RadiusM,
 	}
 }
 
@@ -315,6 +322,46 @@ func (e *testEnv) createActivity(hostTok string, body map[string]any) (string, i
 	e.t.Helper()
 	r := e.ok(http.MethodPost, "/activities", hostTok, body)
 	return str(r["id"]), num(r["version"])
+}
+
+// assignLeaders 由管理员/发布者通过真实接口 PUT /activities/:id/leader 保存完整带队名单，返回新版本。
+func (e *testEnv) assignLeaders(actorTok, actID string, accounts ...string) int {
+	e.t.Helper()
+	v := num(findActivity(e.t, e.state(actorTok), actID)["version"])
+	r := e.ok(http.MethodPut, "/activities/"+actID+"/leader", actorTok, map[string]any{"accounts": append([]string{}, accounts...), "version": v})
+	return num(r["version"])
+}
+
+// applyEnroll 由学生通过真实接口提交待审报名申请（active=true），断言进入 pending 且未占名额。
+func (e *testEnv) applyEnroll(actID, studentTok string) map[string]any {
+	e.t.Helper()
+	r := e.ok(http.MethodPut, "/activities/"+actID+"/enrollment", studentTok, map[string]any{"active": true})
+	if str(r["enrollment_state"]) != "pending" || str(r["enrollment_action"]) != "apply" || r["already"] != false || r["joined"] != false {
+		e.t.Fatalf("学生申请 %s 应生成待审且不占名额: %v", actID, r)
+	}
+	return r
+}
+
+// approveEnroll 由本场在任学生带队人审核通过待审申请，断言生成唯一记录并进入 active。
+func (e *testEnv) approveEnroll(actID string, apply map[string]any, leaderTok string) map[string]any {
+	e.t.Helper()
+	eid, ver := str(apply["id"]), num(apply["version"])
+	if eid == "" || ver < 1 {
+		e.t.Fatalf("待审申请回执缺少 id/version: %v", apply)
+	}
+	r := e.ok(http.MethodPost, "/activities/"+actID+"/applications/"+eid, leaderTok, map[string]any{"approve": true, "version": ver})
+	if str(r["enrollment_state"]) != "active" || str(r["enrollment_action"]) != "approve" || str(r["record_id"]) == "" {
+		e.t.Fatalf("审核通过 %s 应进入 active 并生成记录: %v", actID, r)
+	}
+	return r
+}
+
+// enrollApproved 走完整真实链路“学生提交申请 → 本场带队人审核通过”，返回通过回执（含 record_id）。
+// leaderTok 必须是在任本场带队学生的令牌；活动需先通过 leader_accounts / PUT leader 指派带队人。
+func (e *testEnv) enrollApproved(actID, studentTok, leaderTok string) map[string]any {
+	e.t.Helper()
+	ap := e.applyEnroll(actID, studentTok)
+	return e.approveEnroll(actID, ap, leaderTok)
 }
 
 func num(v any) int {
@@ -628,6 +675,7 @@ func TestActivityLifecycleAndValidation(t *testing.T) {
 		{func(b map[string]any) { b["deadline"] = e.iso(e.dayAt(1, 11, 0)) }, "deadline"},
 		{func(b map[string]any) { b["end_at"] = e.iso(e.dayAt(2, 12, 0)) }, "end_at"}, // 跨日
 		{func(b map[string]any) {
+			b["signup_start"] = e.iso(e.dayAt(-1, 8, 0))
 			b["deadline"] = e.iso(e.dayAt(-1, 10, 0))
 			b["start_at"] = e.iso(e.dayAt(-1, 12, 0))
 			b["end_at"] = e.iso(e.dayAt(-1, 14, 0))
@@ -694,16 +742,21 @@ func TestActivityLifecycleAndValidation(t *testing.T) {
 	e.fail(http.MethodPatch, "/activities/"+id, host2, map[string]any{"notes": "越权", "version": v}, 404, "NOT_FOUND")
 	e.fail(http.MethodPost, "/activities/"+id+"/actions", host2, map[string]any{"action": "cancel", "reason": "越权", "version": v}, 404, "NOT_FOUND")
 
-	// 学生报名后撤销：名额释放、原因可见、原名单保留（enrollment_state=cancelled）、之后不能再报
-	e.ok(http.MethodPut, "/activities/"+id+"/enrollment", stu1, map[string]any{"active": true})
-	if a := findActivity(t, e.state(stu1), id); num(a["count"]) != 1 || a["joined"] != true {
-		t.Fatalf("报名后计数应为 1: %v", a)
+	// 学生提交申请 → 本场带队人审核通过后占名额并生成记录；随后撤销：名额释放、原因可见、原名单保留（enrollment_state=cancelled）
+	leader := e.login(testDefaultLeader)
+	ap := e.applyEnroll(id, stu1)
+	if a := findActivity(t, e.state(stu1), id); num(a["count"]) != 0 || a["joined"] != false || str(a["enrollment_state"]) != "pending" || str(a["enrollment_action"]) != "apply" {
+		t.Fatalf("待审申请不应占名额: %v", a)
+	}
+	e.approveEnroll(id, ap, leader)
+	if a := findActivity(t, e.state(stu1), id); num(a["count"]) != 1 || a["joined"] != true || str(a["enrollment_state"]) != "active" || str(a["enrollment_action"]) != "approve" {
+		t.Fatalf("审核通过后计数应为 1: %v", a)
 	}
 	e.fail(http.MethodPost, "/activities/"+id+"/actions", host, map[string]any{"action": "cancel", "reason": "", "version": v}, 422, "VALIDATION_ERROR")
 	r = e.ok(http.MethodPost, "/activities/"+id+"/actions", host, map[string]any{"action": "cancel", "reason": "场地临时维修", "version": v})
 	v = num(r["version"])
 	after := findActivity(t, e.state(stu1), id)
-	if str(after["status"]) != "cancelled" || str(after["reason"]) != "场地临时维修" || num(after["count"]) != 0 || after["joined"] != false || str(after["enrollment_state"]) != "cancelled" {
+	if str(after["status"]) != "cancelled" || str(after["reason"]) != "场地临时维修" || num(after["count"]) != 0 || after["joined"] != false || str(after["enrollment_state"]) != "cancelled" || str(after["enrollment_action"]) != "release" {
 		t.Errorf("撤销后活动展示不正确: %v", after)
 	}
 	if len(recordsOf(e.state(stu1), id)) != 0 {
@@ -719,23 +772,48 @@ func TestActivityLifecycleAndValidation(t *testing.T) {
 func TestEnrollmentRulesAndIdempotency(t *testing.T) {
 	e := newTestEnv(t)
 	host, c01, s01, s02, stu1 := e.login("host"), e.login("c01"), e.login("s01"), e.login("s02"), e.login("stu1")
+	leader := e.login(testDefaultLeader)
 
-	// 重复报名幂等：同一请求键重放返回同一回执；不同键重复报名也只占一个名额
+	// 种子活动本身没有带队人：需要审核通过的场次先通过真实 PUT /leader 指派本场带队人。
+	for _, actID := range []string{"A-101", "A-108", "A-109", "A-102"} {
+		e.assignLeaders(host, actID, testDefaultLeader)
+	}
+
+	// 重复申请幂等：同一请求键重放返回同一回执；待审期间重复申请复用同一行、不占名额、不建记录。
 	k := newToken()
 	r1 := e.ok(http.MethodPut, "/activities/A-101/enrollment", c01, map[string]any{"active": true}, withKey(k))
+	if str(r1["enrollment_state"]) != "pending" || str(r1["enrollment_action"]) != "apply" || r1["already"] != false || r1["joined"] != false || num(r1["count"]) != 0 || str(r1["id"]) == "" {
+		t.Fatalf("首次申请应进入待审且不占名额: %v", r1)
+	}
 	r2 := e.req(http.MethodPut, "/activities/A-101/enrollment", c01, map[string]any{"active": true}, withKey(k))
 	if r2.Status != 200 || r2.Header.Get("Idempotent-Replayed") != "true" || str(r2.Body["id"]) != str(r1["id"]) {
 		t.Errorf("同键重放应返回同一回执: %d %v %s", r2.Status, r2.Body, r2.Header.Get("Idempotent-Replayed"))
 	}
 	r3 := e.ok(http.MethodPut, "/activities/A-101/enrollment", c01, map[string]any{"active": true})
-	if r3["already"] != true || str(r3["id"]) != str(r1["id"]) || num(r3["count"]) != 1 {
-		t.Errorf("重复报名应幂等: %v", r3)
+	if r3["already"] != true || str(r3["id"]) != str(r1["id"]) || num(r3["count"]) != 0 || r3["joined"] != false || str(r3["enrollment_state"]) != "pending" || num(r3["version"]) != num(r1["version"]) {
+		t.Errorf("待审期间重复申请应幂等: %v", r3)
+	}
+	if len(recordsOf(e.state(c01), "A-101")) != 0 {
+		t.Error("待审期间不应生成劳动记录")
+	}
+	// 本场带队人审核通过后才占名额并生成唯一记录。
+	ap101 := e.approveEnroll("A-101", r1, leader)
+	if str(ap101["id"]) != str(r1["id"]) || str(ap101["enrollment_state"]) != "active" || str(ap101["enrollment_action"]) != "approve" || num(ap101["count"]) != 1 || num(ap101["pending_count"]) != 0 || num(ap101["version"]) != num(r1["version"])+1 || str(ap101["record_id"]) == "" {
+		t.Fatalf("A-101 审核通过回执异常: %v", ap101)
+	}
+	// 通过后再次提交报名：幂等返回 active 与既有记录号，不再是待审。
+	r4 := e.ok(http.MethodPut, "/activities/A-101/enrollment", c01, map[string]any{"active": true})
+	if r4["already"] != true || str(r4["id"]) != str(r1["id"]) || num(r4["count"]) != 1 || r4["joined"] != true || str(r4["enrollment_state"]) != "active" || str(r4["record_id"]) != str(ap101["record_id"]) {
+		t.Errorf("已通过后重复报名应幂等返回 active 与记录号: %v", r4)
 	}
 	// 同键不同请求体 → 拒绝复用
 	e.fail(http.MethodPut, "/activities/A-101/enrollment", c01, map[string]any{"active": false}, 409, "IDEMPOTENCY_KEY_REUSED", withKey(k))
-	// 名额只减一
+	// 名额只占一个，记录恰好一条
 	if a := findActivity(t, e.state(stu1), "A-101"); num(a["count"]) != 1 {
-		t.Errorf("A-101 名额应只减一，实际 %d", a["count"])
+		t.Errorf("A-101 名额应只减一，实际 %v", a["count"])
+	}
+	if recs := recordsOf(e.state(c01), "A-101"); len(recs) != 1 || str(recs[0]["id"]) != str(ap101["record_id"]) {
+		t.Errorf("A-101 应恰好一条正式记录: %v", recs)
 	}
 
 	// 时段边界：c01 已报 A-108（d+3 14:00–16:00）
@@ -748,37 +826,64 @@ func TestEnrollmentRulesAndIdempotency(t *testing.T) {
 	if !strings.Contains(str(conf["message"]), "档案室整理") || !strings.Contains(str(conf["message"]), "15:00–16:00") {
 		t.Errorf("冲突提示应包含活动名与重叠时段: %v", conf["message"])
 	}
-	// 16:00–17:00 首尾相接 → 允许
-	r := e.ok(http.MethodPut, "/activities/A-109/enrollment", c01, map[string]any{"active": true})
-	enrollID := str(r["id"])
-	// 退出两次：只释放一次
-	r = e.ok(http.MethodPut, "/activities/A-109/enrollment", c01, map[string]any{"active": false})
-	if r["already"] != false || num(r["count"]) != 0 || r["joined"] != false {
+	// 16:00–17:00 首尾相接 → 允许：提交待审并由本场带队人审核通过。
+	ap109 := e.enrollApproved("A-109", c01, leader)
+	enrollID := str(ap109["id"])
+	if str(ap109["record_id"]) == "" || num(ap109["count"]) != 1 {
+		t.Fatalf("相邻场次审核通过后应生成记录且计数 1: %v", ap109)
+	}
+	// 退出两次：只释放一次（已通过报名取消 left/cancel 并删除记录）
+	r := e.ok(http.MethodPut, "/activities/A-109/enrollment", c01, map[string]any{"active": false, "expected_state": "active", "version": num(ap109["version"])})
+	if r["already"] != false || num(r["count"]) != 0 || r["joined"] != false || str(r["enrollment_state"]) != "left" || str(r["enrollment_action"]) != "cancel" || str(r["id"]) != enrollID {
 		t.Errorf("首次退出口径不正确: %v", r)
 	}
+	if recs := recordsOf(e.state(c01), "A-109"); len(recs) != 0 {
+		t.Errorf("取消报名后应删除该场记录，实际 %v", recs)
+	}
 	r = e.ok(http.MethodPut, "/activities/A-109/enrollment", c01, map[string]any{"active": false})
-	if r["already"] != true || num(r["count"]) != 0 {
+	if r["already"] != true || num(r["count"]) != 0 || str(r["enrollment_state"]) != "left" {
 		t.Errorf("重复退出应幂等且不再减名额: %v", r)
 	}
-	// 退出后名额可由他人占用
-	e.ok(http.MethodPut, "/activities/A-109/enrollment", s02, map[string]any{"active": true})
-	// 重新报名复用同一报名行，产生新的记录
+	// 退出后名额可由他人占用（真实申请 + 审核通过）
+	ap109s02 := e.enrollApproved("A-109", s02, leader)
+	if num(ap109s02["count"]) != 1 || str(ap109s02["enrollment_state"]) != "active" {
+		t.Errorf("他人申请通过后名额应占 1: %v", ap109s02)
+	}
+	// A-108：c01 的种子 active 报名（last_action 为空的历史行）保持有效、无需补审；
+	// 取消后删除原记录，重申复用同一报名行进入待审（不建记录），带队人通过后生成新记录且原记录不复活。
 	r = e.ok(http.MethodPut, "/activities/A-108/enrollment", c01, map[string]any{"active": true})
-	if r["already"] != true {
-		t.Fatalf("c01 应已报名 A-108: %v", r)
+	if r["already"] != true || r["joined"] != true || str(r["enrollment_state"]) != "active" || r["enrollment_action"] != nil || num(r["count"]) != 1 || num(r["version"]) != 1 {
+		t.Fatalf("c01 历史 active 报名应保持有效且免审: %v", r)
 	}
 	recBefore := str(r["record_id"])
 	originalEnrollID := str(r["id"])
-	if recBefore == "" {
-		t.Fatalf("首次报名应返回记录号: %v", r)
+	if recBefore == "" || originalEnrollID == "" {
+		t.Fatalf("历史报名应返回既有记录号: %v", r)
 	}
-	e.ok(http.MethodPut, "/activities/A-108/enrollment", c01, map[string]any{"active": false})
+	rs := e.ok(http.MethodPut, "/activities/A-108/enrollment", c01, map[string]any{"active": false, "expected_state": "active", "version": 1})
+	if str(rs["enrollment_state"]) != "left" || str(rs["enrollment_action"]) != "cancel" || rs["already"] != false || num(rs["count"]) != 0 || str(rs["id"]) != originalEnrollID || num(rs["version"]) != 2 {
+		t.Errorf("取消 A-108 报名回执异常: %v", rs)
+	}
+	if e.count(`SELECT count(*) FROM records WHERE id=$1`, recBefore) != 0 || len(recordsOf(e.state(c01), "A-108")) != 0 {
+		t.Errorf("取消报名后原记录应被删除")
+	}
 	r = e.ok(http.MethodPut, "/activities/A-108/enrollment", c01, map[string]any{"active": true})
-	if str(r["id"]) != originalEnrollID || r["already"] != false || r["joined"] != true || str(r["record_id"]) == "" || str(r["record_id"]) == recBefore {
-		t.Errorf("重新报名应复用同一报名行并生成新记录: %v（原报名 %s，原记录 %s）", r, originalEnrollID, recBefore)
+	if str(r["id"]) != originalEnrollID || r["already"] != false || r["joined"] != false || str(r["enrollment_state"]) != "pending" || str(r["enrollment_action"]) != "apply" || num(r["version"]) != 3 || num(r["count"]) != 0 {
+		t.Errorf("重申应复用同一报名行并进入待审: %v（原报名 %s）", r, originalEnrollID)
 	}
-	if len(recordsOf(e.state(c01), "A-108")) != 1 {
-		t.Errorf("重新报名后应恰好一条记录")
+	if r["record_id"] != nil || len(recordsOf(e.state(c01), "A-108")) != 0 {
+		t.Errorf("重申待审期间不应生成记录: %v", r)
+	}
+	ap108 := e.approveEnroll("A-108", r, leader)
+	newRecID := str(ap108["record_id"])
+	if newRecID == "" || newRecID == recBefore || str(ap108["id"]) != originalEnrollID || num(ap108["version"]) != 4 || num(ap108["count"]) != 1 || str(ap108["enrollment_state"]) != "active" {
+		t.Fatalf("重申审核通过应生成新的唯一记录: %v（原报名 %s，原记录 %s）", ap108, originalEnrollID, recBefore)
+	}
+	if recs := recordsOf(e.state(c01), "A-108"); len(recs) != 1 || str(recs[0]["id"]) != newRecID {
+		t.Errorf("重新报名通过后应恰好一条新记录: %v", recs)
+	}
+	if e.count(`SELECT count(*) FROM records WHERE id=$1`, recBefore) != 0 || e.count(`SELECT count(*) FROM records WHERE id=$1`, newRecID) != 1 {
+		t.Errorf("旧记录不得复活、新记录应恰有一条")
 	}
 	_ = enrollID
 
@@ -797,134 +902,312 @@ func TestEnrollmentRulesAndIdempotency(t *testing.T) {
 	e.fail(http.MethodPut, "/activities/A-101/enrollment", host, map[string]any{"active": true}, 403, "FORBIDDEN")
 	e.fail(http.MethodPut, "/activities/A-101/enrollment", s01, map[string]any{}, 422, "VALIDATION_ERROR")
 
-	// 到报名截止自动停止报名与退出：把 A-102 的截止与开始改到过去（仍为 published）
-	e.ok(http.MethodPut, "/activities/A-102/enrollment", c01, map[string]any{"active": true})
+	// 到报名截止自动停止报名与退出：先把 c01 通过为正式报名，再把 A-102 的截止与开始改到过去（仍为 published）
+	ap102 := e.enrollApproved("A-102", c01, leader)
 	past := e.now().Add(-5 * time.Minute)
 	e.exec(`UPDATE activities SET start_at=$2, deadline=$2, end_at=$3 WHERE id=$1`, "A-102", past, e.now().Add(30*time.Minute))
 	e.fail(http.MethodPut, "/activities/A-102/enrollment", s02, map[string]any{"active": true}, 409, "DEADLINE_PASSED")
-	e.fail(http.MethodPut, "/activities/A-102/enrollment", c01, map[string]any{"active": false}, 409, "DEADLINE_PASSED")
+	e.fail(http.MethodPut, "/activities/A-102/enrollment", c01, map[string]any{"active": false, "expected_state": "active", "version": num(ap102["version"])}, 409, "DEADLINE_PASSED")
 	// 已报者仍在名单中，等待带队人处理（未开展待处理提示）
 	st := e.state(stu1)
 	if a := findActivity(t, st, "A-102"); a["pending_close"] != true || num(a["count"]) != 1 {
 		t.Errorf("逾期未开场场次应提示待关闭: %v", a)
+	}
+	if a := findActivity(t, e.state(c01), "A-102"); a["joined"] != true || str(a["enrollment_state"]) != "active" || num(a["count"]) != 1 {
+		t.Errorf("截止后取消被拒不应改变已通过报名: %v", a)
+	}
+	if recs := recordsOf(e.state(c01), "A-102"); len(recs) != 1 || str(recs[0]["id"]) != str(ap102["record_id"]) {
+		t.Errorf("截止后取消被拒不应删除已生成记录: %v", recs)
 	}
 }
 
 func TestConcurrentLastSeat(t *testing.T) {
 	e := newTestEnv(t)
 	host, audit := e.login("host"), e.login("audit")
-	id, _ := e.createActivity(host, e.activityBody("最后一张席位并发测试", 1))
+	// 本场 1 个名额；s06 任本场带队人（负责并发审批），其余 37 名本院学生并发申请。
+	const leaderAcct = "s06"
+	b := e.activityBody("最后一张席位并发测试", 1)
+	b["leader_accounts"] = []string{leaderAcct}
+	id, _ := e.createActivity(host, b)
+	leaderTok := e.login(leaderAcct)
 
-	// 38 个本院学生账号（stu1、stu2、s01–s06、c01–c30）同时抢 1 个名额
-	accounts := []string{"stu1", "stu2", "s01", "s02", "s03", "s04", "s05", "s06"}
+	// 37 个本院学生账号（stu1、stu2、s01–s05、c01–c30）同时提交待审申请
+	accounts := []string{"stu1", "stu2", "s01", "s02", "s03", "s04", "s05"}
 	for i := 1; i <= 30; i++ {
 		accounts = append(accounts, fmt.Sprintf("c%02d", i))
+	}
+	if len(accounts) != 37 {
+		t.Fatalf("申请人数量应为 37，实际 %d", len(accounts))
 	}
 	tokens := make([]string, len(accounts))
 	for i, a := range accounts {
 		tokens[i] = e.login(a)
 	}
-	type res struct {
-		status int
-		body   map[string]any
-	}
-	results := make([]res, len(tokens))
-	startCh := make(chan struct{})
-	doneCh := make(chan struct{}, len(tokens))
+	applyFns := make([]func() p0bRes, len(tokens))
 	for i := range tokens {
-		go func(i int) {
-			<-startCh
-			r := e.req(http.MethodPut, "/activities/"+id+"/enrollment", tokens[i], map[string]any{"active": true})
-			results[i] = res{r.Status, r.Body}
-			doneCh <- struct{}{}
-		}(i)
+		tok := tokens[i]
+		applyFns[i] = func() p0bRes {
+			return e.p0bSend(http.MethodPut, "/activities/"+id+"/enrollment", tok, map[string]any{"active": true})
+		}
 	}
-	close(startCh)
-	for range tokens {
-		<-doneCh
+	applyRes := p0bParallel(applyFns...)
+	type applicant struct {
+		eid, tok, acct string
+		ver            int
 	}
-	okCount, fullCount := 0, 0
-	for _, r := range results {
-		switch r.status {
+	apps := make([]applicant, len(tokens))
+	for i, r := range applyRes {
+		if r.Err != nil {
+			t.Fatalf("并发申请 %d 请求失败: %v", i, r.Err)
+		}
+		if r.Status != 200 || str(r.Body["enrollment_state"]) != "pending" || str(r.Body["enrollment_action"]) != "apply" || r.Body["already"] != false || r.Body["joined"] != false || num(r.Body["count"]) != 0 || str(r.Body["id"]) == "" || num(r.Body["version"]) != 1 {
+			t.Fatalf("并发申请 %d 应全部进入待审且不占名额: %d %s", i, r.Status, string(r.Raw))
+		}
+		apps[i] = applicant{eid: str(r.Body["id"]), ver: num(r.Body["version"]), tok: tokens[i], acct: accounts[i]}
+	}
+	// 待审阶段：37 份待审、0 个正式名额、0 条记录；无任何申请被 FULL 拒绝。
+	h0 := findActivity(t, e.state(host), id)
+	if num(h0["count"]) != 0 || num(h0["pending_count"]) != 37 || len(recordsOf(e.state(audit), id)) != 0 {
+		t.Fatalf("待审阶段不应占名额或生成记录: count=%v pending=%v records=%d", h0["count"], h0["pending_count"], len(recordsOf(e.state(audit), id)))
+	}
+	var pendingRows, activeRows int
+	if err := e.app.DB.QueryRow(context.Background(), `SELECT count(*) FILTER (WHERE state='pending'), count(*) FILTER (WHERE state='active') FROM enrollments WHERE activity_id=$1`, id).Scan(&pendingRows, &activeRows); err != nil || pendingRows != 37 || activeRows != 0 {
+		t.Fatalf("并发申请后数据库应为 37 pending / 0 active，实际 %d/%d err=%v", pendingRows, activeRows, err)
+	}
+
+	// 37 份待审申请并发审批（同一带队人同时通过）→ 仅 1 份成功占最后 1 席，其余 36 份 FULL；不超额、无多余记录。
+	approveFns := make([]func() p0bRes, len(apps))
+	for i := range apps {
+		ap := apps[i]
+		approveFns[i] = func() p0bRes {
+			return e.p0bSend(http.MethodPost, "/activities/"+id+"/applications/"+ap.eid, leaderTok, map[string]any{"approve": true, "version": ap.ver})
+		}
+	}
+	res := p0bParallel(approveFns...)
+	okCount, fullCount, winner := 0, 0, -1
+	for i, r := range res {
+		if r.Err != nil {
+			t.Fatalf("并发审批 %d 请求失败: %v", i, r.Err)
+		}
+		switch r.Status {
 		case 200:
 			okCount++
+			winner = i
+			if str(r.Body["enrollment_state"]) != "active" || str(r.Body["enrollment_action"]) != "approve" || num(r.Body["count"]) != 1 || num(r.Body["pending_count"]) != 36 || str(r.Body["record_id"]) == "" || num(r.Body["version"]) != 2 {
+				t.Fatalf("最后 1 席胜出回执异常: %v", r.Body)
+			}
 		case 409:
-			if str(r.body["code"]) != "FULL" {
-				t.Errorf("并发失败应为 FULL，实际 %v", r.body)
+			if str(r.Body["code"]) != "FULL" || num(r.Body["capacity"]) != 1 || num(r.Body["count"]) != 1 {
+				t.Fatalf("并发审批失败端应为 FULL 且带容量信息: %s", string(r.Raw))
 			}
 			fullCount++
 		default:
-			t.Errorf("并发报名出现非预期状态: %d %v", r.status, r.body)
+			t.Fatalf("并发审批出现非预期状态: %d %s", r.Status, string(r.Raw))
 		}
 	}
-	if okCount != 1 || fullCount != len(tokens)-1 {
-		t.Fatalf("最后 1 席并发结果应为 1 成功 %d 满员，实际 %d/%d", len(tokens)-1, okCount, fullCount)
+	if okCount != 1 || fullCount != len(apps)-1 || winner < 0 {
+		t.Fatalf("最后 1 席并发审批应为 1 成功 %d 满员，实际 %d/%d", len(apps)-1, okCount, fullCount)
 	}
-	// 审核人视角：活动计数、记录数、报名行一致
+	// 审核人视角：活动计数/记录数一致；带队人视角待审数量保留 36 份，失败方保持待审原版本且无记录。
 	st := e.state(audit)
 	a := findActivity(t, st, id)
 	if num(a["count"]) != 1 || len(recordsOf(st, id)) != 1 {
 		t.Errorf("并发后计数/记录不一致: count=%v records=%d", a["count"], len(recordsOf(st, id)))
 	}
-	var n int
-	if err := e.app.DB.QueryRow(context.Background(), `SELECT count(*) FROM enrollments WHERE activity_id=$1 AND state='active'`, id).Scan(&n); err != nil || n != 1 {
-		t.Errorf("数据库有效报名行应为 1，实际 %d err=%v", n, err)
+	if ha := findActivity(t, e.state(host), id); num(ha["count"]) != 1 || num(ha["pending_count"]) != 36 || num(ha["capacity"]) != 1 {
+		t.Errorf("并发审批后带队人视角计数不一致: %v", ha)
+	}
+	winRec := str(res[winner].Body["record_id"])
+	if recs := recordsOf(st, id); len(recs) != 1 || str(recs[0]["id"]) != winRec || str(recs[0]["student_id"]) != "U-"+strings.ToUpper(apps[winner].acct) {
+		t.Errorf("胜出记录与学生不匹配: %v winner=%s", recs, apps[winner].acct)
+	}
+	if err := e.app.DB.QueryRow(context.Background(), `SELECT count(*) FROM enrollments WHERE activity_id=$1 AND state='active'`, id).Scan(&activeRows); err != nil || activeRows != 1 {
+		t.Errorf("数据库有效报名行应为 1，实际 %d err=%v", activeRows, err)
+	}
+	if err := e.app.DB.QueryRow(context.Background(), `SELECT count(*) FROM enrollments WHERE activity_id=$1 AND state='pending'`, id).Scan(&pendingRows); err != nil || pendingRows != 36 {
+		t.Errorf("数据库待审报名行应为 36，实际 %d err=%v", pendingRows, err)
+	}
+	if n := e.count(`SELECT count(*) FROM records WHERE activity_id=$1`, id); n != 1 {
+		t.Errorf("并发审批后应恰好 1 条劳动记录，实际 %d", n)
+	}
+	if n := e.count(`SELECT count(*) FROM audit_logs WHERE object_id=$1 AND action='enrollment_review' AND detail->>'result'='active'`, id); n != 1 {
+		t.Errorf("并发审批后应只写 1 条通过审计，实际 %d", n)
+	}
+	for i := range apps {
+		ap := apps[i]
+		uid := "U-" + strings.ToUpper(ap.acct)
+		row := e.p0bEnroll(id, uid)
+		if i == winner {
+			if row.State != "active" || row.Action != "approve" || row.Version != 2 {
+				t.Errorf("胜出方报名行异常: %+v", row)
+			}
+			continue
+		}
+		if row.State != "pending" || row.Action != "apply" || row.Version != 1 {
+			t.Errorf("失败方应保持待审原版本: %s %+v", ap.acct, row)
+		}
 	}
 }
 
 func TestConcurrentOverlappingEnrollment(t *testing.T) {
 	e := newTestEnv(t)
 	host, stu1 := e.login("host"), e.login("stu1")
+	leaderA, leaderB := e.login("s05"), e.login("s06")
 	day := e.dayAt(4, 9, 0)
-	mk := func(title string, sh, eh int) string {
+	mk := func(title string, sh, eh int, leader string) string {
 		b := e.activityBody(title, 10)
 		b["start_at"] = e.iso(time.Date(day.Year(), day.Month(), day.Day(), sh, 0, 0, 0, e.loc))
 		b["deadline"] = b["start_at"]
 		b["end_at"] = e.iso(time.Date(day.Year(), day.Month(), day.Day(), eh, 0, 0, 0, e.loc))
+		b["leader_accounts"] = []string{leader}
 		id, _ := e.createActivity(host, b)
 		return id
 	}
-	// stu1 已报 14:00–16:00（A-101 是 d+2 不同日；这里用 d+4 自建）
-	a := mk("相交测试甲", 10, 12)
-	b := mk("相交测试乙", 11, 13)
-	c := mk("相邻测试丙", 12, 13)
-	type res struct {
-		status int
-		body   map[string]any
+	// 甲 10–12（s05 带队）、乙 11–13（s06 带队）交叠，丙 12–13（s05 带队）与甲首尾相接、与乙交叠。
+	a := mk("相交测试甲", 10, 12, "s05")
+	b := mk("相交测试乙", 11, 13, "s06")
+	c := mk("相邻测试丙", 12, 13, "s05")
+
+	// 1) stu1 同时提交两份申请：待审不占名额、不构成冲突，两份都可进入待审。
+	applyRes := p0bParallel(
+		func() p0bRes {
+			return e.p0bSend(http.MethodPut, "/activities/"+a+"/enrollment", stu1, map[string]any{"active": true})
+		},
+		func() p0bRes {
+			return e.p0bSend(http.MethodPut, "/activities/"+b+"/enrollment", stu1, map[string]any{"active": true})
+		},
+	)
+	apps := make([]map[string]any, 2)
+	for i, r := range applyRes {
+		if r.Err != nil {
+			t.Fatalf("并发相交申请 %d 请求失败: %v", i, r.Err)
+		}
+		if r.Status != 200 || str(r.Body["enrollment_state"]) != "pending" || str(r.Body["enrollment_action"]) != "apply" || r.Body["already"] != false || r.Body["joined"] != false || num(r.Body["count"]) != 0 || str(r.Body["id"]) == "" {
+			t.Fatalf("并发申请重叠活动应都进入待审且不占名额: %d %s", r.Status, string(r.Raw))
+		}
+		apps[i] = r.Body
 	}
-	ch := make(chan res, 2)
-	go func() {
-		r := e.req(http.MethodPut, "/activities/"+a+"/enrollment", stu1, map[string]any{"active": true})
-		ch <- res{r.Status, r.Body}
-	}()
-	go func() {
-		r := e.req(http.MethodPut, "/activities/"+b+"/enrollment", stu1, map[string]any{"active": true})
-		ch <- res{r.Status, r.Body}
-	}()
-	okN, conflictN := 0, 0
-	for i := 0; i < 2; i++ {
-		r := <-ch
-		if r.status == 200 {
+	if n := e.count(`SELECT count(*) FROM enrollments WHERE activity_id IN ($1,$2) AND student_id='U-STU1' AND state='pending'`, a, b); n != 2 {
+		t.Fatalf("两场应各有 1 条待审行，实际 %d", n)
+	}
+	if n := e.count(`SELECT count(*) FROM records WHERE activity_id IN ($1,$2) AND student_id='U-STU1'`, a, b); n != 0 {
+		t.Fatalf("待审期间不应生成劳动记录，实际 %d", n)
+	}
+
+	// 2) 两名带队人同时审核通过 stu1 的两份重叠申请：活动行锁串行，只通过一场，另一场 TIME_CONFLICT 且保持待审、无记录。
+	ar := p0bParallel(
+		func() p0bRes {
+			return e.p0bSend(http.MethodPost, "/activities/"+a+"/applications/"+str(apps[0]["id"]), leaderA, map[string]any{"approve": true, "version": num(apps[0]["version"])})
+		},
+		func() p0bRes {
+			return e.p0bSend(http.MethodPost, "/activities/"+b+"/applications/"+str(apps[1]["id"]), leaderB, map[string]any{"approve": true, "version": num(apps[1]["version"])})
+		},
+	)
+	okN, conflictN, winIdx, losIdx := 0, 0, -1, -1
+	for i, r := range ar {
+		if r.Err != nil {
+			t.Fatalf("跨活动并发审批 %d 请求失败: %v", i, r.Err)
+		}
+		switch r.Status {
+		case 200:
 			okN++
-		} else if r.status == 409 && str(r.body["code"]) == "TIME_CONFLICT" {
+			winIdx = i
+			if str(r.Body["enrollment_state"]) != "active" || str(r.Body["enrollment_action"]) != "approve" || num(r.Body["count"]) != 1 || str(r.Body["record_id"]) == "" {
+				t.Fatalf("跨活动并发审批胜出回执异常: %v", r.Body)
+			}
+		case 409:
+			if str(r.Body["code"]) != "TIME_CONFLICT" {
+				t.Fatalf("跨活动并发审批失败端应为 TIME_CONFLICT: %s", string(r.Raw))
+			}
 			conflictN++
-		} else {
-			t.Errorf("并发相交报名出现非预期响应: %d %v", r.status, r.body)
+			losIdx = i
+		default:
+			t.Fatalf("跨活动并发审批出现非预期响应: %d %s", r.Status, string(r.Raw))
 		}
 	}
-	if okN != 1 || conflictN != 1 {
-		t.Fatalf("并发相交报名应只通过一场，实际 ok=%d conflict=%d", okN, conflictN)
+	if okN != 1 || conflictN != 1 || winIdx < 0 || losIdx < 0 {
+		t.Fatalf("并发相交审批应只通过一场，实际 ok=%d conflict=%d", okN, conflictN)
 	}
-	// 相邻场次（12:00 开始）允许，因为成功的必为 10–12 或 11–13；
-	// 若成功的是 11–13，则 12–13 交叠；若成功的是 10–12，则首尾相接允许。
+	winAct, loseAct := a, b
+	if winIdx == 1 {
+		winAct, loseAct = b, a
+	}
+	winTitle := "相交测试甲"
+	if winIdx == 1 {
+		winTitle = "相交测试乙"
+	}
+	day11 := time.Date(day.Year(), day.Month(), day.Day(), 11, 0, 0, 0, e.loc)
+	day12 := time.Date(day.Year(), day.Month(), day.Day(), 12, 0, 0, 0, e.loc)
+	cf, _ := ar[losIdx].Body["conflict"].(map[string]any)
+	if cf == nil || str(cf["activity_id"]) != winAct || str(cf["title"]) != winTitle || str(cf["overlap_start"]) != e.iso(day11) || str(cf["overlap_end"]) != e.iso(day12) {
+		t.Errorf("并发冲突信息不完整: %v", ar[losIdx].Body)
+	}
+	if msg := str(ar[losIdx].Body["message"]); !strings.Contains(msg, winTitle) || !strings.Contains(msg, "11:00–12:00") {
+		t.Errorf("冲突提示应包含胜出活动名与重叠时段: %v", msg)
+	}
+	// 数据库：恰好 1 条 active、1 条记录；失败方保持 pending 原版本且无记录。
+	if n := e.count(`SELECT count(*) FROM enrollments WHERE activity_id IN ($1,$2) AND student_id='U-STU1' AND state='active'`, a, b); n != 1 {
+		t.Fatalf("并发审批后应恰好 1 条 active 报名，实际 %d", n)
+	}
+	if n := e.count(`SELECT count(*) FROM records WHERE activity_id IN ($1,$2) AND student_id='U-STU1'`, a, b); n != 1 {
+		t.Fatalf("并发审批后应恰好 1 条劳动记录，实际 %d", n)
+	}
+	if row := e.p0bEnroll(winAct, "U-STU1"); row.State != "active" || row.Action != "approve" || row.Version != 2 {
+		t.Errorf("胜出活动报名行异常: %+v", row)
+	}
+	if row := e.p0bEnroll(loseAct, "U-STU1"); row.State != "pending" || row.Action != "apply" || row.Version != 1 || row.EndedAt != nil {
+		t.Errorf("冲突活动应保持待审原版本且无结束时间: %+v", row)
+	}
 	st := e.state(stu1)
-	aJoined := findActivity(t, st, a)["joined"] == true
-	r := e.req(http.MethodPut, "/activities/"+c+"/enrollment", stu1, map[string]any{"active": true})
-	if aJoined && r.Status != 200 {
-		t.Errorf("10–12 与 12–13 首尾相接应允许: %d %v", r.Status, r.Body)
+	if act := findActivity(t, st, winAct); act["joined"] != true || str(act["enrollment_state"]) != "active" || str(act["enrollment_action"]) != "approve" || num(act["count"]) != 1 {
+		t.Errorf("胜出活动学生展示异常: %v", act)
 	}
-	if !aJoined && (r.Status != 409 || str(r.Body["code"]) != "TIME_CONFLICT") {
-		t.Errorf("11–13 与 12–13 交叠应拒绝: %d %v", r.Status, r.Body)
+	if act := findActivity(t, st, loseAct); act["joined"] != false || str(act["enrollment_state"]) != "pending" || str(act["enrollment_action"]) != "apply" || num(act["count"]) != 0 {
+		t.Errorf("冲突活动学生展示异常: %v", act)
+	}
+	if recs := recordsOf(st, winAct); len(recs) != 1 || str(recs[0]["id"]) != str(ar[winIdx].Body["record_id"]) {
+		t.Errorf("胜出活动应恰好 1 条对应记录: %v", recs)
+	}
+	if recs := recordsOf(st, loseAct); len(recs) != 0 {
+		t.Errorf("冲突活动不应有记录: %v", recs)
+	}
+
+	// 3) 相邻场次（12:00 开始）取决于胜出者：
+	//    若胜出的是 10–12，则与 12–13 首尾相接 → 可申请并通过；
+	//    若胜出的是 11–13，则 12–13 交叠 → 申请即 TIME_CONFLICT 并定位胜出活动。
+	aJoined := winIdx == 0
+	r := e.req(http.MethodPut, "/activities/"+c+"/enrollment", stu1, map[string]any{"active": true})
+	if aJoined {
+		if r.Status != 200 || str(r.Body["enrollment_state"]) != "pending" || r.Body["joined"] != false || num(r.Body["count"]) != 0 {
+			t.Errorf("10–12 与 12–13 首尾相接应允许提交待审申请: %d %v", r.Status, r.Body)
+		} else {
+			apc := e.approveEnroll(c, r.Body, leaderA)
+			if str(apc["enrollment_state"]) != "active" || num(apc["count"]) != 1 || str(apc["record_id"]) == "" {
+				t.Errorf("首尾相接场次审核通过应成功: %v", apc)
+			}
+			st := e.state(stu1)
+			if act := findActivity(t, st, c); act["joined"] != true || str(act["enrollment_state"]) != "active" || num(act["count"]) != 1 {
+				t.Errorf("首尾相接场次通过后学生展示异常: %v", act)
+			}
+			if recs := recordsOf(st, c); len(recs) != 1 || str(recs[0]["id"]) != str(apc["record_id"]) {
+				t.Errorf("首尾相接场次应恰好生成 1 条记录: %v", recs)
+			}
+			if n := e.count(`SELECT count(*) FROM enrollments WHERE activity_id IN ($1,$2) AND student_id='U-STU1' AND state='active'`, a, c); n != 2 {
+				t.Errorf("胜出甲与相邻丙应共 2 条 active，实际 %d", n)
+			}
+		}
+	} else {
+		if r.Status != 409 || str(r.Body["code"]) != "TIME_CONFLICT" {
+			t.Errorf("11–13 与 12–13 交叠应拒绝: %d %v", r.Status, r.Body)
+		} else {
+			cf2, _ := r.Body["conflict"].(map[string]any)
+			if cf2 == nil || str(cf2["activity_id"]) != b || str(cf2["overlap_start"]) != e.iso(day12) || str(cf2["overlap_end"]) != e.iso(time.Date(day.Year(), day.Month(), day.Day(), 13, 0, 0, 0, e.loc)) {
+				t.Errorf("相邻场次冲突信息不正确: %v", r.Body)
+			}
+			if n := e.count(`SELECT count(*) FROM enrollments WHERE activity_id=$1 AND student_id='U-STU1'`, c); n != 0 {
+				t.Errorf("交叠被拒不应留下申请行，实际 %d", n)
+			}
+		}
 	}
 }
 
@@ -932,11 +1215,12 @@ func TestAttendanceLiveAndLockout(t *testing.T) {
 	e := newTestEnv(t)
 	host, audit, stu1, s01, s02, s04 := e.login("host"), e.login("audit"), e.login("stu1"), e.login("s01"), e.login("s02"), e.login("s04")
 
-	// 1) 活动创建/发布/报名
+	// 1) 活动创建/发布/报名（申请 → 本场带队人审核通过后进入正式名单）
 	b := e.activityBody("现场考勤与任务确认测试", 5)
 	id, v := e.createActivity(host, b)
+	leader := e.login(testDefaultLeader)
 	for _, tok := range []string{stu1, s02, s04} {
-		e.ok(http.MethodPut, "/activities/"+id+"/enrollment", tok, map[string]any{"active": true})
+		e.enrollApproved(id, tok, leader)
 	}
 	// 2) 未开场不能签到/生成动态码
 	e.fail(http.MethodPost, "/activities/"+id+"/attendance", stu1, map[string]any{"kind": "in", "code": "123456", "method": "manual"}, 409, "PHASE_CHANGED")
@@ -1145,10 +1429,11 @@ func TestAttendanceLiveAndLockout(t *testing.T) {
 func TestAutoCloseAndUnstartedClose(t *testing.T) {
 	e := newTestEnv(t)
 	host, audit, s02, s04, stu1, c01 := e.login("host"), e.login("audit"), e.login("s02"), e.login("s04"), e.login("stu1"), e.login("c01")
+	leader, leader2, leader3 := e.login(testDefaultLeader), e.login("s06"), e.login("c29")
 
 	// ---- 超窗自动结场（opens → 超过 end+15m 后任何访问触发幂等结场）----
 	id, v := e.createActivity(host, e.activityBody("超窗自动结场测试", 10))
-	e.ok(http.MethodPut, "/activities/"+id+"/enrollment", s02, map[string]any{"active": true})
+	e.enrollApproved(id, s02, leader)
 	now := e.now().Truncate(time.Second)
 	e.exec(`UPDATE activities SET start_at=$2, deadline=$2, end_at=$3 WHERE id=$1`, id, now.Add(-30*time.Minute), now.Add(20*time.Minute))
 	r := e.ok(http.MethodPost, "/activities/"+id+"/actions", host, map[string]any{"action": "open", "version": v})
@@ -1178,8 +1463,10 @@ func TestAutoCloseAndUnstartedClose(t *testing.T) {
 	}
 
 	// ---- 手动结束与自动结场并发：只结场一次 ----
-	id2, v2 := e.createActivity(host, e.activityBody("并发结场测试", 10))
-	e.ok(http.MethodPut, "/activities/"+id2+"/enrollment", s04, map[string]any{"active": true})
+	id2Body := e.activityBody("并发结场测试", 10)
+	id2Body["leader_accounts"] = []string{"s06"} // s05 已带队 id（同默认时段），改用另一名带队人
+	id2, v2 := e.createActivity(host, id2Body)
+	e.enrollApproved(id2, s04, leader2)
 	e.exec(`UPDATE activities SET start_at=$2, deadline=$2, end_at=$3 WHERE id=$1`, id2, now.Add(-30*time.Minute), now.Add(20*time.Minute))
 	r = e.ok(http.MethodPost, "/activities/"+id2+"/actions", host, map[string]any{"action": "open", "version": v2})
 	v2 = num(r["version"])
@@ -1217,12 +1504,14 @@ func TestAutoCloseAndUnstartedClose(t *testing.T) {
 	}
 
 	// ---- 未开场且已过开始时间：只能填原因关闭，不判学生缺勤 ----
-	id3, v3 := e.createActivity(host, e.activityBody("未开展待处理测试", 10))
-	e.ok(http.MethodPut, "/activities/"+id3+"/enrollment", c01, map[string]any{"active": true})
+	id3Body := e.activityBody("未开展待处理测试", 10)
+	id3Body["leader_accounts"] = []string{"c29"} // 与前两场默认时段重叠，使用独立带队人
+	id3, v3 := e.createActivity(host, id3Body)
+	e.enrollApproved(id3, c01, leader3)
 	e.exec(`UPDATE activities SET start_at=$2, deadline=$2, end_at=$3 WHERE id=$1`, id3, now.Add(-30*time.Minute), now.Add(-10*time.Minute))
 	st = e.state(host)
-	if a := findActivity(t, st, id3); a["pending_close"] != true {
-		t.Errorf("未开场逾期场次应提示 pending_close: %v", a)
+	if a := findActivity(t, st, id3); a["pending_close"] != true || num(a["count"]) != 1 || num(a["pending_count"]) != 0 {
+		t.Errorf("未开场逾期场次应提示 pending_close 且保留已通过名单: %v", a)
 	}
 	// 已过计划结束时间，不能开场
 	e.fail(http.MethodPost, "/activities/"+id3+"/actions", host, map[string]any{"action": "open", "version": v3}, 409, "PHASE_CHANGED")
@@ -1237,7 +1526,7 @@ func TestAutoCloseAndUnstartedClose(t *testing.T) {
 		t.Errorf("未开展场次不应给学生生成缺勤记录，实际 %d 条", len(recs))
 	}
 	c01state := e.state(c01)
-	if a := findActivity(t, c01state, id3); num(a["count"]) != 0 || a["joined"] != false || str(a["enrollment_state"]) != "cancelled" || str(a["reason"]) != "带队人临时出差，场次未开展" {
+	if a := findActivity(t, c01state, id3); num(a["count"]) != 0 || a["joined"] != false || str(a["enrollment_state"]) != "cancelled" || str(a["enrollment_action"]) != "release" || str(a["reason"]) != "带队人临时出差，场次未开展" {
 		t.Errorf("未开展关闭后学生端展示不正确: %v", a)
 	}
 	// 未开展关闭后可重新报名同日其他不冲突活动
@@ -1246,6 +1535,13 @@ func TestAutoCloseAndUnstartedClose(t *testing.T) {
 	body["deadline"] = body["start_at"]
 	body["end_at"] = e.iso(e.dayAt(1, 17, 0))
 	id4, _ := e.createActivity(host, body)
-	e.ok(http.MethodPut, "/activities/"+id4+"/enrollment", c01, map[string]any{"active": true})
+	ap4 := e.enrollApproved(id4, c01, leader)
+	st4 := e.state(c01)
+	if a := findActivity(t, st4, id4); num(a["count"]) != 1 || a["joined"] != true || str(a["enrollment_state"]) != "active" || str(a["enrollment_action"]) != "approve" {
+		t.Errorf("未开展关闭后重新报名同日其他活动应通过并生效: %v", a)
+	}
+	if recs := recordsOf(st4, id4); len(recs) != 1 || str(recs[0]["id"]) != str(ap4["record_id"]) {
+		t.Errorf("同日其他活动应恰好生成 1 条记录: %v", recs)
+	}
 	_ = stu1
 }

@@ -17,8 +17,9 @@ func TestAttendanceModesSeparateAndQRCodeAntiReplay(t *testing.T) {
 	body["geo_lat"], body["geo_lng"], body["geo_radius_m"] = cLat, cLng, radius
 	body["attendance_mode"] = "qr"
 	id, v := e.createActivity(host, body)
+	leader := e.login(testDefaultLeader)
 	for _, tok := range []string{stu1, s01, stu2} {
-		e.ok(http.MethodPut, "/activities/"+id+"/enrollment", tok, map[string]any{"active": true})
+		e.enrollApproved(id, tok, leader)
 	}
 	stAct := findActivity(t, e.state(host), id)
 	if str(stAct["attendance_mode"]) != "qr" {
