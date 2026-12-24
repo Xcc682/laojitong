@@ -13,6 +13,7 @@ import (
 type ActivityRow struct {
 	ID, TermID, CollegeID, OwnerID, OwnerName, CollegeName                   string
 	Leaders                                                                  []ActivityLeader
+	Fences                                                                   []Fence
 	Title, Campus, Place, Task, Standard, Notes                              string
 	Capacity                                                                 int
 	SignupStart, StartAt, EndAt, Deadline, ClosedAt, OpenedAt, SwitchedOutAt *time.Time
@@ -26,6 +27,9 @@ type ActivityRow struct {
 
 const activityCols = `a.id,a.term_id,a.college_id,a.owner_id,COALESCE(ou.name,''),COALESCE(col.name,''),a.title,a.campus,a.place,a.task,a.standard,a.notes,a.capacity,
 	a.signup_start,a.start_at,a.end_at,a.deadline,a.closed_at,a.opened_at,a.switched_out_at,a.status,a.reason,a.created_at,a.updated_at,a.version,a.geo_lat,a.geo_lng,a.geo_radius_m,COALESCE(a.attendance_mode,'code'),COALESCE((
+    SELECT jsonb_agg(jsonb_build_object('id',f.id,'name',f.name,'lat',f.lat,'lng',f.lng,'radius_m',f.radius_m,'sort_order',f.sort_order) ORDER BY f.sort_order, f.id)
+    FROM activity_fences f WHERE f.activity_id=a.id
+  ),'[]'::jsonb),COALESCE((
     SELECT jsonb_agg(jsonb_build_object('id',u.id,'name',u.name,'account',u.account) ORDER BY u.id)
     FROM activity_leaders al JOIN users u ON u.id=al.student_id WHERE al.activity_id=a.id
   ),'[]'::jsonb)`
@@ -35,14 +39,37 @@ func scanActivity(row interface{ Scan(...any) error }) (*ActivityRow, error) {
 	var signupStart, startAt, endAt, deadline, closedAt, openedAt, sw pgtype.Timestamptz
 	var lat, lng pgtype.Float8
 	err := row.Scan(&a.ID, &a.TermID, &a.CollegeID, &a.OwnerID, &a.OwnerName, &a.CollegeName, &a.Title, &a.Campus, &a.Place, &a.Task, &a.Standard, &a.Notes, &a.Capacity,
-		&signupStart, &startAt, &endAt, &deadline, &closedAt, &openedAt, &sw, &a.Status, &a.Reason, &a.CreatedAt, &a.UpdatedAt, &a.Version, &lat, &lng, &a.GeoRadiusM, &a.AttendanceMode, &a.Leaders)
+		&signupStart, &startAt, &endAt, &deadline, &closedAt, &openedAt, &sw, &a.Status, &a.Reason, &a.CreatedAt, &a.UpdatedAt, &a.Version, &lat, &lng, &a.GeoRadiusM, &a.AttendanceMode, &a.Fences, &a.Leaders)
 	if err != nil {
 		return nil, err
 	}
 	a.SignupStart, a.StartAt, a.EndAt, a.Deadline, a.ClosedAt, a.OpenedAt, a.SwitchedOutAt = tsPtr(signupStart), tsPtr(startAt), tsPtr(endAt), tsPtr(deadline), tsPtr(closedAt), tsPtr(openedAt), tsPtr(sw)
 	a.GeoLat, a.GeoLng = f8Ptr(lat), f8Ptr(lng)
 	a.AttendanceMode = attendanceModeOf(a.AttendanceMode)
+	a.normalizeFences()
 	return &a, nil
+}
+
+// normalizeFences 统一读模型：
+//   - 有围栏行时按 sort_order 顺序对外，并保持 activities.geo_* 与首围栏兼容口径一致；
+//   - 无围栏行但 geo_lat/geo_lng 非空（旧单点/迁移前活动）时合成一处兼容围栏（稳定 ID、名称取 place，空则“活动场地”）；
+//   - 两者皆无（未配置的草稿）则为空数组。
+func (a *ActivityRow) normalizeFences() {
+	if a.Fences == nil {
+		a.Fences = []Fence{}
+	}
+	if len(a.Fences) == 0 {
+		if a.GeoLat != nil && a.GeoLng != nil {
+			a.Fences = []Fence{{
+				ID: legacyFenceID(a.ID), Name: placeOrFallback(a.Place),
+				Lat: *a.GeoLat, Lng: *a.GeoLng, RadiusM: a.GeoRadiusM, SortOrder: 0,
+			}}
+		}
+		return
+	}
+	first := a.Fences[0]
+	lat, lng := first.Lat, first.Lng
+	a.GeoLat, a.GeoLng, a.GeoRadiusM = &lat, &lng, first.RadiusM
 }
 
 // attendanceModeOf 归一化现场核验方式：qr=动态二维码，code=6 位现场码；缺省为 code。
@@ -59,6 +86,14 @@ func f8Ptr(f pgtype.Float8) *float64 {
 	}
 	v := f.Float64
 	return &v
+}
+
+func int4Ptr(v pgtype.Int4) *int {
+	if !v.Valid {
+		return nil
+	}
+	n := int(v.Int32)
+	return &n
 }
 
 func tsPtr(t pgtype.Timestamptz) *time.Time {
@@ -158,6 +193,17 @@ func buildActivityJSON(a *ActivityRow, viewer *User, count, pending int, enroll 
 		es = enroll.State
 	}
 	pendingClose := a.Status == "published" && a.StartAt != nil && !now.Before(*a.StartAt)
+	isStudent := viewer != nil && viewer.Role == RoleStudent
+	fenceAdmin := make([]map[string]any, 0, len(a.Fences))
+	fencePublic := make([]map[string]any, 0, len(a.Fences))
+	for _, fc := range a.Fences {
+		fenceAdmin = append(fenceAdmin, map[string]any{
+			"id": fc.ID, "name": fc.Name, "lat": fc.Lat, "lng": fc.Lng, "radius_m": fc.RadiusM,
+		})
+		fencePublic = append(fencePublic, map[string]any{
+			"id": fc.ID, "name": fc.Name, "radius_m": fc.RadiusM,
+		})
+	}
 	out := map[string]any{
 		"id":               a.ID,
 		"title":            a.Title,
@@ -186,6 +232,12 @@ func buildActivityJSON(a *ActivityRow, viewer *User, count, pending int, enroll 
 		"enrollment_state": es,
 		"geo_radius_m":     a.GeoRadiusM,
 		"attendance_mode":  attendanceModeOf(a.AttendanceMode),
+	}
+	if isStudent {
+		// 学生端仅获得可签到地点名称与半径，绝不下发精确坐标。
+		out["fences"] = fencePublic
+	} else {
+		out["fences"] = fenceAdmin
 	}
 	if viewer != nil && a.canRunField(viewer) {
 		// 带队人与管理员可读取待审数量（仅计 pending）；其他学生不可见。
@@ -246,11 +298,16 @@ type RecordRow struct {
 }
 
 // EventGeo 是一次成功考勤事件上留存的定位校验结果（原始经纬度仅存库，不随 state 返回）。
+// RadiusM/FenceID/FenceName/ToleranceM 为事件发生时的围栏快照；旧事件缺失时为 nil/空，不伪造。
 type EventGeo struct {
-	Status    string
-	Lat, Lng  *float64
-	AccuracyM *float64
-	DistanceM *float64
+	Status     string
+	Lat, Lng   *float64
+	AccuracyM  *float64
+	DistanceM  *float64
+	ToleranceM *float64
+	RadiusM    *int
+	FenceID    string
+	FenceName  string
 }
 
 // GeoRejection 是一次被服务端拦截的定位/设备校验尝试。
@@ -260,6 +317,9 @@ type GeoRejection struct {
 	Result    string
 	DistanceM *float64
 	AccuracyM *float64
+	RadiusM   int
+	FenceID   string
+	FenceName string
 }
 
 type HistoryEntry struct {
@@ -277,8 +337,8 @@ const recordCols = `r.id,r.activity_id,r.student_id,r.term_id,r.status,r.complet
 	tin.server_at,tout.server_at,
 	COALESCE(d.action,''),COALESCE(d.source,''),d.start_at,d.end_at,COALESCE(d.minutes,0),
 	COALESCE(lc.id,''),COALESCE(lc.state,''),
-	tin.lat,tin.lng,tin.accuracy_m,tin.distance_m,COALESCE(tin.geo_status,''),
-	tout.lat,tout.lng,tout.accuracy_m,tout.distance_m,COALESCE(tout.geo_status,''),
+	tin.lat,tin.lng,tin.accuracy_m,tin.distance_m,COALESCE(tin.geo_status,''),COALESCE(tin.fence_id,''),COALESCE(tin.fence_name,''),tin.radius_m,tin.tolerance_m,
+	tout.lat,tout.lng,tout.accuracy_m,tout.distance_m,COALESCE(tout.geo_status,''),COALESCE(tout.fence_id,''),COALESCE(tout.fence_name,''),tout.radius_m,tout.tolerance_m,
 	a.geo_radius_m`
 
 const recordFrom = `FROM records r
@@ -293,8 +353,9 @@ const recordFrom = `FROM records r
 func scanRecord(row interface{ Scan(...any) error }) (*RecordRow, error) {
 	var r RecordRow
 	var ps, pe, vs, ve, as, ae, ca, tin, tout, ds, de pgtype.Timestamptz
-	var inLat, inLng, inAcc, inDist, outLat, outLng, outAcc, outDist pgtype.Float8
-	var inGeo, outGeo string
+	var inLat, inLng, inAcc, inDist, inTol, outLat, outLng, outAcc, outDist, outTol pgtype.Float8
+	var inGeo, outGeo, inFenceID, inFenceName, outFenceID, outFenceName string
+	var inRadius, outRadius pgtype.Int4
 	err := row.Scan(&r.ID, &r.ActivityID, &r.StudentID, &r.TermID, &r.Status, &r.Completion, &r.CompletionNote, &r.Anomaly, &r.CaseNote,
 		&ps, &pe, &vs, &ve, &r.Evidence, &r.Reason,
 		&r.ActiveCaseID, &r.CurrentDecisionID, &r.Minutes, &r.Revision, &r.CreatedAt, &r.UpdatedAt, &r.Version,
@@ -303,8 +364,8 @@ func scanRecord(row interface{ Scan(...any) error }) (*RecordRow, error) {
 		&tin, &tout,
 		&r.DecAction, &r.DecSource, &ds, &de, &r.DecMinutes,
 		&r.LastCaseID, &r.LastCaseState,
-		&inLat, &inLng, &inAcc, &inDist, &inGeo,
-		&outLat, &outLng, &outAcc, &outDist, &outGeo,
+		&inLat, &inLng, &inAcc, &inDist, &inGeo, &inFenceID, &inFenceName, &inRadius, &inTol,
+		&outLat, &outLng, &outAcc, &outDist, &outGeo, &outFenceID, &outFenceName, &outRadius, &outTol,
 		&r.ActGeoRadiusM)
 	if err != nil {
 		return nil, err
@@ -313,8 +374,10 @@ func scanRecord(row interface{ Scan(...any) error }) (*RecordRow, error) {
 	r.ActStart, r.ActEnd, r.ClosedAt = tsPtr(as), tsPtr(ae), tsPtr(ca)
 	r.InAt, r.OutAt = tsPtr(tin), tsPtr(tout)
 	r.DecStart, r.DecEnd = tsPtr(ds), tsPtr(de)
-	r.InGeo = &EventGeo{Status: eventGeoStatus(inGeo), Lat: f8Ptr(inLat), Lng: f8Ptr(inLng), AccuracyM: f8Ptr(inAcc), DistanceM: f8Ptr(inDist)}
-	r.OutGeo = &EventGeo{Status: eventGeoStatus(outGeo), Lat: f8Ptr(outLat), Lng: f8Ptr(outLng), AccuracyM: f8Ptr(outAcc), DistanceM: f8Ptr(outDist)}
+	r.InGeo = &EventGeo{Status: eventGeoStatus(inGeo), Lat: f8Ptr(inLat), Lng: f8Ptr(inLng), AccuracyM: f8Ptr(inAcc), DistanceM: f8Ptr(inDist),
+		ToleranceM: f8Ptr(inTol), RadiusM: int4Ptr(inRadius), FenceID: inFenceID, FenceName: inFenceName}
+	r.OutGeo = &EventGeo{Status: eventGeoStatus(outGeo), Lat: f8Ptr(outLat), Lng: f8Ptr(outLng), AccuracyM: f8Ptr(outAcc), DistanceM: f8Ptr(outDist),
+		ToleranceM: f8Ptr(outTol), RadiusM: int4Ptr(outRadius), FenceID: outFenceID, FenceName: outFenceName}
 	r.History = []HistoryEntry{}
 	r.GeoRejections = []GeoRejection{}
 	return &r, nil
@@ -402,7 +465,7 @@ func loadGeoRejectionsMap(ctx context.Context, q DBTX, ids []string) (map[string
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := q.Query(ctx, `SELECT record_id,at,kind,result,distance_m,accuracy_m FROM geo_rejections WHERE record_id = ANY($1) ORDER BY at DESC, id DESC`, ids)
+	rows, err := q.Query(ctx, `SELECT record_id,at,kind,result,distance_m,accuracy_m,radius_m,COALESCE(fence_id,''),COALESCE(fence_name,'') FROM geo_rejections WHERE record_id = ANY($1) ORDER BY at DESC, id DESC`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -411,7 +474,7 @@ func loadGeoRejectionsMap(ctx context.Context, q DBTX, ids []string) (map[string
 		var rid string
 		var g GeoRejection
 		var dist, acc pgtype.Float8
-		if err := rows.Scan(&rid, &g.At, &g.Kind, &g.Result, &dist, &acc); err != nil {
+		if err := rows.Scan(&rid, &g.At, &g.Kind, &g.Result, &dist, &acc, &g.RadiusM, &g.FenceID, &g.FenceName); err != nil {
 			return nil, err
 		}
 		g.DistanceM, g.AccuracyM = f8Ptr(dist), f8Ptr(acc)
@@ -420,16 +483,25 @@ func loadGeoRejectionsMap(ctx context.Context, q DBTX, ids []string) (map[string
 	return out, rows.Err()
 }
 
-func eventGeoJSON(g *EventGeo, radiusM int) any {
+// eventGeoJSON 输出记录的定位快照：radius_m 优先用事件快照，旧事件缺失快照时回退活动当前半径口径（兼容）；
+// fence_id 恒输出（旧事件为空串），fence_name 仅在事件确实留存名称时输出，绝不伪造名称。
+func eventGeoJSON(g *EventGeo, fallbackRadius int) any {
 	if g == nil {
 		return nil
 	}
-	m := map[string]any{"status": g.Status, "radius_m": radiusM}
+	radius := fallbackRadius
+	if g.RadiusM != nil {
+		radius = *g.RadiusM
+	}
+	m := map[string]any{"status": g.Status, "radius_m": radius, "fence_id": g.FenceID}
 	if g.DistanceM != nil {
 		m["distance_m"] = round1(*g.DistanceM)
 	}
 	if g.AccuracyM != nil {
 		m["accuracy_m"] = round1(*g.AccuracyM)
+	}
+	if g.FenceName != "" {
+		m["fence_name"] = g.FenceName
 	}
 	return m
 }
@@ -531,6 +603,15 @@ func buildRecordJSON(r *RecordRow, loc *time.Location) map[string]any {
 		}
 		if g.AccuracyM != nil {
 			item["accuracy_m"] = round1(*g.AccuracyM)
+		}
+		if g.RadiusM > 0 {
+			item["radius_m"] = g.RadiusM
+		}
+		if g.FenceID != "" {
+			item["fence_id"] = g.FenceID
+		}
+		if g.FenceName != "" {
+			item["fence_name"] = g.FenceName
 		}
 		rejs = append(rejs, item)
 	}

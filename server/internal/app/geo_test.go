@@ -78,9 +78,12 @@ func TestGeoMathAndFence(t *testing.T) {
 		t.Errorf("NaN 纬度应判 invalid: %+v", v)
 	}
 
-	// 提示文案与设备标识
-	msg := geoOutOfRangeMessage("in", geoVerdict{DistanceM: 428.4, RadiusM: 150, ToleranceM: 4})
-	for _, want := range []string{"428 米", "超出签到范围", "150 米", "容差 4 米"} {
+	// 提示文案（多围栏越界反馈：距所选围栏中心、超出有效边界）与设备标识
+	msg := geoOutOfRangeMessage("in", geoEvaluation{
+		Fence: Fence{ID: "F-A", Name: "食堂北门", RadiusM: 150}, RadiusM: 150,
+		DistanceM: 428.4, ToleranceM: 4, AllowedM: 154, ExceededM: 274.4,
+	})
+	for _, want := range []string{"距食堂北门中心 428 米", "超出范围约 274 米", "围栏 150 米", "容差 4 米"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("围栏外提示缺少 %q: %s", want, msg)
 		}

@@ -24,10 +24,11 @@ type activityInput struct {
 	Deadline       *string   `json:"deadline"`
 	Publish        *bool     `json:"publish"`
 	Version        *int      `json:"version"`
-	GeoLat         *float64  `json:"geo_lat"`
-	GeoLng         *float64  `json:"geo_lng"`
-	GeoRadiusM     *int      `json:"geo_radius_m"`
-	AttendanceMode *string   `json:"attendance_mode"`
+	GeoLat         *float64       `json:"geo_lat"`
+	GeoLng         *float64       `json:"geo_lng"`
+	GeoRadiusM     *int           `json:"geo_radius_m"`
+	Fences         *[]fenceInput  `json:"fences"`
+	AttendanceMode *string        `json:"attendance_mode"`
 
 	// nulls 记录请求体中显式传 null 的键，
 	// 用于区分“未传（保持原值）”与“传 null/空串（清空）”，主要服务于草稿编辑。
@@ -87,12 +88,16 @@ type actFields struct {
 	GeoLat, GeoLng                              *float64
 	GeoRadiusM                                  int
 	AttendanceMode                              string
+	Fences                                      []Fence
+	FenceErr                                    *APIError
+	FencesStrict                                bool // 本次请求显式提交了 fences 数组：名称长度等按 1–30 严格校验
 }
 
 func fieldsOf(a *ActivityRow) actFields {
 	return actFields{Title: a.Title, Campus: a.Campus, Place: a.Place, Task: a.Task, Standard: a.Standard, Notes: a.Notes,
 		Capacity: a.Capacity, SignupStart: a.SignupStart, StartAt: a.StartAt, EndAt: a.EndAt, Deadline: a.Deadline,
-		GeoLat: a.GeoLat, GeoLng: a.GeoLng, GeoRadiusM: a.GeoRadiusM, AttendanceMode: attendanceModeOf(a.AttendanceMode)}
+		GeoLat: a.GeoLat, GeoLng: a.GeoLng, GeoRadiusM: a.GeoRadiusM, AttendanceMode: attendanceModeOf(a.AttendanceMode),
+		Fences: a.Fences}
 }
 
 func parseTimeField(field string, p *string, loc *time.Location) (*time.Time, *APIError) {
@@ -195,33 +200,7 @@ func validAttendanceMode(mode string) bool {
 	return mode == "code" || mode == "qr"
 }
 
-// validateGeoFields 校验围栏字段的取值范围；publish 为 true 时经纬度必填。
-func validateGeoFields(f *actFields, publish bool) *APIError {
-	if f.GeoLat != nil && !validLat(*f.GeoLat) {
-		return errValidation("geo_lat", "场地纬度须为 -90 至 90 之间的数字")
-	}
-	if f.GeoLng != nil && !validLng(*f.GeoLng) {
-		return errValidation("geo_lng", "场地经度须为 -180 至 180 之间的数字")
-	}
-	if publish {
-		if f.GeoLat == nil || f.GeoLng == nil {
-			return errValidation("geo_lat", "请填写或获取场地纬度与经度（现场定位围栏）")
-		}
-		if *f.GeoLat == 0 && *f.GeoLng == 0 {
-			return errValidation("geo_lat", "场地坐标不能为 0,0，请填写有效位置")
-		}
-	}
-	if f.GeoRadiusM < MinGeoRadiusM || f.GeoRadiusM > MaxGeoRadiusM {
-		return errValidation("geo_radius_m", "定位围栏半径须为 %d–%d 米", MinGeoRadiusM, MaxGeoRadiusM)
-	}
-	if f.AttendanceMode == "" {
-		f.AttendanceMode = "code"
-	}
-	if !validAttendanceMode(f.AttendanceMode) {
-		return errValidation("attendance_mode", "现场核验方式须为动态二维码或 6 位现场码")
-	}
-	return nil
-}
+// validateFencePlan 与 validateAttendanceMode 的调用顺序保持原 geo_* 字段 → attendance_mode 的顺序。
 
 func timeWithinTerm(t time.Time, term *Term, loc *time.Location) bool {
 	if term == nil {
@@ -282,7 +261,10 @@ func validateDraft(f *actFields, term *Term, loc *time.Location) *APIError {
 	if aerr := validateDraftTimes(f, term, loc); aerr != nil {
 		return aerr
 	}
-	if aerr := validateGeoFields(f, false); aerr != nil {
+	if aerr := validateFencePlan(f, false); aerr != nil {
+		return aerr
+	}
+	if aerr := validateAttendanceMode(f); aerr != nil {
 		return aerr
 	}
 	return nil
@@ -345,7 +327,10 @@ func validatePublish(f *actFields, leaderCount int, now time.Time, term *Term, l
 	if utf8.RuneCountInString(f.Notes) > 500 {
 		return errValidation("notes", "补充说明不能超过 500 个字")
 	}
-	if aerr := validateGeoFields(f, true); aerr != nil {
+	if aerr := validateFencePlan(f, true); aerr != nil {
+		return aerr
+	}
+	if aerr := validateAttendanceMode(f); aerr != nil {
 		return aerr
 	}
 	return nil
@@ -364,6 +349,7 @@ func (a *App) createActivity(w *writeCtx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	id := newID("A")
 	f := &actFields{GeoRadiusM: DefaultGeoRadiusM, AttendanceMode: "code"}
 	if aerr := applyActInput(f, &in, a.Loc); aerr != nil {
 		return nil, aerr
@@ -376,6 +362,9 @@ func (a *App) createActivity(w *writeCtx) (any, error) {
 		return nil, err
 	}
 	students := memberIDs(members)
+	// 解析围栏（fences 优先；旧 geo_* 仅在显式改动时按单围栏兼容；都未改则保持）。
+	plan := resolveFences(&in, nil, id, f, publish)
+	f.FenceErr = plan.Err
 	if publish {
 		if aerr := validatePublish(f, len(members), w.now, term, a.Loc); aerr != nil {
 			return nil, aerr
@@ -393,12 +382,14 @@ func (a *App) createActivity(w *writeCtx) (any, error) {
 	if publish {
 		status = "published"
 	}
-	id := newID("A")
 	now := w.now
 	_, err = w.tx.Exec(w.ctx(), `INSERT INTO activities(id,term_id,college_id,owner_id,title,campus,place,task,standard,notes,capacity,start_at,end_at,deadline,status,created_at,updated_at,version,geo_lat,geo_lng,geo_radius_m,attendance_mode,signup_start)
 		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$16,1,$17,$18,$19,$20,$21)`,
 		id, term.ID, w.user.CollegeID, w.user.ID, f.Title, f.Campus, f.Place, f.Task, f.Standard, f.Notes, f.Capacity, f.StartAt, f.EndAt, f.Deadline, status, now, f.GeoLat, f.GeoLng, f.GeoRadiusM, f.AttendanceMode, f.SignupStart)
 	if err != nil {
+		return nil, err
+	}
+	if err := writeFences(w.ctx(), w.tx, id, plan.Fences, now); err != nil {
 		return nil, err
 	}
 	if publish && len(members) > 0 {
@@ -409,7 +400,7 @@ func (a *App) createActivity(w *writeCtx) (any, error) {
 	if err := writeTeam(w, id, students); err != nil {
 		return nil, err
 	}
-	w.audit("activity_create", "activity", id, map[string]any{"status": status, "title": f.Title, "leaders": students})
+	w.audit("activity_create", "activity", id, map[string]any{"status": status, "title": f.Title, "leaders": students, "fence_count": len(plan.Fences)})
 	if len(students) > 0 {
 		w.audit("activity_leader", "activity", id, map[string]any{"from": []string{}, "to": students, "added": students, "removed": []string{}})
 	}
@@ -521,6 +512,8 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 			return nil, aerr
 		}
 		publish := in.Publish != nil && *in.Publish
+		plan := resolveFences(&in, act, id, &f, publish)
+		f.FenceErr = plan.Err
 		students := memberIDs(draftMembers)
 		before := leaderIDsOf(act)
 		newStatus := act.Status
@@ -550,10 +543,15 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if plan.Applied {
+			if err = writeFences(w.ctx(), w.tx, id, plan.Fences, w.now); err != nil {
+				return nil, err
+			}
+		}
 		if err = writeTeam(w, id, students); err != nil {
 			return nil, err
 		}
-		w.audit("activity_update", "activity", id, map[string]any{"status": newStatus, "leaders": students})
+		w.audit("activity_update", "activity", id, map[string]any{"status": newStatus, "leaders": students, "fence_count": len(plan.Fences), "fences_changed": plan.Changed})
 		if added, removed, changed := teamDiff(before, students); changed {
 			w.audit("activity_leader", "activity", id, map[string]any{"from": before, "to": students, "added": added, "removed": removed})
 		}
@@ -617,7 +615,12 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 		if aerr := applyActInput(&f, &in, a.Loc); aerr != nil {
 			return nil, aerr
 		}
-		if aerr := validateGeoFields(&f, true); aerr != nil {
+		plan := resolveFences(&in, act, id, &f, true)
+		f.FenceErr = plan.Err
+		if aerr := validateFencePlan(&f, true); aerr != nil {
+			return nil, aerr
+		}
+		if aerr := validateAttendanceMode(&f); aerr != nil {
 			return nil, aerr
 		}
 		notes := f.Notes
@@ -625,12 +628,19 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 			return nil, errValidation("notes", "补充说明不能超过 500 个字")
 		}
 		modeChanged := f.AttendanceMode != attendanceModeOf(act.AttendanceMode)
-		geoChanged := f.GeoRadiusM != act.GeoRadiusM ||
-			!floatPtrEqual(f.GeoLat, act.GeoLat) || !floatPtrEqual(f.GeoLng, act.GeoLng)
+		fencesChanged := plan.Changed
+		oldFirst, oldOK := fenceFirst(act.Fences)
+		newFirst, newOK := fenceFirst(plan.Fences)
+		geoChanged := oldOK != newOK || (oldOK && (oldFirst.Lat != newFirst.Lat || oldFirst.Lng != newFirst.Lng || oldFirst.RadiusM != newFirst.RadiusM))
 		_, err = w.tx.Exec(w.ctx(), `UPDATE activities SET notes=$2,geo_lat=$3,geo_lng=$4,geo_radius_m=$5,attendance_mode=$6,updated_at=$7,version=version+1 WHERE id=$1`,
 			id, notes, f.GeoLat, f.GeoLng, f.GeoRadiusM, f.AttendanceMode, w.now)
 		if err != nil {
 			return nil, err
+		}
+		if plan.Applied {
+			if err := writeFences(w.ctx(), w.tx, id, plan.Fences, w.now); err != nil {
+				return nil, err
+			}
 		}
 		if modeChanged {
 			// 核验方式切换后立即停用旧轮次：已发出的二维码或 6 位码全部作废。
@@ -638,10 +648,11 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 				return nil, err
 			}
 		}
-		if modeChanged || geoChanged {
+		if modeChanged || geoChanged || fencesChanged {
 			w.audit("activity_field_settings", "activity", id, map[string]any{
 				"attendance_mode": f.AttendanceMode, "mode_changed": modeChanged,
 				"geo_radius_m": f.GeoRadiusM, "geo_changed": geoChanged,
+				"fences_changed": fencesChanged, "fence_count": len(plan.Fences), "fences": plan.Fences,
 			})
 		} else {
 			w.audit("activity_update_notes", "activity", id, nil)

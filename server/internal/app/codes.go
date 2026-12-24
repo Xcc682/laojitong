@@ -248,16 +248,17 @@ type attendanceInput struct {
 
 // logGeoRejection 追加一条被拦截的定位/设备校验尝试。
 // 注意：调用时所在的主事务会因返回错误而回滚，因此这里用独立连接写入，且 geo_rejections 不设外键，避免与主事务的行锁互相等待。
-func (a *App) logGeoRejection(ctx context.Context, activityID, studentID, recordID, kind string, at time.Time, result string, distanceM, accuracyM *float64, radiusM int, deviceKey, requestID string) {
+func (a *App) logGeoRejection(ctx context.Context, activityID, studentID, recordID, kind string, at time.Time, result string, distanceM, accuracyM *float64, radiusM int, fenceID, fenceName, deviceKey, requestID string) {
 	if a.DB == nil {
 		return
 	}
 	// 写日志使用不随请求取消的短超时上下文，避免客户端断开导致拦截证据丢失；device_id 列存摘要而非原文。
+	// 失败请求不保存原始经纬度，仅记录所选围栏的半径/名称快照用于解释越界原因。
 	lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	if _, err := a.DB.Exec(lctx, `INSERT INTO geo_rejections(activity_id,student_id,record_id,kind,at,result,distance_m,accuracy_m,radius_m,device_id,request_id)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		activityID, studentID, recordID, kind, at, result, distanceM, accuracyM, radiusM, deviceKey, requestID); err != nil {
+	if _, err := a.DB.Exec(lctx, `INSERT INTO geo_rejections(activity_id,student_id,record_id,kind,at,result,distance_m,accuracy_m,radius_m,fence_id,fence_name,device_id,request_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		activityID, studentID, recordID, kind, at, result, distanceM, accuracyM, radiusM, fenceID, fenceName, deviceKey, requestID); err != nil {
 		log.Printf("geo rejection log failed: %v", err)
 	}
 }
@@ -311,6 +312,8 @@ func (a *App) attendance(w *writeCtx) (any, error) {
 	if act == nil || act.CollegeID != w.user.CollegeID || act.Status == "draft" {
 		return nil, errNotFound("活动不存在或无权查看")
 	}
+	fences := activeFences(act)
+	fallbackFence := firstFenceMeta(fences)
 	now := w.now
 	mode := attendanceModeOf(act.AttendanceMode)
 	// 1) 阶段校验（以数据库状态为准）
@@ -422,12 +425,14 @@ func (a *App) attendance(w *writeCtx) (any, error) {
 		return nil, err
 	}
 	failKey := a.failKey(act.ID, w.user.ID)
-	// 重复同阶段：单人单阶段只能成功一次，返回原回执。
+	// 重复同阶段：单人单阶段只能成功一次，返回原事件回执（使用事件当时的围栏快照，不跟随后续活动半径变化）。
 	var evID string
 	var evAt time.Time
-	var evMethod, evGeo string
-	var evDist, evAcc pgtype.Float8
-	err = w.tx.QueryRow(ctx, `SELECT id,server_at,input_method,COALESCE(geo_status,''),distance_m,accuracy_m FROM attendance_events WHERE enrollment_id=$1 AND kind=$2`, enrollID, in.Kind).Scan(&evID, &evAt, &evMethod, &evGeo, &evDist, &evAcc)
+	var evMethod, evGeo, evFenceID, evFenceName string
+	var evDist, evAcc, evTol pgtype.Float8
+	var evRadius pgtype.Int4
+	err = w.tx.QueryRow(ctx, `SELECT id,server_at,input_method,COALESCE(geo_status,''),distance_m,accuracy_m,radius_m,COALESCE(fence_id,''),COALESCE(fence_name,''),tolerance_m FROM attendance_events WHERE enrollment_id=$1 AND kind=$2`, enrollID, in.Kind).
+		Scan(&evID, &evAt, &evMethod, &evGeo, &evDist, &evAcc, &evRadius, &evFenceID, &evFenceName, &evTol)
 	if err == nil {
 		_ = a.RDB.Del(ctx, failKey).Err()
 		resp := map[string]any{
@@ -441,7 +446,21 @@ func (a *App) attendance(w *writeCtx) (any, error) {
 			"already":     true,
 		}
 		if evGeo == "ok" && evDist.Valid {
-			resp["geo"] = map[string]any{"status": "ok", "distance_m": round1(evDist.Float64), "accuracy_m": round1(evAcc.Float64), "radius_m": act.GeoRadiusM}
+			g := map[string]any{"status": "ok", "distance_m": round1(evDist.Float64), "radius_m": act.GeoRadiusM, "fence_id": evFenceID}
+			if evAcc.Valid {
+				g["accuracy_m"] = round1(evAcc.Float64)
+			}
+			if evRadius.Valid {
+				g["radius_m"] = int(evRadius.Int32)
+			}
+			if evFenceName != "" {
+				g["fence_name"] = evFenceName
+			}
+			if evTol.Valid {
+				g["tolerance_m"] = round1(evTol.Float64)
+				g["allowed_m"] = round1(float64(g["radius_m"].(int)) + evTol.Float64)
+			}
+			resp["geo"] = g
 		}
 		return resp, nil
 	}
@@ -474,45 +493,61 @@ func (a *App) attendance(w *writeCtx) (any, error) {
 	if validDeviceID(deviceID) {
 		devHash = deviceKeyOf(deviceID)
 	}
-	reject := func(status int, code, msg string, extra map[string]any, result string, dist, acc *float64) *APIError {
-		a.logGeoRejection(ctx, act.ID, w.user.ID, recID, in.Kind, now, result, dist, acc, act.GeoRadiusM, devHash, w.requestID)
+	reject := func(status int, code, msg string, extra map[string]any, result string, dist, acc *float64, fence Fence) *APIError {
+		a.logGeoRejection(ctx, act.ID, w.user.ID, recID, in.Kind, now, result, dist, acc, fence.RadiusM, fence.ID, fence.Name, devHash, w.requestID)
 		a.registerGeoFailure(ctx, act.ID, w.user.ID)
 		return &APIError{Status: status, Code: code, Message: msg, Extra: extra}
 	}
 	if deviceID == "" {
-		return nil, reject(422, "DEVICE_REQUIRED", "缺少设备标识，请刷新页面或重新进入小程序后重试", map[string]any{"field": "X-Device-Id"}, "device_missing", nil, nil)
+		return nil, reject(422, "DEVICE_REQUIRED", "缺少设备标识，请刷新页面或重新进入小程序后重试", map[string]any{"field": "X-Device-Id"}, "device_missing", nil, nil, fallbackFence)
 	}
 	if !validDeviceID(deviceID) {
-		return nil, reject(422, "DEVICE_REQUIRED", "设备标识格式不正确，请刷新页面或重新进入小程序后重试", map[string]any{"field": "X-Device-Id"}, "device_missing", nil, nil)
+		return nil, reject(422, "DEVICE_REQUIRED", "设备标识格式不正确，请刷新页面或重新进入小程序后重试", map[string]any{"field": "X-Device-Id"}, "device_missing", nil, nil, fallbackFence)
 	}
-	if act.GeoLat == nil || act.GeoLng == nil || act.GeoRadiusM < MinGeoRadiusM {
+	if len(fences) == 0 {
+		// GEO_NOT_CONFIGURED 依据有效围栏数为 0。
 		return nil, errConflict("GEO_NOT_CONFIGURED", "活动尚未配置定位围栏，请联系管理员处理后再试", nil)
 	}
 	if in.Lat == nil || in.Lng == nil || in.Accuracy == nil {
-		return nil, reject(422, "GEO_REQUIRED", kindLabel(in.Kind)+"须验证现场位置：请允许获取位置信息后重试", map[string]any{"field": "lat"}, "missing_geo", nil, in.Accuracy)
+		return nil, reject(422, "GEO_REQUIRED", kindLabel(in.Kind)+"须验证现场位置：请允许获取位置信息后重试", map[string]any{"field": "lat"}, "missing_geo", nil, in.Accuracy, fallbackFence)
 	}
 	if !validLat(*in.Lat) || !validLng(*in.Lng) {
 		acc := round1(*in.Accuracy)
-		return nil, reject(422, "GEO_INVALID", "定位坐标无效，请重新定位后重试", map[string]any{"field": "lat"}, "invalid_geo", nil, &acc)
+		return nil, reject(422, "GEO_INVALID", "定位坐标无效，请重新定位后重试", map[string]any{"field": "lat"}, "invalid_geo", nil, &acc, fallbackFence)
 	}
-	verdict := checkGeofence(*in.Lat, *in.Lng, *in.Accuracy, *act.GeoLat, *act.GeoLng, act.GeoRadiusM)
-	distVal, accVal := round1(verdict.DistanceM), round1(*in.Accuracy)
-	if verdict.Reason == "low_accuracy" {
+	eval := evaluateGeofences(*in.Lat, *in.Lng, *in.Accuracy, fences)
+	if eval.Reason == "invalid" {
+		acc := round1(*in.Accuracy)
+		return nil, reject(422, "GEO_INVALID", "定位坐标无效，请重新定位后重试", map[string]any{"field": "lat"}, "invalid_geo", nil, &acc, fallbackFence)
+	}
+	distVal, accVal := round1(eval.DistanceM), round1(*in.Accuracy)
+	if eval.Reason == "low_accuracy" {
 		return nil, reject(422, "GEO_ACCURACY_LOW", geoLowAccuracyMessage(*in.Accuracy),
 			map[string]any{"field": "accuracy", "accuracy_m": accVal, "min_accuracy_m": GeoMinAccuracyM, "max_accuracy_m": GeoMaxAccuracyM, "distance_m": distVal},
-			"low_accuracy", &distVal, &accVal)
+			"low_accuracy", &distVal, &accVal, eval.Fence)
 	}
-	if !verdict.OK {
-		return nil, reject(422, "GEO_OUT_OF_RANGE", geoOutOfRangeMessage(in.Kind, verdict),
-			map[string]any{"field": "lat", "distance_m": distVal, "radius_m": act.GeoRadiusM, "tolerance_m": round1(verdict.ToleranceM), "allowed_m": round1(verdict.AllowedM), "accuracy_m": accVal},
-			"out_of_range", &distVal, &accVal)
+	if !eval.OK {
+		extra := map[string]any{
+			"field":       "lat",
+			"distance_m":  distVal,
+			"exceeded_m":  round1(eval.ExceededM),
+			"fence_id":    eval.Fence.ID,
+			"fence_name":  eval.Fence.Name,
+			"radius_m":    eval.RadiusM,
+			"tolerance_m": round1(eval.ToleranceM),
+			"allowed_m":   round1(eval.AllowedM),
+			"accuracy_m":  accVal,
+		}
+		return nil, reject(422, "GEO_OUT_OF_RANGE", geoOutOfRangeMessage(in.Kind, eval), extra, "out_of_range", &distVal, &accVal, eval.Fence)
 	}
+	hitFence := eval.Fence
+	tolVal := round1(eval.ToleranceM)
 	// 同一设备在同一活动内不得为多名学生签到/签退（防代签与设备农场）
 	var otherStudent string
 	err = w.tx.QueryRow(ctx, `SELECT student_id FROM attendance_events WHERE activity_id=$1 AND device_id=$2 AND device_id<>'' AND student_id<>$3 LIMIT 1`, act.ID, devHash, w.user.ID).Scan(&otherStudent)
 	if err == nil {
 		return nil, reject(409, "DEVICE_SHARED", "该设备已用于其他同学在本活动的考勤，请使用本人设备；如确为设备借用，请联系管理员核对",
-			map[string]any{"code_hint": "DEVICE_SHARED"}, "device_shared", &distVal, &accVal)
+			map[string]any{"code_hint": "DEVICE_SHARED"}, "device_shared", &distVal, &accVal, hitFence)
 	}
 	if !isNoRows(err) {
 		return nil, err
@@ -529,7 +564,7 @@ func (a *App) attendance(w *writeCtx) (any, error) {
 			}
 			return nil, reject(422, "GEO_TELEPORT", msg,
 				map[string]any{"field": "lat", "jump_distance_m": round1(jd), "elapsed_seconds": round1(jsec), "speed_kmh": math.Round(speed), "max_speed_kmh": GeoMaxSpeedKmh},
-				"geo_jump", &distVal, &accVal)
+				"geo_jump", &distVal, &accVal, hitFence)
 		}
 	}
 	if err != nil && !isNoRows(err) {
@@ -542,9 +577,9 @@ func (a *App) attendance(w *writeCtx) (any, error) {
 	if w.key != "" {
 		reqID = w.key
 	}
-	_, err = w.tx.Exec(ctx, `INSERT INTO attendance_events(id,enrollment_id,record_id,activity_id,student_id,kind,server_at,input_method,round_id,request_id,lat,lng,accuracy_m,distance_m,geo_status,device_id)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'ok',$15)`,
-		evID, enrollID, recID, act.ID, w.user.ID, in.Kind, evAt, in.Method, rnd.RoundID, reqID, *in.Lat, *in.Lng, *in.Accuracy, distVal, devHash)
+	_, err = w.tx.Exec(ctx, `INSERT INTO attendance_events(id,enrollment_id,record_id,activity_id,student_id,kind,server_at,input_method,round_id,request_id,lat,lng,accuracy_m,distance_m,geo_status,device_id,fence_id,fence_name,radius_m,tolerance_m)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'ok',$15,$16,$17,$18,$19)`,
+		evID, enrollID, recID, act.ID, w.user.ID, in.Kind, evAt, in.Method, rnd.RoundID, reqID, *in.Lat, *in.Lng, *in.Accuracy, distVal, devHash, hitFence.ID, hitFence.Name, hitFence.RadiusM, eval.ToleranceM)
 	if err != nil {
 		return nil, err
 	}
@@ -557,11 +592,16 @@ func (a *App) attendance(w *writeCtx) (any, error) {
 	if in.Method == "scan" {
 		methodLabel = "现场动态二维码"
 	}
-	note := fmt.Sprintf("现场%s（服务端时间）· 定位距场地 %d 米（围栏 %d 米，精度 ±%d 米）", methodLabel, int(math.Round(verdict.DistanceM)), act.GeoRadiusM, int(math.Round(*in.Accuracy)))
+	note := fmt.Sprintf("现场%s（服务端时间）· 定位距%s中心 %d 米（围栏 %d 米，精度 ±%d 米）", methodLabel, hitFence.Name, int(math.Round(eval.DistanceM)), hitFence.RadiusM, int(math.Round(*in.Accuracy)))
 	if err := addHistory(ctx, w.tx, recID, evAt, w.user.Name, label, note); err != nil {
 		return nil, err
 	}
-	w.audit("attendance_"+in.Kind, "activity", act.ID, map[string]any{"event_id": evID, "method": in.Method, "record_id": recID, "distance_m": distVal, "accuracy_m": accVal, "device_key": devHash})
+	w.audit("attendance_"+in.Kind, "activity", act.ID, map[string]any{
+		"event_id": evID, "method": in.Method, "record_id": recID,
+		"distance_m": distVal, "accuracy_m": accVal,
+		"fence_id": hitFence.ID, "fence_name": hitFence.Name, "radius_m": hitFence.RadiusM, "tolerance_m": tolVal,
+		"device_key": devHash,
+	})
 	_ = a.RDB.Del(ctx, failKey).Err()
 	return map[string]any{
 		"ok":          true,
@@ -576,8 +616,11 @@ func (a *App) attendance(w *writeCtx) (any, error) {
 			"status":      "ok",
 			"distance_m":  distVal,
 			"accuracy_m":  accVal,
-			"radius_m":    act.GeoRadiusM,
-			"tolerance_m": round1(verdict.ToleranceM),
+			"radius_m":    hitFence.RadiusM,
+			"tolerance_m": tolVal,
+			"allowed_m":   round1(eval.AllowedM),
+			"fence_id":    hitFence.ID,
+			"fence_name":  hitFence.Name,
 		},
 	}, nil
 }

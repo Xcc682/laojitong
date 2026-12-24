@@ -268,6 +268,9 @@ func (s *seedData) act(a seedAct) *seedAct {
 		a.id, a.termID, a.collegeID, a.ownerID, a.title, a.campus, a.place, a.task, a.standard, a.notes, a.capacity,
 		a.startAt, a.endAt, a.deadline, a.status, a.reason, a.closedAt, a.openedAt, a.switchedOutAt, created, updated,
 		a.geoLat, a.geoLng, a.geoRadiusM, mode)
+	// 新库种子与存量迁移保持一致：每场单点活动恰有一处围栏（稳定 ID，名称取 place，空则“活动场地”）。
+	s.exec(`INSERT INTO activity_fences(id,activity_id,name,lat,lng,radius_m,sort_order,created_at) VALUES($1,$2,$3,$4,$5,$6,0,$7) ON CONFLICT DO NOTHING`,
+		legacyFenceID(a.id), a.id, placeOrFallback(a.place), *a.geoLat, *a.geoLng, a.geoRadiusM, created)
 	return &a
 }
 

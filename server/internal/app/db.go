@@ -98,6 +98,19 @@ CREATE TABLE IF NOT EXISTS activities (
 CREATE INDEX IF NOT EXISTS idx_activities_college_start ON activities(college_id, start_at);
 CREATE INDEX IF NOT EXISTS idx_activities_owner_status ON activities(owner_id, status);
 
+-- 多签到围栏：一处活动可有多个独立的圆形范围，按 sort_order 排序。
+CREATE TABLE IF NOT EXISTS activity_fences (
+  id text PRIMARY KEY,
+  activity_id text NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  lat double precision NOT NULL,
+  lng double precision NOT NULL,
+  radius_m int NOT NULL,
+  sort_order int NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_activity_fences_activity ON activity_fences(activity_id, sort_order, id);
+
 CREATE TABLE IF NOT EXISTS enrollments (
   id text PRIMARY KEY,
   activity_id text NOT NULL REFERENCES activities(id),
@@ -357,6 +370,21 @@ ALTER TABLE attendance_events ADD COLUMN IF NOT EXISTS accuracy_m double precisi
 ALTER TABLE attendance_events ADD COLUMN IF NOT EXISTS distance_m double precision;
 ALTER TABLE attendance_events ADD COLUMN IF NOT EXISTS geo_status text NOT NULL DEFAULT '';
 ALTER TABLE attendance_events ADD COLUMN IF NOT EXISTS device_id text NOT NULL DEFAULT '';
+-- 多围栏快照：成功考勤事件保存当时命中的围栏信息；旧记录缺快照时按兼容口径读取，不伪造。
+ALTER TABLE attendance_events ADD COLUMN IF NOT EXISTS fence_id text NOT NULL DEFAULT '';
+ALTER TABLE attendance_events ADD COLUMN IF NOT EXISTS fence_name text NOT NULL DEFAULT '';
+ALTER TABLE attendance_events ADD COLUMN IF NOT EXISTS radius_m int;
+ALTER TABLE attendance_events ADD COLUMN IF NOT EXISTS tolerance_m double precision;
+ALTER TABLE geo_rejections ADD COLUMN IF NOT EXISTS fence_id text NOT NULL DEFAULT '';
+ALTER TABLE geo_rejections ADD COLUMN IF NOT EXISTS fence_name text NOT NULL DEFAULT '';
+-- 存量单点活动（geo_lat/geo_lng 非空且尚无围栏）回填恰好一条围栏：
+-- 名称取 place，空则“活动场地”；ID 稳定（F-<活动ID>-01），重复启动/迁移不重复插、不丢旧点、半径不漂移。
+INSERT INTO activity_fences(id,activity_id,name,lat,lng,radius_m,sort_order)
+SELECT 'F-'||a.id||'-01', a.id, COALESCE(NULLIF(btrim(a.place),''),'活动场地'), a.geo_lat, a.geo_lng, a.geo_radius_m, 0
+FROM activities a
+WHERE a.geo_lat IS NOT NULL AND a.geo_lng IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM activity_fences f WHERE f.activity_id=a.id)
+ON CONFLICT (id) DO NOTHING;
 `
 
 // NTime 是可为空的 timestamptz 扫描目标。

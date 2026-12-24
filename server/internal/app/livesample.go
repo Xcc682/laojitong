@@ -46,6 +46,10 @@ func (a *App) EnsureLiveSample(ctx context.Context) (bool, error) {
 		id, termID, collegeID, hostID, start, end, opened, now.Add(-24*time.Hour), g.Lat, g.Lng, g.RadiusM); err != nil {
 		return false, err
 	}
+	if _, err := tx.Exec(ctx, `INSERT INTO activity_fences(id,activity_id,name,lat,lng,radius_m,sort_order,created_at) VALUES($1,$2,$3,$4,$5,$6,0,$7)`,
+		legacyFenceID(id), id, "图书馆一楼大厅", g.Lat, g.Lng, g.RadiusM, now.Add(-24*time.Hour)); err != nil {
+		return false, err
+	}
 	candidates := []struct {
 		studentID string
 		inAt      *time.Time

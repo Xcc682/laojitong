@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"strings"
 	"time"
 )
 
@@ -99,9 +100,100 @@ func checkGeofence(lat, lng, accuracy, venueLat, venueLng float64, radiusM int) 
 	return v
 }
 
-func geoOutOfRangeMessage(kind string, v geoVerdict) string {
-	return fmt.Sprintf("当前位置距活动场地约 %d 米，超出%s范围（围栏 %d 米，另含定位精度容差 %.0f 米）。请到达现场后重试",
-		int(math.Round(v.DistanceM)), kindLabel(kind), v.RadiusM, v.ToleranceM)
+// geoEvaluation 是多围栏判定的完整结果（用于响应、审计与拦截日志）。
+// 判定口径：
+//   - 对每处有效围栏独立调用 checkGeofence（精度 [1,80]、容差 min(accuracy/2,20,radius/2)、严格阈值不取整）；
+//   - 任一命中即位置通过；多处命中选距中心最近的一处（distance_m 最小），平局按围栏 ID 字典序；
+//   - 全部未命中且精度合格时，按 distance_m − allowed_m 最小（离有效边界最近）的一处解释，平局按 ID；
+//   - 不套用最大半径或其他点容差，不尝试多种坐标解释后择优。
+type geoEvaluation struct {
+	OK         bool
+	Reason     string // invalid | low_accuracy | out_of_range
+	Fence      Fence
+	RadiusM    int
+	AccuracyM  float64
+	DistanceM  float64
+	ToleranceM float64
+	AllowedM   float64
+	ExceededM  float64
+}
+
+func evaluateGeofences(lat, lng, accuracy float64, fences []Fence) geoEvaluation {
+	e := geoEvaluation{AccuracyM: accuracy}
+	if !validLat(lat) || !validLng(lng) || len(fences) == 0 {
+		e.Reason = "invalid"
+		return e
+	}
+	accOK := !math.IsNaN(accuracy) && !math.IsInf(accuracy, 0) && accuracy >= GeoMinAccuracyM && accuracy <= GeoMaxAccuracyM
+
+	nearestIdx, nearestDist := -1, 0.0
+	bestHitIdx, bestHitDist := -1, 0.0
+	bestMissIdx, bestMissExceeded := -1, 0.0
+	for i := range fences {
+		f := fences[i]
+		if !validLat(f.Lat) || !validLng(f.Lng) {
+			continue
+		}
+		v := checkGeofence(lat, lng, accuracy, f.Lat, f.Lng, f.RadiusM)
+		if v.Reason == "invalid" {
+			continue
+		}
+		d := v.DistanceM
+		if !accOK {
+			if nearestIdx == -1 || d < nearestDist || (d == nearestDist && f.ID < fences[nearestIdx].ID) {
+				nearestIdx, nearestDist = i, d
+			}
+			continue
+		}
+		if v.OK {
+			if bestHitIdx == -1 || d < bestHitDist || (d == bestHitDist && f.ID < fences[bestHitIdx].ID) {
+				bestHitIdx, bestHitDist = i, d
+			}
+			continue
+		}
+		if v.Reason == "out_of_range" {
+			exceeded := d - v.AllowedM
+			if bestMissIdx == -1 || exceeded < bestMissExceeded || (exceeded == bestMissExceeded && f.ID < fences[bestMissIdx].ID) {
+				bestMissIdx, bestMissExceeded = i, exceeded
+			}
+		}
+	}
+	if !accOK {
+		if nearestIdx >= 0 {
+			f := fences[nearestIdx]
+			e.Reason, e.Fence, e.RadiusM, e.DistanceM = "low_accuracy", f, f.RadiusM, nearestDist
+			return e
+		}
+		e.Reason = "invalid"
+		return e
+	}
+	if bestHitIdx >= 0 {
+		f := fences[bestHitIdx]
+		v := checkGeofence(lat, lng, accuracy, f.Lat, f.Lng, f.RadiusM)
+		e.OK = true
+		e.Fence, e.RadiusM = f, f.RadiusM
+		e.DistanceM, e.ToleranceM, e.AllowedM = v.DistanceM, v.ToleranceM, v.AllowedM
+		return e
+	}
+	if bestMissIdx >= 0 {
+		f := fences[bestMissIdx]
+		v := checkGeofence(lat, lng, accuracy, f.Lat, f.Lng, f.RadiusM)
+		e.Reason, e.Fence, e.RadiusM = "out_of_range", f, f.RadiusM
+		e.DistanceM, e.ToleranceM, e.AllowedM = v.DistanceM, v.ToleranceM, v.AllowedM
+		e.ExceededM = v.DistanceM - v.AllowedM
+		return e
+	}
+	e.Reason = "invalid"
+	return e
+}
+
+func geoOutOfRangeMessage(kind string, e geoEvaluation) string {
+	name := strings.TrimSpace(e.Fence.Name)
+	if name == "" {
+		name = DefaultFenceName
+	}
+	return fmt.Sprintf("当前位置距%s中心 %d 米，超出范围约 %d 米（%s需在围栏 %d 米及定位精度容差 %.0f 米内，最远允许 %d 米）。请到达现场后重试",
+		name, int(math.Round(e.DistanceM)), int(math.Round(e.ExceededM)), kindLabel(kind), e.RadiusM, e.ToleranceM, int(math.Round(e.AllowedM)))
 }
 
 func geoLowAccuracyMessage(accuracy float64) string {
