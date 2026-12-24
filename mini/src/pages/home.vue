@@ -1,0 +1,1030 @@
+<script setup>
+// #ifdef MP-WEIXIN
+import AttendancePanel from '../components/AttendancePanel.vue'
+// #endif
+import Sprout from '../components/Sprout.vue'
+import { computed, ref, watch } from 'vue'
+import { onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/uni-app'
+import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
+import AppSheet from '../components/AppSheet.vue'
+import FloatingTabs from '../components/FloatingTabs.vue'
+import ProfileHeader from '../components/ProfileHeader.vue'
+import {
+  db,
+  me,
+  refresh,
+  finishPullRefresh,
+  now,
+  when,
+  action,
+  badge,
+  status,
+  tone,
+  activity,
+  go,
+  error,
+  logout,
+  ask,
+  credits,
+  fmt,
+  loaded,
+  title,
+  placeOf,
+  minutes,
+  cover,
+  toast,
+} from '../service'
+const mine = ref(false),
+  q = ref(''),
+  qInput = ref(''),
+  searching = ref(false),
+  resultSeq = ref(0),
+  filter = ref(0),
+  tab = ref(0)
+const date = ref(''),
+  area = ref('')
+const campuses = computed(() => [
+  '全部校区',
+  ...new Set(db.activities.map((x) => x.campus).filter(Boolean)),
+])
+const list = computed(() =>
+  db.activities
+    .filter(
+      (a) =>
+        (!date.value || fmt(a.start_at, 'YYYY-MM-DD') === date.value) &&
+        (!area.value || area.value === a.campus) &&
+        !['draft', 'closed', 'cancelled'].includes(a.status) &&
+        [a.title, a.place, a.campus].join(' ').includes(q.value.trim()) &&
+        [
+          true,
+          action(a) === '可报名',
+          now.value.isSame(a.start_at, 'day'),
+          action(a) === '可报名' &&
+            minutes(a) >= Math.max(0, target.value - me.value.minutes) &&
+            !db.activities.some(
+              (b) => (b.joined || b.leading) && b.status !== 'cancelled' && a.start_at < b.end_at && b.start_at < a.end_at,
+            ),
+        ][filter.value],
+    )
+    .sort(
+      (a, b) =>
+        Number(b.leading || b.joined) - Number(a.leading || a.joined) ||
+        Number(action(b) === '可报名') - Number(action(a) === '可报名') ||
+        a.start_at.localeCompare(b.start_at),
+    ),
+)
+const target = computed(() => Number(db.rule?.target_minutes || 480))
+const pct = computed(() => Math.min(100, Math.round((me.value.minutes / target.value) * 100)))
+const stateText = computed(() =>
+  me.value.minutes >= target.value
+    ? credits[me.value.credit] || '已达标'
+    : '还差 ' + (target.value - me.value.minutes) + ' 分钟达标',
+)
+const leaders = computed(() => db.activities.filter(a => a.leading))
+const capPct = (a) => Math.min(100, Math.round((100 * a.count) / Math.max(1, a.capacity)))
+const todo = (r) => ['returned', 'exception'].includes(r.status)
+const count = computed(() => db.records.filter(todo).length)
+const records = computed(() =>
+  db.records
+    .filter((r) => [true, todo(r), r.status === 'active', r.status === 'approved'][tab.value])
+    .sort(
+      (a, b) =>
+        Number(todo(b)) - Number(todo(a)) ||
+        String(b.activity_start_at || activity(b.activity_id).start_at).localeCompare(
+          String(a.activity_start_at || activity(a.activity_id).start_at),
+        ),
+    ),
+)
+const cancelledList = computed(() =>
+  tab.value === 0
+    ? db.activities.filter((x) => x.status === 'cancelled' && x.enrollment_state === 'cancelled')
+    : [],
+)
+function switchTo(v) {
+  mine.value = v
+  uni.setNavigationBarTitle({title:v ? '我的劳动' : '劳纪通'})
+  tab.value = 0
+  uni.pageScrollTo({ scrollTop: 0, duration: 0 })
+}
+async function exit() {
+  if (await ask('退出当前账号？', '退出后需重新选择演示账号登录。', { confirmText: '退出登录', confirmKind: 'danger', cancelText: '取消' }))
+    logout()
+}
+const quick = ref(false), active = ref(false), panel = ref(null)
+const quickQuery = {from:'nav'}
+function leaveQuick(index) {
+  quick.value = false
+  if (index == null) {
+    uni.setNavigationBarTitle({title:mine.value ? '我的劳动' : '劳纪通'})
+  } else switchTo(index === 2)
+  startHome()
+}
+function navigateTab(index) {
+  // #ifdef MP-WEIXIN
+  if (quick.value) {
+    if (index === 1) panel.value?.load()
+    else leaveQuick(index)
+    return
+  }
+  // #endif
+  if(index===1) {
+    // #ifdef MP-WEIXIN
+    // 三个底栏标签共用页面，避免新建 WebView 期间重复打开签到。
+    clearInterval(timer)
+    quick.value = true
+    uni.setNavigationBarTitle({title:'签到/签退'})
+    uni.pageScrollTo({scrollTop:0,duration:0})
+    // #endif
+    // #ifndef MP-WEIXIN
+    // 连续快点时只打开一次签到/签退页，避免页面栈里叠出两层。
+    const now=Date.now()
+    if(now-opening<800)return
+    opening=now
+    uni.navigateTo({
+      url:'/pages/attendance?from=nav&origin='+(mine.value ? '2' : '0'),
+      events:{switchTab:target=>switchTo(target===2)},
+      fail:()=>{opening=0;toast('暂时无法打开签到/签退，请稍后重试')},
+    })
+    // #endif
+  } else switchTo(index===2)
+}
+// #ifdef H5
+const returningFromQuick = ref(false)
+// #endif
+let timer, opening = 0, searchTimer
+function applySearchNow() {
+  clearTimeout(searchTimer)
+  searching.value = false
+  if (q.value !== qInput.value) {
+    q.value = qInput.value
+    resultSeq.value++
+  }
+}
+// 输入停顿后再应用关键词；期间显示搜索中，避免瞬时切换看不出是否生效。
+watch(qInput, (value) => {
+  clearTimeout(searchTimer)
+  if (String(value || '').trim() === q.value.trim()) {
+    searching.value = false
+    return
+  }
+  searching.value = true
+  searchTimer = setTimeout(applySearchNow, 420)
+})
+function pickFilter(i) {
+  if (filter.value === i) return
+  filter.value = i
+  resultSeq.value++
+}
+function pickDate(e) {
+  date.value = e.detail.value
+  resultSeq.value++
+}
+function pickArea(e) {
+  area.value = Number(e.detail.value) ? campuses.value[e.detail.value] : ''
+  resultSeq.value++
+}
+function startHome() {
+  if (!active.value || quick.value) return
+  opening = 0
+  refresh()
+  clearInterval(timer)
+  timer = setInterval(() => refresh(), 4500)
+}
+onShow(() => {
+  // #ifdef H5
+  returningFromQuick.value = !!opening
+  // #endif
+  active.value = true
+  startHome()
+})
+onHide(() => {
+  // #ifdef H5
+  returningFromQuick.value = false
+  // #endif
+  active.value = false
+  clearInterval(timer)
+})
+onUnload(() => {
+  clearInterval(timer)
+  clearTimeout(searchTimer)
+})
+onPullDownRefresh(() => finishPullRefresh(quick.value ? () => panel.value?.load() : refresh))
+function showPending() {
+  switchTo(true)
+  tab.value = 1
+}
+function resetDates() {
+  if (!date.value && !area.value) return
+  date.value = ''
+  area.value = ''
+  resultSeq.value++
+}
+function clearSearch() {
+  clearTimeout(searchTimer)
+  const changed = !!(qInput.value || q.value || filter.value || date.value || area.value)
+  qInput.value = ''
+  q.value = ''
+  searching.value = false
+  filter.value = 0
+  date.value = ''
+  area.value = ''
+  if (changed) resultSeq.value++
+}
+</script>
+<template>
+  <!-- #ifdef MP-WEIXIN -->
+  <AttendancePanel v-if="quick" embedded ref="panel" :active="active" :query="quickQuery" @leave="leaveQuick" />
+  <!-- #endif -->
+  <view v-if="!quick && !loaded && !error" class="wrap homeLoader">
+    <Sprout />
+  </view>
+  <view v-else-if="!quick" class="wrap home" :class="{ personal: mine }">
+    <view v-if="loaded && !mine" class="topRow fade-up">
+      <view class="inline">
+        <view class="meAvatar">{{ db.user?.name?.slice(0, 1) }}</view>
+        <view class="meCopy">
+          <text class="meName">{{ db.user?.name }}</text>
+          <text class="meMeta">{{ me.class_name || '学生' }} · 模拟数据</text>
+        </view>
+      </view>
+      <button role="button" tabindex="0" class="switchBtn" @tap="exit">
+        <UniIcons type="loop" size="13" color="#626267" /><text>切换账号</text>
+      </button>
+    </view>
+
+    <view v-if="loaded && !mine" class="hero fade-up" role="button" tabindex="0" @tap="switchTo(true)">
+      <image class="heroArt" src="/static/campus.jpg" mode="aspectFill" />
+      <view class="heroFade"></view>
+      <view class="heroBody">
+        <text class="heroTerm">{{ db.term?.name || db.term?.id || '本学期' }}</text>
+        <text class="heroLabel">已认定劳动时长</text>
+        <view class="heroNum">
+          <text class="num heroDigits">{{ me.minutes }}</text>
+          <text class="heroUnit">分钟</text>
+        </view>
+        <view class="meter">
+          <view class="meterFill revealProgress" :style="{ width: pct + '%' }"></view>
+        </view>
+        <text class="heroState">{{ stateText }}</text>
+        <text class="heroGoal">学期目标 {{ target }} 分钟 · 查看记录 ›</text>
+      </view>
+    </view>
+
+    <view v-if="error" class="alert" role="button" tabindex="0" @tap="refresh">{{ error }} · 重试</view>
+
+    <view v-if="count && !mine" class="todoRow" role="button" tabindex="0" @tap="showPending">
+      <view class="todoIc"><UniIcons type="notification" size="17" color="#94522A" /></view>
+      <view class="grow">
+        <text class="todoTitle">有 {{ count }} 条记录待处理</text>
+      </view>
+      <text class="todoGo">去核对 ›</text>
+    </view>
+
+    <template v-if="loaded && !mine">
+      <view class="heading">
+        <text class="title">校园活动</text>
+        <text class="count">{{ searching ? '搜索中' : list.length + ' 场' }}</text>
+      </view>
+      <view class="search">
+        <UniIcons type="search" size="18" color="#98A29A" />
+        <input v-model="qInput" aria-label="搜索活动、校区或集合点" placeholder="搜索活动、校区或集合点" placeholder-class="placeholder" confirm-type="search" @confirm="applySearchNow" />
+      </view>
+      <view class="chips">
+        <view class="segmentTrack" aria-hidden="true">
+          <view class="segmentLens" :style="{ transform: 'translateX(' + filter * 100 + '%)' }"></view>
+        </view>
+        <view
+          v-for="(v, i) in ['全部', '可报名', '今天', '可补足']"
+          :key="v"
+          class="chip" :aria-pressed="filter === i"
+          :class="{ on: filter === i }"
+          role="button" tabindex="0" @tap="pickFilter(i)"
+          >{{ v }}</view
+        >
+      </view>
+      <view class="pickers">
+        <picker mode="date" :value="date" @change="pickDate">
+          <view class="selectPill" :class="{ on: date }"
+            ><UniIcons type="calendar" size="13" :color="date ? '#066e58' : '#626267'" /><text>{{
+              date || '活动日期'
+            }}</text
+            ><UniIcons type="down" size="11" color="#98A29A"
+          /></view>
+        </picker>
+        <picker
+          :range="campuses"
+          @change="pickArea"
+        >
+          <view class="selectPill" :class="{ on: area }"
+            ><UniIcons type="location" size="13" :color="area ? '#066e58' : '#626267'" /><text>{{
+              area || '全部校区'
+            }}</text
+            ><UniIcons type="down" size="11" color="#98A29A"
+          /></view>
+        </picker>
+        <view v-if="date || area" class="resetBtn" role="button" tabindex="0" @tap="resetDates">重置</view>
+      </view>
+
+      <view v-if="searching" class="searchState" role="status" aria-live="polite">
+        <view class="searchSpinner" aria-hidden="true"></view>
+        <text class="searchStateText">正在搜索…</text>
+      </view>
+      <view v-else class="resultList" :class="{ alt: resultSeq % 2 === 1 }">
+        <view
+          v-for="a in list"
+          :key="a.id"
+          class="card item act" hover-class="tapHighlight" :hover-start-time="0" :hover-stay-time="120"
+          role="button" tabindex="0" @tap="go('detail', a.id)"
+        >
+          <view class="actTop">
+            <view class="tile">
+              <image class="tileImg" :src="cover(a)" mode="aspectFill" />
+            </view>
+            <view class="grow">
+              <view class="actHead">
+                <text class="actTitle">{{ title(a) }}</text>
+                <text class="pill" :class="badge(a)[1]">{{ badge(a)[0] }}</text>
+              </view>
+              <view class="metaLine">
+                <UniIcons type="calendar" size="14" color="#59595E" /><text class="metaText">{{ when(a) }}</text>
+              </view>
+              <view class="metaLine">
+                <UniIcons type="location" size="14" color="#59595E" /><text class="metaText ellipsis">{{ placeOf(a) }}</text>
+              </view>
+            </view>
+          </view>
+          <view class="actFoot">
+            <view class="capWrap">
+              <text class="capText">已报 {{ a.count }} / {{ a.capacity }} 人</text>
+              <view class="capBar"><view class="capFill" :style="{ width: capPct(a) + '%' }"></view></view>
+            </view>
+            <view class="footMeta">
+              <view class="geoHint"><UniIcons type="location" size="10" color="#066e58" /><text>定位核验</text></view>
+              <text class="dur">最长 {{ minutes(a) }} 分钟</text>
+            </view>
+          </view>
+        </view>
+        <view v-if="!list.length" class="empty" @tap="clearSearch">
+          <view class="em-icon"><UniIcons type="search" size="25" color="#59595E" /></view>
+          <text class="em-title">没有符合条件的活动</text>
+          <button role="button" tabindex="0" class="textBtn">清除筛选</button>
+        </view>
+      </view>
+    </template>
+
+    <template v-else-if="loaded">
+      <ProfileHeader :target="target" :pending="count" @pending="showPending" />
+      <view v-if="leaders.length" class="card item myActivities fade-up" role="button" tabindex="0"
+        hover-class="tapHighlight" :hover-start-time="0" @tap="go('my-activities')">
+        <view class="myCalendar"><UniIcons type="calendar" size="21" color="#056c55" /></view>
+        <text class="grow">我的活动</text>
+        <text class="myTotal">{{ leaders.length }} 场</text>
+        <UniIcons type="right" size="16" color="#697972" />
+      </view>
+      <view class="heading">
+        <text class="title">劳动记录</text>
+        <text class="count">{{ records.length }} 条</text>
+      </view>
+      <view class="segmented">
+        <view class="segmentTrack" aria-hidden="true">
+          <view class="segmentLens" :style="{ transform: 'translateX(' + tab * 100 + '%)' }"></view>
+        </view>
+        <view
+          v-for="(v, i) in ['全部', '待处理', '已报名', '已认定']"
+          :key="v"
+          class="seg" :aria-pressed="tab === i"
+          :class="{ on: tab === i }"
+          role="button" tabindex="0" @tap="tab = i"
+          >{{ v }}</view
+        >
+      </view>
+      <view
+        v-for="r in records"
+        :key="r.id"
+        class="card item rec fade-up" hover-class="tapHighlight" :hover-start-time="0" :hover-stay-time="120"
+        :class="{ todo: todo(r) }"
+        role="button" tabindex="0" @tap="r.status === 'active' ? go('detail', r.activity_id) : go('record', r.id)"
+      >
+        <view class="recHead">
+          <image class="recThumb" :src="cover(activity(r.activity_id))" mode="aspectFill" />
+          <view class="grow">
+            <view class="recTop">
+              <text class="recTitle">{{ title(activity(r.activity_id)) }}</text>
+              <text class="pill" :class="tone(r.status)">{{ status[r.status] }}</text>
+            </view>
+            <view class="metaLine">
+              <UniIcons type="calendar" size="14" color="#59595E" /><text class="metaText">{{ when(activity(r.activity_id)) }}</text>
+            </view>
+            <view class="recFoot">
+              <view class="inline">
+                <text class="recMin num">{{ r.minutes }}</text
+                ><text class="recUnit">分钟已计入</text>
+                <text v-if="r.suggested && r.status !== 'approved'" class="recSug">· 建议 {{ r.suggested }} 分钟</text>
+              </view>
+              <text class="recGo">{{
+                todo(r) ? '去核对' : r.status === 'active' ? '进入活动' : '查看详情'
+              }} ›</text>
+            </view>
+          </view>
+        </view>
+      </view>
+      <view v-for="a in cancelledList" :key="a.id" class="card item rec cancelled">
+        <view class="recTop">
+          <text class="recTitle">{{ title(a) }}</text>
+          <text class="pill gray">已撤销</text>
+        </view>
+        <text v-if="a.reason" class="sub">{{ a.reason }}</text>
+      </view>
+      <view v-if="!records.length && !cancelledList.length" class="empty">
+        <view class="em-icon"><UniIcons type="calendar" size="25" color="#59595E" /></view>
+        <text class="em-title">这里还没有记录</text>
+        <button role="button" tabindex="0" class="textBtn" @tap="tab ? tab = 0 : switchTo(false)">{{ tab ? "查看全部记录" : "查看校园活动" }}</button>
+      </view>
+    </template>
+
+    <!-- #ifndef MP-WEIXIN -->
+    <FloatingTabs v-if="loaded" :active="mine ? 2 : 0" :start-at="returningFromQuick ? '1' : undefined" @select="navigateTab" />
+    <!-- #endif -->
+    <AppSheet />
+  </view>
+  <!-- #ifdef MP-WEIXIN -->
+  <FloatingTabs v-if="loaded" :active="quick ? 1 : mine ? 2 : 0" @select="navigateTab" />
+  <!-- #endif -->
+</template>
+<style>
+.home {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+.home .tapHighlight {background:#e1f6ef;border-color:#75bda7}
+.homeLoader { padding:0;display:flex;align-items:center;justify-content:center }
+.topRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 2px 14px;
+}
+.meAvatar {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  background: #d9f2ea;
+  color: #08735a;
+  font-size: 17px;
+  font-weight: 740;
+  flex-shrink: 0;
+}
+.meCopy {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+.meName {
+  font-size: 16.5px;
+  font-weight: 720;
+  letter-spacing: -0.2px;
+}
+.meMeta {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.home .switchBtn::after { border: 0; }
+.home .switchBtn {
+  margin:0;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  overflow: visible;
+  gap: 5px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.switchBtn::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -5px;
+  bottom: -5px;
+}
+.hero {
+  position: relative;
+  overflow: hidden;
+  min-height: 206px;
+  padding: 16px 16px 15px;
+  border-radius: 26px;
+  border: 1px solid #dbece6;
+  background: linear-gradient(135deg, #e3faf2 0%, #e9fbf5 52%, #e7fbf4 100%);
+  box-shadow: 0 16px 36px rgba(21, 63, 52, 0.11);
+}
+.heroArt {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 160%;
+  height: 100%;
+}
+.heroFade {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, #e6faf3 0%, #e6faf3 38%, rgba(230, 250, 243, 0.9) 49%, rgba(230, 250, 243, 0) 72%);
+}
+.heroBody {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 60%;
+  min-width: 196px;
+}
+.heroTerm {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  color: #42675e;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.heroLabel {
+  margin-top: 16px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #48615b;
+  letter-spacing: 0.02em;
+}
+.heroNum {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-top: -2px;
+}
+.heroDigits {
+  font-size: 54px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -1.8px;
+  color: var(--ink);
+}
+.heroUnit {
+  font-size: 13px;
+  font-weight: 620;
+  color: #48615b;
+}
+.meter {
+  width: 100%;
+  height: 8px;
+  margin-top: 8px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.8);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(27, 38, 33, 0.07);
+}
+.meterFill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--control);
+  transition: width 0.5s cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+.heroState {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--blue);
+  line-height: 1.35;
+}
+.heroGoal {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.todoRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--amber-soft);
+  border: 1px solid #e5c99f;
+}
+.todoIc {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.7);
+  flex-shrink: 0;
+}
+.todoTitle {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #7d4505;
+  line-height: 1.35;
+}
+.todoSub {
+  display: block;
+  font-size: 11px;
+  color: #9a6a2c;
+  line-height: 1.4;
+}
+.todoGo {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #8a4c05;
+  white-space: nowrap;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 13px;
+  border-radius: 15px;
+  border: 1.5px solid var(--field-border);
+  background: #fff;
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: 14px;
+}
+.search:focus-within {border-color:var(--control);box-shadow:0 0 0 3px rgba(6,116,88,.14)}
+.search input:focus-within {box-shadow:none}
+/* 搜索中：保留结果区高度，先给出明确的进行中反馈，再淡入结果。 */
+.searchState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 208px;
+  padding: 36px 16px 44px;
+  color: var(--muted);
+}
+.searchSpinner {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2.5px solid #d5e8e2;
+  border-top-color: var(--control);
+  animation: searchSpin .72s linear infinite;
+}
+.searchStateText {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+@keyframes searchSpin {
+  to { transform: rotate(360deg); }
+}
+.resultList .card,
+.resultList .empty {
+  animation: resultInA .26s cubic-bezier(.22, .76, .26, 1);
+}
+.resultList.alt .card,
+.resultList.alt .empty {
+  animation-name: resultInB;
+}
+@keyframes resultInA {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes resultInB {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.chips, .segmented {
+  display:flex;
+  position:relative;
+  padding:3px;
+  border-radius:16px;
+  background:#e6efec;
+}
+.chips { margin:12px 0 8px }
+.segmentTrack {
+  position:absolute;
+  left:3px; right:3px; top:3px; bottom:3px;
+  pointer-events:none;
+}
+.segmentLens {
+  height:100%;
+  width:25%;
+  background:#fff;
+  border-radius:13px;
+  box-shadow:0 1px 4px rgba(16,56,47,.13),0 0 0 1px rgba(16,56,47,.035);
+  transition:transform 260ms cubic-bezier(.24,.76,.24,1);
+}
+.chip, .segmented .seg {
+  position:relative;
+  flex:1;
+  display:grid;
+  place-items:center;
+  min-height:44px;
+  border-radius:13px;
+  font-size:13.5px;
+  color:#465c56;
+  font-weight:550;
+  transition:color .15s ease;
+}
+.chip.on, .segmented .seg.on { color:#00624c; font-weight:700 }
+.pickers {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.selectPill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 12px;
+  background: #e9f2ef;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.selectPill::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -5px;
+  bottom: -5px;
+}
+.selectPill.on {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+.resetBtn {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  min-height: 44px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  font-weight: 620;
+  color: var(--muted);
+}
+.act {
+  padding: 15px 15px 12px;
+  margin-bottom: 11px;
+  border-radius: 20px;
+}
+.card.act + .card.act {
+  margin-top: 0;
+}
+.actTop {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.tile {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+  border-radius: 17px;
+  overflow: hidden;
+  background: #e9f1ef;
+}
+.tileImg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.actHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.actTitle {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 720;
+  line-height: 1.38;
+  letter-spacing: -0.2px;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.metaLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.metaLine .metaText {
+  flex: 1;
+  min-width: 0;
+}
+.actFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.footMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.geoHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: #d7f1e9;
+  color: #076b54;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+}
+.capWrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.capText {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.capBar {
+  width: 56px;
+  height: 5px;
+  border-radius: 99px;
+  background: #d9e8e3;
+  overflow: hidden;
+}
+.capFill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--control);
+}
+.dur {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.rec {
+  padding: 13px 14px 11px;
+  margin-bottom: 11px;
+  border-radius: 20px;
+}
+.home .recHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.recThumb {
+  width: 60px;
+  height: 60px;
+  flex-shrink: 0;
+  border-radius: 16px;
+  background: #e9f1ef;
+}
+.card.rec + .card.rec {
+  margin-top: 0;
+}
+.rec.todo {
+  background: #fffcf5;
+  border-color: #f5e6cd;
+}
+.recTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.recTitle {
+  flex: 1;
+  min-width: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: -0.15px;
+}
+.recFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.recMin {
+  font-size: 19px;
+  font-weight: 760;
+  color: var(--ink);
+  line-height: 1;
+}
+.recUnit {
+  font-size: 12px;
+  color: var(--muted);
+  margin-left: 3px;
+}
+.recSug {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-left: 5px;
+}
+.recGo {
+  font-size: 12.5px;
+  font-weight: 680;
+  color: var(--blue);
+  white-space: nowrap;
+}
+.rec.todo .recGo {
+  color: #94522A;
+}
+.rec.cancelled {
+  background: #f5f8f7;
+  box-shadow: none;
+}
+.card.act,
+.card.item {
+  transition:
+    transform 0.18s ease,
+    background 0.18s ease;
+}
+.card.act:active,
+.card.item:active {
+  transform: scale(0.986);
+  background: #f8faf9;
+}
+.chip:active,
+.selectPill:active,
+.switchBtn:active {
+  opacity: 0.72;
+}
+@media (prefers-reduced-motion: reduce) {
+  .segmentLens, .chip, .segmented .seg,
+  .card.act,
+  .card.item {
+    transition: none;
+  }
+  .card.act:active,
+  .card.item:active {
+    transform: none;
+  }
+  .searchSpinner,
+  .resultList .card,
+  .resultList .empty {
+    animation: none;
+  }
+}
+.personal .recHead { align-items: center; }
+.personal .recThumb { width: 52px; height: 52px; border-radius: 13px; }
+.personal .recFoot { margin-top: 5px; padding-top: 0; border: 0; flex-wrap: wrap; row-gap: 2px; }
+.personal .recMin {font-size: 15px;}
+.personal .recFoot .inline {flex-wrap:wrap;gap:4px}
+.personal .segmented {margin-bottom:14px;}
+.personal .rec {box-shadow:none}
+.personal .rec .metaLine {margin-top:4px;}
+.personal .rec .recGo {white-space:nowrap;}
+.myActivities {display:flex;align-items:center;gap:10px;margin-top:14px;padding:13px 15px;font-size:16px;font-weight:650}
+.myCalendar {display:flex;align-items:center;justify-content:center;width:34px;height:34px;background:#e0f6ef;border-radius:11px}
+.myTotal {font-size:14px;font-weight:500;color:var(--muted)}
+</style>

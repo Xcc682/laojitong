@@ -1,0 +1,438 @@
+import { reactive, ref, computed } from 'vue'
+import dayjs from 'dayjs'
+import { askSheet, closeSheet } from './sheet'
+let base = '/api/v1'
+// #ifdef MP-WEIXIN
+// 局域网调试时电脑 WLAN 地址可能随 DHCP 变化：启动时并发探测候选地址的 /health，
+// 选用第一个可用的并记住。构建时可用 VITE_API_ORIGIN（主地址）与 VITE_API_ORIGINS（逗号分隔备用地址）。
+const API_ORIGIN_KEY = 'ljt-api-origin'
+const API_BUILD_ORIGIN = (import.meta.env.VITE_API_ORIGIN || 'http://127.0.0.1:18080').replace(/\/+$/, '')
+function apiOriginCandidates() {
+  const list = []
+  const push = (o) => {
+    o = String(o || '').trim().replace(/\/+$/, '')
+    if (/^https?:\/\//.test(o) && !list.includes(o)) list.push(o)
+  }
+  try {
+    push(uni.getStorageSync(API_ORIGIN_KEY))
+  } catch {}
+  push(API_BUILD_ORIGIN)
+  for (const o of String(import.meta.env.VITE_API_ORIGINS || '').split(',')) push(o)
+  push('http://127.0.0.1:18080')
+  return list
+}
+let apiBase
+function resolveApiOrigin() {
+  if (apiBase) return apiBase
+  apiBase = new Promise((resolve) => {
+    const list = apiOriginCandidates()
+    let left = list.length
+    let done = false
+    const finish = (origin) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      if (origin) {
+        try {
+          uni.setStorageSync(API_ORIGIN_KEY, origin)
+        } catch {}
+        resolve(origin)
+      } else resolve(API_BUILD_ORIGIN)
+    }
+    const timer = setTimeout(() => finish(), 1800)
+    for (const origin of list) {
+      uni.request({
+        url: origin + '/api/v1/health',
+        method: 'GET',
+        timeout: 1600,
+        success: (res) => {
+          if (res.statusCode === 200 && res.data && res.data.ok) finish(origin)
+          else if (--left === 0) finish()
+        },
+        fail: () => {
+          if (--left === 0) finish()
+        },
+      })
+    }
+  })
+  return apiBase
+}
+// #endif
+export const db = reactive({ user: null, records: [], activities: [], students: [], term: null, rule: null }),
+  busy = ref(false),
+  error = ref(''),
+  loaded = ref(false),
+  now = ref(dayjs())
+// 最近一次写请求的错误/响应（供定位核验等需要结构化提示的页面读取）
+export const lastError = ref(null),
+  lastResult = ref(null)
+export const fmt = (d, f = 'M月D日 HH:mm') => (d ? dayjs(d).format(f) : '—')
+export const when = (a) => fmt(a.start_at) + ' – ' + fmt(a.end_at, 'HH:mm')
+export const status = {
+  active: '未结束',
+  exception: '待核实',
+  submitted: '待核实',
+  returned: '待补充',
+  verified: '待学院审核',
+  ready: '待认定',
+  approved: '已认定',
+  rejected: '未认定',
+}
+export const credits = {
+  below: '未达标',
+  eligible: '达标待认定',
+  granted: '已认定 0.50 学分',
+  pending: '学分待复核',
+  revoked: '学分已撤销',
+}
+export const me = computed(
+  () => db.students.find((s) => s.id === db.user?.id) || { minutes: 0, credit: 'below' },
+)
+// 现场动态二维码协议（与 6 位现场码分离）：ljt|qr|2|<活动编号>|<in 或 out>|<轮次>|<令牌>
+// 令牌由服务端高熵随机生成并随轮次 15 秒轮换；解析失败返回 null。
+export function parseScanPayload(text) {
+  const raw = String(text || '').trim()
+  const parts = raw.split('|')
+  if (parts.length !== 7) return null
+  const [tag, kind, version, activityId, stage, roundId, token] = parts
+  if (tag !== 'ljt' || kind !== 'qr' || version !== '2') return null
+  if (!activityId || activityId.length > 64 || !/^(in|out)$/.test(stage)) return null
+  if (!roundId || roundId.length > 64 || token.length < 16 || token.length > 128) return null
+  return { activityId, stage, roundId, token, payload: raw }
+}
+export const activity = (id) => db.activities.find((a) => a.id === id) || {}
+export const record = (id) => db.records.find((r) => r.activity_id === id)
+export const title = (a) => String(a?.title || '').trim()
+export const placeOf = (a) =>
+  a?.place ? (a.place.includes(a.campus) ? a.place : a.campus + ' · ' + a.place) : '—'
+export const minutes = (a) =>
+  a?.start_at && a?.end_at ? Math.max(0, Math.floor((Date.parse(a.end_at) - Date.parse(a.start_at)) / 60000)) : 0
+export const category = (t = '') =>
+  /图书|阅读|档案/.test(t) ? 'purple' : /花|植|绿/.test(t) ? 'green' : /食|清扫|清洁|整理/.test(t) ? 'gold' : 'blue'
+const coverRules = [
+  [/食堂|餐饮/, 'cafeteria'],
+  [/自行车|单车/, 'bikes'],
+  [/档案/, 'archive'],
+  [/走廊|楼道/, 'hallway'],
+  [/操场|运动场|体育馆/, 'track'],
+  [/花圃|花卉|绿化|养护/, 'garden'],
+  [/书架|书库|书屋/, 'library-shelf'],
+  [/图书|阅读/, 'library-hall'],
+  [/清扫|清洁|打扫|垃圾|环境/, 'cleanup'],
+  [/秩序|文明|引导|志愿|迎新/, 'volunteers'],
+]
+// 演示封面：按活动标题与任务匹配本地示例图（来源见 docs/IMAGE_SOURCES.md）
+export const cover = (a) => {
+  const t = String(a?.title || '')
+  for (const [re, name] of coverRules) if (re.test(t)) return '/static/covers/' + name + '.jpg'
+  return '/static/covers/volunteers.jpg'
+}
+export const tone = (s) =>
+  ({
+    active: 'gray',
+    exception: 'amber',
+    submitted: 'amber',
+    returned: 'amber',
+    ready: 'blue',
+    verified: 'blue',
+    approved: 'green',
+    rejected: 'gray',
+  })[s] || 'gray'
+export function action(a) {
+  const r = record(a.id)
+  if (a.status === 'cancelled') return '已撤销'
+  if (a.status === 'closed') return r ? status[r.status] : '已结束'
+  if (a.leading) return '我带队'
+  if (a.joined) {
+    if (a.status === 'in') return r?.in_at ? '已签到' : '去签到'
+    if (a.status === 'out') return r?.out_at ? '已签退' : r?.in_at ? '去签退' : '缺签到'
+    return '已报名'
+  }
+  if (a.status !== 'published' || !now.value.isBefore(a.deadline)) return '已截止'
+  return a.count >= a.capacity ? '已满员' : '可报名'
+}
+export function badge(a) {
+  const r = record(a.id)
+  if (a.status === 'cancelled') return ['已撤销', 'gray']
+  if (a.status === 'draft') return ['草稿', 'gray']
+  if (a.leading && a.status !== 'closed') return ['我带队','blue']
+  if (a.status === 'closed') return r ? [status[r.status], tone(r.status)] : ['已结束', 'gray']
+  if (a.joined) {
+    if (a.status === 'in') return r?.in_at ? ['已签到', 'blue'] : ['待签到', 'amber']
+    if (a.status === 'out') return r?.out_at ? ['已签退', 'blue'] : r?.in_at ? ['待签退', 'amber'] : ['缺签到', 'red']
+    return ['已报名', 'blue']
+  }
+  if (a.status === 'in') return ['签到中', 'blue']
+  if (a.status === 'out') return ['签退中', 'blue']
+  if (!now.value.isBefore(a.deadline)) return ['已截止', 'gray']
+  if (a.count >= a.capacity) return ['已满员', 'amber']
+  return ['可报名', 'green']
+}
+let openingPage = false
+export function go(name, id = '', mode = '') {
+  const url = '/pages/' + name + '?id=' + encodeURIComponent(id) + (mode ? '&mode=' + encodeURIComponent(mode) : '')
+  // #ifdef MP-WEIXIN
+  // 等微信完成本次转场再允许下一次跳转，不使用固定时间锁。
+  if (openingPage) return
+  openingPage = true
+  uni.navigateTo({
+    url,
+    fail: () => toast('页面未打开，请重试'),
+    complete: () => { openingPage = false },
+  })
+  // #endif
+  // #ifndef MP-WEIXIN
+  return uni.navigateTo({ url })
+  // #endif
+}
+export const toast = (title) => uni.showToast({ title, icon: 'none', duration: 2400 })
+export const ask = (title, content, opts = {}) => askSheet({ title, desc: content, center: true, ...opts })
+const getToken = () => uni.getStorageSync('ljt-token')
+// 持久化设备标识（仅用于同一设备多账号防代签，服务端只存摘要；不采集硬件信息）
+export function deviceId() {
+  let d = ''
+  try {
+    d = uni.getStorageSync('ljt-device') || ''
+  } catch {}
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(d)) {
+    d = ('mp-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 8)).replace(
+      /[^A-Za-z0-9_-]/g,
+      '',
+    ).slice(0, 64)
+    try {
+      uni.setStorageSync('ljt-device', d)
+    } catch {}
+  }
+  return d
+}
+export const geoRejLabel = (r) =>
+  ({
+    out_of_range: '超出围栏',
+    low_accuracy: '定位精度异常',
+    missing_geo: '未获取定位',
+    invalid_geo: '坐标无效',
+    device_missing: '缺少设备标识',
+    device_shared: '同设备多账号',
+    geo_jump: '定位跳变',
+    rate_limited: '多次拦截锁定',
+  })[r] || r
+// 获取一次当前位置（WGS84，与场地坐标一致）；仅在签到/签退页调用，不持续定位。
+export function locate() {
+  return new Promise((resolve, reject) => {
+    let done = false
+    const finish = (ok, v) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      ok ? resolve(v) : reject(v)
+    }
+    const timer = setTimeout(() => {
+      const e = Error('定位超时，请到开阔处重试')
+      e.code = 'TIMEOUT'
+      finish(false, e)
+    }, 15000)
+    // #ifdef H5
+    if (typeof window !== 'undefined' && (!window.isSecureContext || !navigator.geolocation)) {
+      const e = Error('当前页面不是 HTTPS 安全环境，无法获取位置')
+      e.code = 'INSECURE'
+      return finish(false, e)
+    }
+    // #endif
+    uni.getLocation({
+      type: 'wgs84',
+      isHighAccuracy: true,
+      highAccuracyExpireTime: 5000,
+      geocode: false,
+      success: (res) => {
+        const lat = Number(res.latitude),
+          lng = Number(res.longitude),
+          accuracy = Number(res.accuracy)
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(accuracy)) {
+          const e = Error('未能获取有效定位，请重试')
+          e.code = 'INVALID'
+          return finish(false, e)
+        }
+        finish(true, { lat, lng, accuracy })
+      },
+      fail: (err) => {
+        const msg = String((err && (err.errMsg || err.message)) || '')
+        let text = '无法获取当前位置，请打开 GPS 并允许定位后重试'
+        let code = 'UNAVAILABLE'
+        if (/auth|deny|denied|privacy|permission|授权/i.test(msg)) {
+          text = '请允许位置权限后重试'
+          code = 'PERMISSION'
+        } else if (/timeout|超时/i.test(msg)) {
+          text = '定位超时，请到开阔处重试'
+          code = 'TIMEOUT'
+        }
+        const e = Error(text)
+        e.code = code
+        finish(false, e)
+      },
+    })
+  })
+}
+let redirect = false,
+  seq = 0
+let stateToken
+function clearSession() {
+  seq++
+  stateToken = null
+  closeSheet(false)
+  lastError.value = null
+  lastResult.value = null
+  Object.assign(db, { user: null, records: [], activities: [], students: [], term: null, rule: null })
+  error.value = ''
+  loaded.value = false
+}
+// #ifdef H5
+// 其他标签页换号后，旧页面不能继续显示上一个人的回执或使用新会话提交。
+function sessionChanged(event) {
+  if (event.storageArea !== localStorage || (event.key !== 'ljt-token' && event.key !== null)) return
+  if (!db.user || stateToken === getToken()) return
+  clearSession()
+  uni.reLaunch({ url: getToken() ? '/pages/home' : '/pages/login' })
+}
+window.addEventListener('storage', sessionChanged)
+if (import.meta.hot) import.meta.hot.dispose(() => window.removeEventListener('storage', sessionChanged))
+// #endif
+export function logout() {
+  uni.removeStorageSync('ljt-token')
+  clearSession()
+  if (redirect) return
+  redirect = true
+  uni.reLaunch({
+    url: '/pages/login',
+    complete: () => {
+      setTimeout(() => (redirect = false), 500)
+    },
+  })
+}
+export function request(path, body, method = body ? 'POST' : 'GET') {
+  return new Promise((resolve, reject) => {
+    const token = getToken()
+    if (body && path !== '/sessions' && (!db.user || token !== stateToken))
+      return reject(Error('账号已切换，请重新打开页面'))
+    const header = { 'content-type': 'application/json', Authorization: 'Bearer ' + token, 'X-Device-Id': deviceId() }
+    if (body) header['Idempotency-Key'] = Date.now() + '-' + Math.random().toString(36).slice(2)
+    const send = (url) =>
+      uni.request({
+        url,
+        method,
+        data: body,
+        header,
+        timeout: 10000,
+        success: (res) => {
+          if (res.statusCode === 401 && path !== '/sessions' && token === getToken()) logout()
+          if (res.statusCode >= 200 && res.statusCode < 300 && typeof res.data === 'object' && res.data)
+            return resolve(res.data)
+          const err = Error(res.data?.message || '请求失败，请刷新后重试')
+          err.code = res.data?.code || ''
+          err.status = res.statusCode
+          err.data = res.data || null
+          reject(err)
+        },
+        fail: () => {
+          // #ifdef MP-WEIXIN
+          // 地址不可用时清掉探测缓存，下一次请求重新选择可用地址。
+          apiBase = null
+          // #endif
+          const err = Error('网络中断，请核对提交结果')
+          err.code = 'NETWORK'
+          if (method === 'GET') err.message = '网络中断，暂时无法更新'
+          reject(err)
+        },
+      })
+    // #ifdef MP-WEIXIN
+    resolveApiOrigin().then((origin) => send(origin + '/api/v1' + path))
+    // #endif
+    // #ifdef H5
+    send(base + path)
+    // #endif
+  })
+}
+// 轮询共享尚未完成的读取，避免慢网下每次回包都被下一次轮询作废。
+// 写入后强制另取快照，禁止使用写入前发起的请求确认结果。
+let reading
+export function refresh(force = false) {
+  const auth = getToken()
+  if (auth && force !== true && reading?.auth === auth) return reading.task
+  const task = fetchState(auth).finally(() => {
+    if (reading?.task === task) reading = null
+  })
+  reading = { auth, task }
+  return task
+}
+async function fetchState(auth) {
+  if (!auth) {
+    logout()
+    return
+  }
+  const v = ++seq
+  try {
+    const s = await request('/state')
+    if (v !== seq) return
+    if (auth !== getToken()) {
+      // 其他标签页在本次读取期间换号或退出：丢弃旧快照并回到对应页面。
+      clearSession()
+      uni.reLaunch({ url: getToken() ? '/pages/home' : '/pages/login' })
+      return
+    }
+    if (s.user.role !== 'student') return logout()
+    for (const k of ['records', 'activities', 'students']) s[k] ??= []
+    stateToken = auth
+    Object.assign(db, s)
+    now.value = dayjs(s.server_time)
+    error.value = ''
+    loaded.value = true
+    return true
+  } catch (e) {
+    if (v === seq && auth === getToken()) error.value = e.message
+  }
+}
+// 只由页面下拉手势结束刷新，后台轮询和写入回读不干预当前页面。
+export async function finishPullRefresh(read = refresh) {
+  const page = getCurrentPages().slice(-1)[0]
+  try {
+    await read()
+  } finally {
+    if (page === getCurrentPages().slice(-1)[0]) uni.stopPullDownRefresh()
+  }
+}
+export const pullRefresh = () => finishPullRefresh()
+export async function login(account, password) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    const d = await request('/sessions', { account, password })
+    if (d.user.role !== 'student') throw Error('请使用学生账号')
+    uni.setStorageSync('ljt-token', d.token)
+    uni.reLaunch({ url: '/pages/home' })
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    busy.value = false
+  }
+}
+export async function write(path, body, method = 'POST', msg = '已提交', opts = {}) {
+  if (busy.value) return false
+  busy.value = true
+  lastError.value = null
+  lastResult.value = null
+  try {
+    const d = await request(path, body, method)
+    lastResult.value = d
+    await refresh(true)
+    if (error.value) toast('提交成功，请刷新核对')
+    else if (!opts.silentSuccess) toast(msg)
+    return true
+  } catch (e) {
+    lastError.value = e
+    if (!opts.silent) toast(e.message)
+    await refresh(true)
+    return false
+  } finally {
+    busy.value = false
+  }
+}

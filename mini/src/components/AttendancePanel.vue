@@ -1,0 +1,863 @@
+<script setup>
+import {computed, ref, watch, nextTick, onMounted, onBeforeUnmount} from 'vue'
+
+import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
+import AttendanceMap from '../components/AttendanceMap.vue'
+import FloatingTabs from '../components/FloatingTabs.vue'
+import AppSheet from '../components/AppSheet.vue'
+import Sprout from '../components/Sprout.vue'
+import {askSheet} from '../sheet'
+import {go,activity,db,record,fmt,placeOf,when,refresh,request,locate,busy,error,toast,parseScanPayload,cover} from '../service'
+import {locateNotice,serverNotice} from '../attendanceNotices'
+// #ifdef H5
+import {readCamera} from '../h5Scanner'
+// #endif
+
+defineOptions({options:{styleIsolation:'apply-shared'}})
+const props=defineProps({query:{type:Object,required:true},active:Boolean,embedded:Boolean})
+const emit=defineEmits(['leave'])
+const dockOrigin=ref()
+const fromNav=ref(false),ready=ref(false),locked=ref(''),selected=ref(''),code=ref(''),focused=ref(false)
+const progress=ref(''),issue=ref(''),geoNotice=ref(null),receipt=ref(null),camera=ref(false)
+let visible=false, timer, reader, first=true, mode, attempt=0, lastMethod='manual'
+// 进入待签场次时取一次定位作为预览。只在短时间内复用，核验失败、后台切换或重试后重新定位。
+const position=ref(null),locating=ref(false),problem=ref('')
+let fixRequest,fixTime=0,fixVersion=0,queuedScan
+function positionOnce(){
+ if(fixRequest)return fixRequest
+ const version=++fixVersion
+ locating.value=true
+ problem.value=''
+ fixTime=0
+ fixRequest=locate().then(pos=>{
+   if(visible && version===fixVersion){
+     position.value=pos
+     fixTime=Date.now()
+   }
+   return pos
+ }).catch(e=>{
+   if(visible && version===fixVersion){
+     position.value=null
+     problem.value=e.code==='INSECURE'?'定位需要 HTTPS':e.code==='PERMISSION'?'定位权限未开启':'暂时无法定位'
+   }
+   throw e
+ }).finally(()=>{
+   if(version===fixVersion){fixRequest=null;locating.value=false}
+ })
+ return fixRequest
+}
+function previewLocation(){
+ if(!visible || progress.value || receipt.value || pending.value || geoNotice.value)return
+ positionOnce().catch(()=>{})
+}
+function stage(a) {
+  if(!a?.joined || a.leading) return ''
+  const r=record(a.id)
+  if(a.status==='in' && !r?.in_at)return 'in'
+  if(a.status==='out' && r?.in_at && !r.out_at)return 'out'
+  return ''
+}
+const options=computed(()=>db.activities.filter(a=>stage(a) && (!locked.value || a.id===locked.value)))
+const a=computed(()=>activity(locked.value || selected.value))
+const kind=computed(()=>stage(a.value))
+const verb=computed(()=>kind.value==='out'?'签退':'签到')
+const pending=ref(null)
+const eligible=computed(()=>!!kind.value && !receipt.value && !pending.value)
+const verifyMode=computed(()=>a.value.attendance_mode==='qr'?'qr':'code')
+const pendingTitle=computed(()=>activity(pending.value?.id)?.title||'')
+// 只在本场可签到/签退或已出回执时展示地图；选择与空状态使用整页布局，避免上下失衡。
+const showMap=computed(()=>ready.value && !camera.value && (receipt.value ? !!position.value : eligible.value))
+const waiting=computed(()=>fromNav.value ? [] : db.activities.filter(x=>{
+ if(!x.joined || (locked.value && locked.value!==x.id))return false
+ if(x.status==='published')return true
+ if(x.status==='in')return !!record(x.id)?.in_at
+ return false
+}))
+const receiptSub=computed(()=>receipt.value?.kind==='out'?'等待带队人确认任务完成':'时长将在活动结束后核算')
+const emptyTitle=computed(()=>{
+ const x=a.value
+ if(!x?.id) return '暂无签到签退任务'
+ if(x.status==='closed') return '活动已结束'
+ if(x.status==='cancelled') return '活动已撤销'
+ if(!x.joined) return '你还没有报名这场活动'
+ return '暂无签到签退任务'
+})
+const geoState=computed(()=>{
+ if(problem.value)return {tone:'warn',text:problem.value}
+ if(position.value)return {tone:'ok',text:'定位已就绪'}
+ if(locating.value)return {tone:'busy',text:'正在定位'}
+ return {tone:'idle',text:'待定位'}
+})
+function goDetail(x){
+ go('detail',x.id)
+}
+function doEmptyAction(){
+ const closed=locked.value && a.value.status==='closed'
+ if(fromNav.value)return leave(closed?2:0)
+ leave()
+}
+function statusText(x){
+ const r=record(x.id)
+ if(x.status==='published')return '等待开场'
+ if(r?.out_at)return '已签退'
+ if(x.status==='out' && !r?.in_at)return '缺签到，结场后可申请核对'
+ return '已签到，等待开放签退'
+}
+function choose(x){
+ attempt++
+ selected.value=x.id
+ if(!position.value)previewLocation()
+ issue.value=''
+ restore()
+ if(pending.value){
+   reconcile(pending.value,true)
+   if(pending.value || receipt.value)return
+ }
+ focusInput()
+}
+function switchTarget(){
+ attempt++
+ selected.value=''
+ code.value=''
+ issue.value=''
+ geoNotice.value=null
+ focused.value=false
+ if(!position.value)previewLocation()
+}
+function focusInput(){
+ focused.value=false
+ nextTick(()=>{if(eligible.value && verifyMode.value==='code' && !camera.value && visible)focused.value=true})
+}
+function updateCode(e){
+ code.value=String(e.detail.value).replace(/\D/g,'').slice(0,6)
+ issue.value=''
+ geoNotice.value=null
+ lastMethod='manual'
+ return code.value
+}
+function reset(){
+ code.value=''
+ issue.value=''
+ geoNotice.value=null
+ focused.value=false
+ lastMethod='manual'
+}
+watch(()=>[a.value.id,kind.value,a.value.attendance_mode].join('|'),reset,{flush:'sync'})
+// 只保存核对所需的账号、活动、阶段和发起时间。现场码、二维码与坐标不落盘，也不自动重发。
+function pendingKey(owner,id){return 'attendance-pending:'+owner+':'+id}
+function readPending(key,owner){
+ let check
+ try{check=uni.getStorageSync(key)}catch{}
+ if(check && check.owner===owner && check.id && ['in','out'].includes(check.kind) &&
+    Number.isFinite(check.at) && Date.now()-check.at<30*60*1000)return check
+ try{uni.removeStorageSync(key)}catch{}
+ return null
+}
+function pendingKeys(owner){
+ try{return (uni.getStorageInfoSync().keys||[]).filter(k=>k.startsWith('attendance-pending:'+owner+':'))}catch{return []}
+}
+function remember(check){
+ pending.value=check
+ try{uni.setStorageSync(pendingKey(check.owner,check.id),check)}catch{}
+}
+function restore(){
+ const owner=db.user?.id
+ if(!owner || pending.value || receipt.value)return
+ const target=locked.value || selected.value
+ let found=null
+ for(const key of pendingKeys(owner)){
+   const check=readPending(key,owner)
+   if(!check || !activity(check.id))continue
+   if(target && check.id!==target)continue
+   if(!found || check.at>found.at)found=check
+ }
+ if(found)pending.value=found
+}
+function forget(check){
+ pending.value=null
+ try{
+   const key=pendingKey(check.owner,check.id)
+   if(uni.getStorageSync(key)?.at===check.at)uni.removeStorageSync(key)
+ }catch{}
+}
+function reconcile(check,fresh,result){
+ if(!check || db.user?.id!==check.owner)return
+ const current=activity(check.id), row=fresh && record(check.id)
+ const stamp=check.kind==='in'?row?.in_at:row?.out_at
+ const label=check.kind==='in'?'签到':'签退'
+ if(stamp || result?.ok){
+   // 旧签到已确认，但活动已进入签退或本人已签退：不把旧回执当终态，直接进入当前阶段。
+   if(check.kind==='in' && fresh && (current?.status==='out' || row?.out_at)){
+     forget(check)
+     if(receipt.value?.kind==='in')receipt.value=null
+     selected.value=check.id
+     reset()
+     return
+   }
+   receipt.value={activity:current,label,stamp:stamp || result.server_at,
+     geo:result?.geo || (check.kind==='in'?row?.geo_in:row?.geo_out),
+     kind:check.kind,synced:!!stamp}
+   code.value=''
+   if(stamp)forget(check)
+   return
+ }
+ if(!fresh || receipt.value)return
+ forget(check)
+ selected.value=check.id
+ reset()
+ if(kind.value===check.kind)issue.value='未查到'+label+'记录，'+(verifyMode.value==='qr'?'请重新扫码':'请重新输入现场码')
+ else issue.value='未查到'+label+'记录，请联系带队人核对'
+}
+function syncTarget(){
+ if(!locked.value && !kind.value && !receipt.value && !progress.value && !pending.value)
+  selected.value=options.value.length===1?options.value[0].id:''
+}
+async function load(){
+ if(progress.value || camera.value)return
+ const ok=await refresh()
+ if(!visible || !ok || progress.value)return
+ ready.value=true
+ syncTarget()
+ restore()
+ if(pending.value){
+   first=false
+   reconcile(pending.value,true)
+   return
+ }
+ if(receipt.value)return
+ syncTarget()
+ if(queuedScan){
+   const payload=queuedScan
+   queuedScan=null
+   return processScan(payload)
+ }
+ if(!first){
+   if(eligible.value && !position.value && !problem.value && !locating.value)previewLocation()
+   return
+ }
+ first=false
+ if(mode==='scan' && verifyMode.value==='qr')return startScan()
+ if(eligible.value) {
+   previewLocation()
+   if(verifyMode.value==='code' && !fromNav.value)focusInput()
+ }
+}
+onMounted(()=>{
+ const p=props.query
+ fromNav.value=p.from==='nav'
+ dockOrigin.value=p.origin
+ locked.value=p.id?decodeURIComponent(p.id):''
+ mode=p.mode
+ if(props.active)start()
+})
+watch(()=>props.active,active=>active?start():stop())
+function start(){
+ if(visible)return
+ visible=true
+ load()
+ clearInterval(timer)
+ timer=setInterval(()=>{if(!receipt.value?.synced && !busy.value) load()},4500)
+}
+function stop(){
+ visible=false
+ fixVersion++
+ fixRequest=null
+ locating.value=false
+ fixTime=0
+ if(!receipt.value)position.value=null
+ clearInterval(timer)
+ stopScan()
+}
+onBeforeUnmount(stop)
+defineExpose({load})
+function leave(target){
+ if(target===1){if(visible && !camera.value)load();return}
+ emit('leave',target)
+}
+function stopScan(){
+ reader?.abort()
+ reader=null
+ camera.value=false
+}
+async function startScan(){
+ dockOrigin.value=undefined
+ if(progress.value || camera.value || !eligible.value || verifyMode.value!=='qr')return
+ issue.value=''
+ geoNotice.value=null
+ focused.value=false
+ uni.hideKeyboard?.()
+ // #ifdef MP-WEIXIN
+ uni.scanCode({
+  onlyFromCamera:true,scanType:['qrCode'],
+  success:res=>processScan(parseScanPayload(res.result)),
+  fail:err=>{if(!/cancel/i.test(err?.errMsg||''))issue.value=verifyMode.value==='qr'?'无法打开相机，请检查相机权限后重试':'无法打开相机，请允许相机权限或输入现场码'}
+ })
+ // #endif
+ // #ifdef H5
+ if(eligible.value && !position.value && !problem.value)previewLocation()
+ camera.value=true
+ await nextTick()
+ const ctl=new AbortController()
+ reader=ctl
+ try{
+   await readCamera(document.querySelector('.scannerPreview'),ctl.signal,text=>{
+     if(ctl.signal.aborted)return
+     stopScan()
+     processScan(parseScanPayload(text))
+   })
+ }catch(e){
+   if(ctl.signal.aborted)return
+   stopScan()
+   issue.value=e.message?.includes('HTTPS')?e.message:(verifyMode.value==='qr'?'相机不可用，请检查相机权限后重试，或联系带队人核对':'相机不可用，请检查相机权限后重试')
+ }
+ // #endif
+}
+async function processScan(payload){
+ if(!visible && payload){queuedScan=payload;return}
+ if(!payload)return issue.value='请扫描现场动态二维码'
+ if(progress.value)return
+ if(!await refresh() || !visible || pending.value || receipt.value)return
+ const target=locked.value || selected.value
+ const x=activity(payload.activityId)
+ if(!x.joined)return issue.value='你尚未报名该活动'
+ if(target && payload.activityId!==target)return issue.value='二维码与本场活动不符'
+ if(!stage(x) || payload.stage!==stage(x))return issue.value='二维码已刷新，请扫描当前场次二维码'
+ if((x.attendance_mode==='qr'?'qr':'code')!=='qr')return issue.value='本场使用 6 位现场码核验，请输入现场码'
+ selected.value=x.id
+ code.value=payload.payload
+ submit('scan')
+}
+async function submit(method='manual'){
+ const credentialOK=verifyMode.value==='qr' ? (method==='scan' && /^ljt\|qr\|2\|/.test(code.value)) : /^\d{6}$/.test(code.value)
+ if(!visible || busy.value || progress.value || !eligible.value || !credentialOK)return
+ const current=a.value, phase=kind.value, value=code.value, owner=db.user?.id
+ const sequence=++attempt
+ const sameActivity=()=>current.id===a.value.id
+ const samePhase=()=>phase===kind.value
+ const label=verb.value
+ lastMethod=method
+ geoNotice.value=null
+ issue.value=''
+ focused.value=false
+ uni.hideKeyboard?.()
+ progress.value='定位中…'
+ try{
+   let pos
+   try{
+     pos=position.value && fixTime && Date.now()-fixTime<10000 ? position.value : await positionOnce()
+     fixTime=0
+   }catch(e){
+     // 页面进入后台后返回仍保留定位失败提示；只有切走活动、阶段或账号才丢弃。
+     if(sequence===attempt && owner===db.user?.id && sameActivity() && samePhase())geoNotice.value=locateNotice(e)
+     return
+   }
+   if(sequence!==attempt || owner!==db.user?.id || !sameActivity() || !samePhase())return
+   progress.value='正在'+label+'…'
+   const check={owner,id:current.id,kind:phase,at:Date.now()}
+   let result, failure
+   try{
+    result=await request('/activities/'+encodeURIComponent(current.id)+'/attendance',{kind:phase,code:value,method,...pos})
+   }catch(e){failure=e}
+   if(owner!==db.user?.id || sequence!==attempt)return
+   // 网络中断或网关类 5xx 无法确认是否已入账；带业务错误码的 5xx 属于明确失败。
+   const uncertain=failure?.code==='NETWORK' || (failure?.status>=500 && !failure?.code)
+   if(result?.ok || uncertain)remember(check)
+   if(result?.ok && sameActivity())reconcile(check,false,result)
+   const fresh=await refresh(true)
+   if(owner!==db.user?.id || sequence!==attempt)return
+   const row=fresh && record(current.id)
+   if(result?.ok || uncertain || (phase==='in'?row?.in_at:row?.out_at)){
+     if(sameActivity())reconcile(check,fresh,result)
+     return
+   }
+   if(!sameActivity() || !samePhase())return
+   if(/^(GEO_|DEVICE_)/.test(failure?.code) || failure?.status===429){
+     geoNotice.value=serverNotice(failure,phase)
+   }else{
+     issue.value=failure?.message || (method==='scan'?'二维码已失效，请重新扫码':'现场码不正确，请核对后重试')
+     code.value=''
+     if(eligible.value && verifyMode.value==='code' && visible)focusInput()
+   }
+ }finally{
+   progress.value=''
+   if(visible)syncTarget()
+ }
+}
+function retryGeo(){
+ fixTime=0
+ if(lastMethod==='scan'){
+   code.value=''
+   return startScan()
+ }
+ if(!/^\d{6}$/.test(code.value)){
+   geoNotice.value=null
+   if(eligible.value)focusInput()
+   return
+ }
+ submit()
+}
+function openSetting() {
+  // #ifdef MP-WEIXIN
+  uni.openSetting({
+    success: (res) => {
+      if (res.authSetting && res.authSetting['scope.userLocation']) retryGeo()
+    },
+  })
+  // #endif
+  // #ifdef H5
+  toast('请在浏览器地址栏左侧的网站设置中允许位置权限，再点重试')
+  // #endif
+}
+function geoGuide() {
+  askSheet({
+    title: '定位未通过怎么办',
+    center:true,
+    icon: 'info',
+    tone: 'amber',
+    points: [
+      '到开阔处重新定位重试。',
+      '仍无法签到或签退，请带队人在现场名单确认到场与任务。',
+      '结场后在「我的」申请核对，由带队人核实、学院认定。',
+      '拦截仅作核验留痕，不处罚。',
+    ],
+    confirmText: '知道了',
+    showCancel: false,
+  })
+}
+
+</script>
+<template>
+ <view class="wrap attendancePage" :class="{withDock:fromNav && !camera, withMap:showMap, plainPage:!showMap, inputMode:(eligible || !!pending && !receipt) && !camera}">
+  <view v-if="showMap" class="mapLayer">
+   <AttendanceMap :overlay="eligible" :position="position" :locating="locating" :problem="problem"
+    :frozen="!!receipt || !!progress || !!geoNotice" @relocate="previewLocation"/>
+  </view>
+  <view v-if="ready || error" class="visitSheet" :class="{receiptSheet:!!receipt, plainSheet:!showMap}">
+  <view v-if="error && !pending && !receipt" class="alert" role="button" tabindex="0" @tap="load">{{error}} · 重试</view>
+  <template v-if="receipt">
+    <view class="geoPass">
+      <view class="receiptBadge"><UniIcons type="checkmarkempty" size="26" color="#ffffff"/></view>
+      <text class="receiptTitle">{{receipt.label}}成功</text>
+      <text class="receiptSub">{{receiptSub}}</text>
+    </view>
+    <view class="passCard fade-up">
+      <view class="passEvent">
+        <image class="passThumb" :src="cover(receipt.activity)" mode="aspectFill"/>
+        <view class="grow">
+          <text class="passEventTitle">{{receipt.activity.title}}</text>
+          <text class="passEventMeta">{{receipt.stamp ? fmt(receipt.stamp,'M月D日 HH:mm:ss')+' · ' : ''}}{{placeOf(receipt.activity)}}</text>
+        </view>
+      </view>
+      <view v-if="receipt.geo?.status==='ok'" class="passGeo">
+        <text class="passGeoMain">定位核验通过 · 距场地 {{Math.round(receipt.geo.distance_m)}} 米</text>
+        <text class="passGeoSub">精度 ±{{Math.round(receipt.geo.accuracy_m)}} 米 · 围栏 {{receipt.geo.radius_m || receipt.activity.geo_radius_m || 150}} 米</text>
+      </view>
+      <view v-else class="passGeo">
+        <text class="passGeoMain">现场记录已保存</text>
+      </view>
+      <text class="passRecorded" role="status">{{receipt.synced ? '已同步到「我的劳动」' : '现场已记录，等待同步'}}</text>
+    </view>
+    <view class="receiptFoot">
+      <button role="button" tabindex="0" class="btn btn-primary receiptDone" @tap="leave()">完成</button>
+    </view>
+  </template>
+  <view v-else-if="pending" class="pendingResult fade-up" role="status">
+    <UniIcons type="info" size="34" color="#087a5e"/>
+    <text class="codeTitle">{{pending.kind==='out'?'签退':'签到'}}结果待确认</text>
+    <text v-if="pendingTitle" class="pendingTitle">{{pendingTitle}}</text>
+    <text class="pendingHint">联网后自动核对</text>
+    <button role="button" tabindex="0" class="btn btn-primary" @tap="load">查询结果</button>
+  </view>
+  <template v-else-if="ready">
+    <view v-if="camera" class="scannerBox">
+      <view class="scannerPreview"></view>
+      <button role="button" tabindex="0" class="btn btn-ghost" @tap="stopScan">取消扫码</button>
+    </view>
+    <template v-else>
+      <template v-if="eligible">
+       <view v-if="!geoNotice && verifyMode==='code'" class="inputPanel">
+        <view class="codeHeading">
+          <text class="codeTitle">输入{{verb}}码</text>
+          <button role="button" tabindex="0" v-if="code && !progress" class="textBtn headingAct" @tap="reset();focusInput()">清空</button>
+          <button role="button" tabindex="0" v-else-if="options.length>1 && !progress" class="textBtn headingAct" @tap="switchTarget">切换活动</button>
+        </view>
+
+        <view class="digitsField">
+          <view v-for="i in 6" :key="i" class="codeCell num" :class="{cursor:focused && i===code.length+1, filled:code[i-1]}">{{code[i-1] || ''}}</view>
+          <input type="number" class="codeEntry" aria-label="六位现场码" inputmode="numeric" maxlength="6" :value="code" :focus="focused"
+            :disabled="!!progress" :cursor-spacing="148" :cursor="code.length" confirm-type="done" @focus="focused=true" @blur="focused=false"
+            @input="updateCode" @confirm="submit()"/>
+        </view>
+        <view class="checkLocation" :class="'geo-' + geoState.tone">
+          <view class="geoStateDot"></view>
+          <text>{{geoState.text}} · 场地 {{a.geo_radius_m || 150}} 米内可{{verb}}</text>
+        </view>
+        <view v-if="issue" class="alert inputAlert" role="alert">{{issue}}</view>
+        <button role="button" :tabindex="(code.length!==6 || !!progress || busy) ? -1 : 0" :aria-disabled="!!(code.length!==6 || !!progress || busy)" class="btn btn-primary submitAttendance" :disabled="code.length!==6 || !!progress || busy" @tap="submit()">
+          <Sprout v-if="progress" small/>{{progress || '确认'+verb}}
+        </button>
+       </view>
+       <view v-else-if="!geoNotice" class="inputPanel qrPanel">
+        <view class="codeHeading">
+          <text class="codeTitle">扫码{{verb}}</text>
+          <button role="button" tabindex="0" v-if="options.length>1 && !progress" class="textBtn headingAct" @tap="switchTarget">切换活动</button>
+        </view>
+        <view class="qrHero"><UniIcons type="scan" size="34" color="#087a5e"/></view>
+        <view class="checkLocation" :class="'geo-' + geoState.tone">
+          <view class="geoStateDot"></view>
+          <text>{{geoState.text}} · 场地 {{a.geo_radius_m || 150}} 米内可{{verb}}</text>
+        </view>
+        <view v-if="issue" class="alert inputAlert" role="alert">{{issue}}</view>
+        <button role="button" :tabindex="(!!progress || busy) ? -1 : 0" :aria-disabled="!!(!!progress || busy)" class="btn btn-primary submitAttendance" :disabled="!!progress || busy" @tap="startScan">
+          <Sprout v-if="progress" small/><UniIcons v-else type="scan" size="21" color="#ffffff"/>{{progress || '扫码'+verb}}
+        </button>
+
+       </view>
+       <view v-if="geoNotice" class="geoFloat geoNotice fade-up" :class="'tone-' + geoNotice.tone">
+        <view class="geoNHead">
+          <view class="geoNIcon">!</view>
+          <view class="grow">
+            <view class="geoNTitleRow">
+              <text class="geoNTitle">{{ geoNotice.title }}</text>
+              <text v-if="geoNotice.badge" class="geoNBadge num">{{ geoNotice.badge }}</text>
+            </view>
+          </view>
+          <button role="button" tabindex="0" class="geoNClose" @tap="geoNotice = null">返回</button>
+        </view>
+        <text class="geoNMsg">{{ geoNotice.msg }}</text>
+        <text v-if="geoNotice.detail" class="geoNDetail">{{ geoNotice.detail }}</text>
+        <text v-if="geoNotice.tip" class="geoNTip">{{ geoNotice.tip }}</text>
+        <view class="geoNActs">
+          <button role="button" tabindex="0"
+            v-if="geoNotice.retry"
+            class="geoBtnPrimary"
+            :loading="!!progress || busy"
+            @tap="retryGeo"
+            >{{ progress || (verifyMode==='qr' ? '重新扫码' : '重新定位并' + verb) }}</button
+          >
+          <!-- #ifdef MP-WEIXIN -->
+          <button role="button" tabindex="0" v-if="geoNotice.settings" class="geoBtnGhost" @tap="openSetting">去设置授权</button>
+          <!-- #endif -->
+          <button role="button" tabindex="0" class="geoBtnGhost" :class="{ solo: !geoNotice.retry && !geoNotice.settings }" @tap="geoGuide"
+            >人工核对说明</button
+          >
+        </view>
+       </view>
+      </template>
+
+      <template v-else-if="options.length">
+        <view class="chooserHead">
+          <text class="chooserTitle">选择活动</text>
+        </view>
+        <view v-if="issue" class="alert" role="alert">{{issue}}</view>
+        <view v-for="x in options" :key="x.id" class="pickCard" role="button" tabindex="0" @tap="choose(x)">
+          <image class="pickPhoto" :src="cover(x)" mode="aspectFill"/>
+          <view class="grow">
+            <text class="pickTitle">{{x.title}}</text>
+            <text class="pickMeta">{{when(x)}}</text>
+            <text class="pickMeta ellipsis">{{placeOf(x)}}</text>
+          </view>
+          <view class="pickRight">
+            <text class="pill green">{{x.status==='in'?'签到':'签退'}}</text>
+            <UniIcons type="right" size="15" color="#8b9792"/>
+          </view>
+        </view>
+      </template>
+
+      <template v-else>
+        <view v-if="issue" class="alert plainAlert" role="alert">{{issue}}</view>
+        <template v-if="waiting.length">
+          <view class="chooserHead">
+            <text class="chooserTitle">已报名活动</text>
+          </view>
+          <view v-for="x in waiting" :key="x.id" class="pickCard" role="button" tabindex="0" @tap="goDetail(x)">
+            <image class="pickPhoto" :src="cover(x)" mode="aspectFill"/>
+            <view class="grow">
+              <text class="pickTitle">{{x.title}}</text>
+              <text class="pickMeta">{{when(x)}}</text>
+              <view class="waitStatus" :class="{live:x.status==='in'}"><view class="waitDot"></view><text>{{statusText(x)}}</text></view>
+            </view>
+            <UniIcons type="right" size="15" color="#8b9792"/>
+          </view>
+        </template>
+        <view v-else class="emptyState fade-up">
+          <view class="emptyIcon" aria-hidden="true">
+            <UniIcons type="calendar" size="40" color="#087a5e"/>
+            <view class="emptyClock"></view>
+          </view>
+          <text class="emptyTitle">{{emptyTitle}}</text>
+          <button role="button" tabindex="0" class="emptyLink" @tap="doEmptyAction">
+            <text>{{locked && a.status==='closed' ? (fromNav ? '查看劳动记录' : '返回') : (fromNav ? '去看看校园活动' : '返回')}}</text>
+            <UniIcons type="right" size="13" color="#076b54"/>
+          </button>
+        </view>
+      </template>
+    </template>
+  </template>
+  </view>
+  <Sprout v-else/>
+  <FloatingTabs v-if="fromNav && !camera && !embedded" :active="1" :start-at="dockOrigin" @select="leave"/>
+  <AppSheet/>
+ </view>
+</template>
+<style>
+.attendancePage.wrap {
+ display:flex;flex-direction:column;
+ min-height:calc(100vh - var(--window-top,0px));padding:0;background:#e4f4eb;
+}
+.attendancePage.plainPage {background:var(--bg)}
+.attendancePage .budLoading {flex:1;min-height:0;background:var(--bg)}
+
+/* 底部工作单：有地图时贴在下方，无地图时铺满整页 */
+.visitSheet {
+ position:relative;flex:none;padding:10px 20px calc(18px + env(safe-area-inset-bottom));
+ border-radius:26px 26px 0 0;background:#fff;box-shadow:0 -5px 21px #1748300d;
+}
+.withDock .visitSheet {padding-bottom:calc(94px + env(safe-area-inset-bottom))}
+.visitSheet.receiptSheet.plainSheet {justify-content:center}
+.visitSheet.plainSheet {
+ flex:1;display:flex;flex-direction:column;background:var(--bg);box-shadow:none;
+ border-radius:0;padding:12px 20px calc(24px + env(safe-area-inset-bottom));
+}
+.withDock .visitSheet.plainSheet {padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+
+/* 输入现场码：居中 PIN 面板 */
+.inputPanel {display:flex;flex-direction:column;align-items:stretch;padding:0 0 2px}
+.sheetGrab {width:38px;height:4px;border-radius:99px;background:#dbe6e2;margin:0 auto 14px;flex:none}
+.codeHeading {position:relative;display:flex;align-items:center;justify-content:center;min-height:34px;margin-bottom:2px}
+.codeTitle {font-size:22px;font-weight:760;letter-spacing:-0.3px;line-height:1.3;text-align:center}
+.headingAct {position:absolute;right:-8px;top:50%;transform:translateY(-50%);min-height:40px;font-size:13px;font-weight:650;color:var(--blue)}
+.digitsField {display:flex;gap:8px;position:relative;padding:0 1px}
+.codeCell {
+ height:56px;flex:1;min-width:0;display:flex;align-items:center;justify-content:center;
+ font-size:26px;font-weight:700;color:var(--ink);
+ border:1.5px solid var(--field-border);background:#f4f9f7;border-radius:14px;
+ transition:border-color .16s ease, box-shadow .16s ease, background .16s ease;
+}
+.codeCell.filled {border-color:#5f8278;background:#fff}
+.codeCell.cursor {border-color:#0b8a68;background:#fff;box-shadow:0 0 0 3px rgba(11,138,104,.18)}
+.digitsField .codeEntry {
+ position:absolute;inset:0;display:block;width:100%;height:100%;padding:0;opacity:.01;z-index:1;
+ caret-color:transparent;color:transparent;border:none;background:transparent;
+}
+.checkLocation {
+ display:flex;align-items:center;justify-content:center;gap:6px;min-height:20px;
+ margin:13px 0 16px;font-size:12.5px;color:var(--muted);text-align:center;line-height:1.45;
+}
+.geoStateDot {width:7px;height:7px;border-radius:50%;background:#b9c6c1;flex:none}
+.checkLocation.geo-ok .geoStateDot {background:#0b9a75;box-shadow:0 0 0 3px rgba(11,154,117,.16)}
+.checkLocation.geo-busy .geoStateDot {background:#e0a33a;animation:geoBlink 1.1s ease-in-out infinite}
+.checkLocation.geo-warn {color:#94522A}
+.checkLocation.geo-warn .geoStateDot {background:#cf7d2c}
+@keyframes geoBlink {0%,100%{opacity:.35}50%{opacity:1}}
+.attendancePage .submitAttendance {height:52px;flex:none}
+.attendancePage .submitAttendance[disabled] {background:#dcebe6;color:#45645c;border:1px solid #b7d1c9;opacity:1;box-shadow:none;transform:none}
+.inputAlert {margin:0 0 12px}
+.scanAction {
+ display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:48px;margin:10px 0 0;
+ border:1px solid #a9c5bc;border-radius:16px;background:#eef6f3;
+ color:#076b54;font-size:15px;font-weight:680;line-height:1.2;
+ transition:background .16s ease, transform .16s ease;
+}
+.scanAction:active {background:#e3efeb;transform:scale(.988)}
+.scanAction[disabled] {opacity:.5}
+
+/* 扫码取景 */
+.scannerBox {max-width:370px;margin:auto;width:100%}
+.scannerPreview {width:100%;aspect-ratio:1;background:#121616;border-radius:20px;overflow:hidden;margin:0 0 12px}
+
+/* 签到成功回执：地图在上，回执工作单从下方铺开，按钮落在拇指区 */
+.receiptSheet {display:flex;flex-direction:column;padding-top:22px}
+.geoPass {display:flex;flex-direction:column;align-items:center;text-align:center;gap:0;margin:0;padding:0}
+.receiptBadge {
+ width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+ background:var(--control-fill);box-shadow:0 10px 22px rgba(8,110,86,.24), inset 0 1px 0 rgba(255,255,255,.25);
+ margin-bottom:13px;
+}
+.receiptTitle {font-size:25px;font-weight:780;letter-spacing:-0.4px;line-height:1.3;color:var(--ink)}
+.receiptSub {display:block;margin-top:6px;font-size:13.5px;line-height:1.5;color:var(--muted)}
+.passCard {
+ margin-top:18px;padding:15px 16px 6px;border-radius:22px;border:1px solid #bfd6ce;
+ background:#f5faf8;
+}
+.passEvent {display:flex;align-items:center;gap:12px}
+.passThumb {width:46px;height:46px;border-radius:13px;flex:none;background:#e6f1ed}
+.passEventTitle {display:block;font-size:15.5px;font-weight:700;line-height:1.35;color:var(--ink)}
+.passEventMeta {display:block;margin-top:3px;font-size:12px;line-height:1.45;color:var(--muted);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.passGeo {display:flex;flex-direction:column;gap:3px;margin-top:13px;padding-top:12px;border-top:1px solid #d7e6e1}
+.passGeoMain {font-size:14.5px;font-weight:680;color:#0a6d55;line-height:1.45}
+.passGeoSub {font-size:12.5px;color:var(--muted);line-height:1.5}
+.passRecorded {display:block;font-size:12px;color:var(--muted);margin-top:8px}
+.receiptFoot {margin-top:16px;padding-bottom:2px}
+.receiptDone {height:52px}
+
+/* 选择活动 / 待开场 / 空状态：整页居中或列表铺开 */
+.chooserHead {padding:6px 2px 14px}
+.chooserTitle {display:block;font-size:23px;font-weight:760;letter-spacing:-0.4px;line-height:1.3;color:var(--ink)}
+.chooserSub {display:block;margin-top:5px;font-size:13px;color:var(--muted);line-height:1.5}
+.pickCard {
+ display:flex;align-items:center;gap:12px;padding:13px 14px;margin-bottom:10px;
+ background:#fff;border:1px solid #e6efeb;border-radius:20px;
+ box-shadow:0 1px 2px rgba(15,55,43,.03), 0 8px 20px rgba(15,55,43,.04);
+ transition:transform .16s ease, background .16s ease;
+}
+.pickCard:active {transform:scale(.988);background:#f8fbfa}
+.pickPhoto {width:54px;height:54px;border-radius:15px;flex:none;background:#e6f1ed}
+.pickTitle {display:block;font-size:15.5px;font-weight:700;line-height:1.35;color:var(--ink)}
+.pickMeta {display:block;margin-top:2px;font-size:12px;line-height:1.45;color:var(--muted)}
+.pickRight {display:flex;align-items:center;gap:3px;flex-shrink:0}
+.plainAlert {margin:0 0 12px}
+.waitStatus {display:flex;align-items:center;gap:5px;margin-top:5px;font-size:12px;font-weight:600;color:#7a561a;line-height:1.4}
+.waitDot {width:6px;height:6px;border-radius:50%;background:#d18f32;flex:none}
+.waitStatus.live {color:#08705a}
+.waitStatus.live .waitDot {background:#0b9a75;box-shadow:0 0 0 3px rgba(11,154,117,.15)}
+.waitHint {display:flex;align-items:center;justify-content:center;gap:5px;margin-top:20px;font-size:12px;color:var(--faint);line-height:1.5;text-align:center}
+.waitHint .uni-icons {flex:none}
+.emptyState {
+ display:flex;flex-direction:column;align-items:center;text-align:center;
+ margin:auto;padding:20px 20px 36px;width:100%;
+}
+.emptyIcon {
+ position:relative;width:78px;height:78px;border-radius:24px;display:flex;align-items:center;justify-content:center;
+ background:linear-gradient(155deg,#e8faf3,#caefe1);margin-bottom:22px;
+ box-shadow:0 5px 16px rgba(14,100,77,.07),inset 0 1px 1px #fff;
+}
+.emptyClock {
+ position:absolute;right:-7px;bottom:-5px;width:33px;height:33px;border:3px solid var(--bg);
+ display:flex;align-items:center;justify-content:center;border-radius:50%;background:#087a5e;
+}
+.emptyClock::before {
+ content:'';width:16px;height:16px;box-sizing:border-box;border:1.6px solid white;border-radius:50%;
+}
+.emptyClock::after {
+ content:'';position:absolute;top:9px;left:13px;width:4px;height:4px;border-left:1.5px solid white;border-bottom:1.5px solid white;
+}
+.emptyTitle {display:block;font-size:19px;font-weight:740;letter-spacing:-0.2px;line-height:1.4;color:var(--ink)}
+.emptySub {display:block;margin-top:7px;font-size:13px;line-height:1.6;color:var(--muted);max-width:260px}
+.emptyLink {display:inline-flex;align-items:center;gap:1px;min-height:44px;margin-top:18px;padding:0 15px 0 19px;background:#ddf3eb;border:0;border-radius:24px;box-shadow:none;color:#076b54;font-size:14.5px;font-weight:680;line-height:1.2}
+.emptyLink::after {border:0}
+.emptyLink:active {opacity:.7}
+
+/* 定位拦截面板（保持原有信息层级，改为新色板） */
+.pendingResult {display:flex;flex-direction:column;text-align:center;gap:10px;padding-top:6px}
+.pendingResult .btn {width:100%;margin-top:10px}
+.pendingHint {color:var(--muted);font-size:14px}
+.pendingTitle {color:var(--ink);font-size:15px;font-weight:650;line-height:1.4}
+.geoNotice {padding:14px;border-radius:16px;border:1px solid #f1d5ae;background:#fffaf3}
+.geoNotice.tone-lock {background:#fef7f6;border-color:#f0c8c4}
+.geoNHead {display:flex;align-items:flex-start;gap:9px}
+.geoNIcon {width:25px;height:25px;flex-shrink:0;margin-top:1px;border-radius:9px;background:#f9e2bd;color:#8a4b05;font-size:15px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.geoNotice.tone-lock .geoNIcon {background:#f8d9d5;color:#a2332b}
+.geoNTitleRow {display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.geoNTitle {font-size:15px;font-weight:750;color:#6e3c05;line-height:1.4}
+.geoNotice.tone-lock .geoNTitle {color:#8f2c25}
+.geoNBadge {padding:2px 7px;border-radius:7px;background:rgba(156,86,7,.13);color:#8a4b05;font-size:11px;font-weight:720;line-height:1.45;white-space:nowrap}
+.geoNotice.tone-lock .geoNBadge {background:rgba(176,58,50,.12);color:#8f2c25}
+.geoNClose {padding:0;background:none;flex-shrink:0;min-width:44px;min-height:44px;margin:-9px -8px -9px 0;display:grid;place-items:center;font-size:13px;font-weight:650;color:var(--muted)}
+.geoNMsg {display:block;margin-top:8px;font-size:13.5px;font-weight:600;color:var(--ink);line-height:1.55;overflow-wrap:anywhere}
+.geoNDetail {display:block;margin-top:4px;font-size:12px;color:var(--ink-2);line-height:1.55;overflow-wrap:anywhere}
+.geoNTip {display:block;margin-top:6px;padding-top:7px;border-top:1px dashed rgba(156,86,7,.22);font-size:11.5px;color:#8a5a20;line-height:1.55;overflow-wrap:anywhere}
+.geoNotice.tone-lock .geoNTip {border-top-color:rgba(176,58,50,.2);color:#8a4a44}
+.geoNActs {display:flex;flex-wrap:wrap;gap:8px;margin-top:11px}
+.geoBtnPrimary {
+ flex:1;min-width:150px;min-height:44px;height:44px;margin:0 !important;padding:0 12px;border-radius:15px;
+ background:var(--control-fill);box-shadow:var(--control-edge);color:#fff;font-size:13.5px;font-weight:680;
+ display:flex;align-items:center;justify-content:center;line-height:1.2;transition:transform .16s ease, box-shadow .16s ease;
+}
+.geoBtnPrimary:active {transform:scale(.984);box-shadow:0 3px 8px rgba(8,110,86,.2)}
+.geoBtnGhost {
+ flex-shrink:0;height:44px;margin:0 !important;padding:0 14px;border-radius:15px;
+ background:rgba(27,38,33,.055);border:1px solid rgba(27,38,33,.05);color:#434a47;font-size:12.5px;font-weight:660;
+ display:flex;align-items:center;justify-content:center;line-height:1.2;
+}
+.geoBtnGhost.solo {flex:1}
+.geoNActs .geoBtnGhost:last-child {flex:1;white-space:nowrap}
+.geoNotice .geoBtnPrimary {flex-basis:100%;font-size:15px}
+.geoNotice .geoBtnGhost {flex:1;padding:0 6px;white-space:nowrap;font-size:14px}
+.geoNotice .geoNClose::after, .geoNActs .geoBtnGhost::after {border:none}
+.geoNotice .geoNTip {font-size:13px}
+
+/* 输入现场码：全屏地图 + 缩小居中的悬浮卡片 */
+.attendancePage.inputMode.wrap {
+ position:relative;max-width:none;display:flex;flex-direction:column;
+ padding:104px 0 calc(54px + env(safe-area-inset-bottom));
+ background:#e4f4eb;
+}
+.attendancePage.inputMode.withDock.wrap {padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+/* 微信自定义组件有独立宿主节点，由面板自己的 view 决定地图占位。 */
+.mapLayer {position:relative;flex:1 0 190px;min-height:190px}
+@media(max-height:730px){.mapLayer{flex-basis:150px;min-height:150px}}
+.attendancePage.inputMode .mapLayer {position:absolute;left:0;right:0;top:0;bottom:0;min-height:0;z-index:0}
+.attendancePage.inputMode .visitSheet {
+ position:relative;z-index:2;flex:none;margin:auto;
+ width:min(360px, calc(100% - 28px));
+ padding:20px 18px 18px;border-radius:28px;
+ background:rgba(255,255,255,.98);
+ border:1px solid #b7cfc7;
+ box-shadow:0 24px 60px rgba(9,45,36,.24), 0 2px 8px rgba(9,45,36,.1), inset 0 1px 0 #ffffff;
+}
+.attendancePage.inputMode .visitSheet .sheetGrab {display:none}
+.attendancePage.inputMode .codeHeading {min-height:44px;margin:0 0 12px}
+.attendancePage.inputMode .headingAct {min-height:44px}
+.attendancePage.inputMode .codeTitle {font-size:21px}
+@media(max-width:355px){
+ .attendancePage.inputMode .codeHeading:has(.headingAct){justify-content:flex-start}
+}
+.attendancePage.withDock .budLoading {padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+ .attendancePage.inputMode.wrap .visitSheet {background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+.attendancePage.inputMode .submitAttendance {height:50px}
+.attendancePage.inputMode .scanAction {height:46px}
+.qrPanel .codeHeading {margin-bottom:2px}
+.qrHero {
+ width:84px;height:84px;margin:6px auto 2px;border-radius:26px;display:flex;align-items:center;justify-content:center;
+ background:linear-gradient(160deg,#e4f6ef,#d2ece4);border:1.5px solid #8fb7ab;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.8), 0 10px 22px rgba(15,70,54,.08);
+}
+.qrPanel .checkLocation {margin-top:10px}
+.qrPanel .submitAttendance {margin-top:0}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+ .attendancePage.inputMode .visitSheet {
+  background:rgba(255,255,255,.93);
+  -webkit-backdrop-filter:saturate(160%) blur(18px);backdrop-filter:saturate(160%) blur(18px);
+ }
+}
+@media (max-width:355px) {
+ .attendancePage.inputMode .visitSheet {width:calc(100% - 24px);padding:18px 15px 16px;border-radius:26px}
+ .attendancePage.inputMode .digitsField {gap:5px}
+ .attendancePage.inputMode .codeCell {height:49px;font-size:23px}
+}
+
+@media (max-width:355px) {
+ .digitsField {gap:5px}
+ .codeCell {height:50px;font-size:23px;border-radius:12px}
+ .codeTitle {font-size:20px}
+ .visitSheet {padding-left:16px;padding-right:16px}
+}
+@media (max-height:720px) {
+ .receiptSheet {padding-top:14px}
+ .receiptBadge {width:54px;height:54px;margin-bottom:9px}
+ .receiptTitle {font-size:22px}
+ .passCard {margin-top:12px;padding-top:12px}
+ .receiptFoot {margin-top:12px}
+}
+@media (max-height:640px) {
+ .attendancePage.withMap:not(.inputMode) .mapLayer {min-height:110px;flex-basis:110px}
+ .attendancePage.withDock .receiptSheet {padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+ .receiptSheet .receiptBadge {width:42px;height:42px;margin-bottom:6px}
+ .receiptSheet .receiptSub {display:none}
+ .receiptSheet .passGeo {margin-top:8px;padding-top:8px}
+ .receiptSheet .passCard {padding:10px;margin-top:8px}
+ .receiptSheet .receiptFoot {margin-top:8px}
+}
+.receiptBadge,.emptyClock {animation:badgeIn .32s cubic-bezier(.22,.8,.26,1.16)}
+.codeCell.filled {animation:badgeIn .14s ease-out}
+.inputPanel {animation:inputArrive .2s ease-out}
+@keyframes badgeIn {from{transform:scale(.78)}to{transform:scale(1)}}
+@keyframes inputArrive {from{opacity:.72}to{opacity:1}}
+@media (prefers-reduced-motion: reduce) {
+ .checkLocation.geo-busy .geoStateDot,.receiptBadge,.codeCell.filled,.inputPanel,.emptyClock {animation:none}
+ .pickCard, .scanAction, .geoBtnPrimary {transition:none}
+}
+</style>

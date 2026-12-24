@@ -1,0 +1,197 @@
+package app
+
+import (
+	"context"
+	"sort"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func (r *readCtx) buildState() (any, error) {
+	return r.App.buildState(r.ctx(), r.tx, r.user, r.now)
+}
+
+// buildState 组装 GET /state：按角色返回当前用户可见的全部活动、记录与学生。
+func (a *App) buildState(ctx context.Context, tx pgx.Tx, u *User, now time.Time) (map[string]any, error) {
+	if err := a.finalizeDue(ctx, tx, now); err != nil {
+		return nil, err
+	}
+	term, err := a.currentTerm(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+
+	// ---- 活动 ----
+	var acts []*ActivityRow
+	switch u.Role {
+	case RoleHost:
+		acts, err = listActivities(ctx, tx, `a.owner_id=$1 AND a.term_id=$2`, u.ID, term.ID)
+	case RoleAdmin:
+		acts, err = listActivities(ctx, tx, `a.college_id=$1 AND a.term_id=$2`, u.CollegeID, term.ID)
+	case RoleAudit:
+		acts, err = listActivities(ctx, tx, `a.college_id=$1 AND a.term_id=$2 AND a.status <> 'draft'`, u.CollegeID, term.ID)
+	default:
+		acts, err = listActivities(ctx, tx, `a.college_id=$1 AND a.term_id=$2 AND a.status <> 'draft'`, u.CollegeID, term.ID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	sortActivities(acts, u)
+
+	counts := map[string]int{}
+	pendingCounts := map[string]int{}
+	crows, err := tx.Query(ctx, `SELECT activity_id,count(*) FILTER (WHERE state='active'),count(*) FILTER (WHERE state='pending') FROM enrollments WHERE state IN ('active','pending') GROUP BY activity_id`)
+	if err != nil {
+		return nil, err
+	}
+	for crows.Next() {
+		var id string
+		var n, pending int
+		if err := crows.Scan(&id, &n, &pending); err != nil {
+			crows.Close()
+			return nil, err
+		}
+		counts[id] = n
+		pendingCounts[id] = pending
+	}
+	crows.Close()
+	if err := crows.Err(); err != nil {
+		return nil, err
+	}
+	myEnroll := map[string]string{}
+	if u.Role == RoleStudent {
+		erows, err := tx.Query(ctx, `SELECT activity_id, state FROM enrollments WHERE student_id=$1`, u.ID)
+		if err != nil {
+			return nil, err
+		}
+		for erows.Next() {
+			var aid, st string
+			if err := erows.Scan(&aid, &st); err != nil {
+				erows.Close()
+				return nil, err
+			}
+			myEnroll[aid] = st
+		}
+		erows.Close()
+		if err := erows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	actJSON := make([]map[string]any, 0, len(acts))
+	for _, act := range acts {
+		entry := buildActivityJSON(act, u, counts[act.ID], myEnroll[act.ID], now, a.Loc)
+		if act.canRunField(u) {
+			entry["pending_count"] = pendingCounts[act.ID]
+		}
+		if u.Role == RoleStudent && act.isLeader(u.ID) && (act.Status == "in" || act.Status == "out") {
+			var arrived, left int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE kind='in'),count(*) FILTER(WHERE kind='out') FROM attendance_events WHERE activity_id=$1`, act.ID).Scan(&arrived, &left); err != nil {
+				return nil, err
+			}
+			entry["arrived"], entry["departed"] = arrived, left
+		}
+		actJSON = append(actJSON, entry)
+	}
+
+	// ---- 记录 ----
+	var recs []*RecordRow
+	switch u.Role {
+	case RoleStudent:
+		recs, err = loadRecords(ctx, tx, `r.student_id=$1 AND r.term_id=$2`, u.ID, term.ID)
+	case RoleHost:
+		recs, err = loadRecords(ctx, tx, `r.term_id=$1 AND a.owner_id=$2`, term.ID, u.ID)
+	case RoleAudit, RoleAdmin:
+		recs, err = loadRecords(ctx, tx, `r.term_id=$1 AND a.college_id=$2`, term.ID, u.CollegeID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	recJSON := make([]map[string]any, 0, len(recs))
+	for _, rec := range recs {
+		recJSON = append(recJSON, buildRecordJSON(rec, a.Loc))
+	}
+
+	// ---- 学生 ----
+	var students []*StudentRow
+	switch u.Role {
+	case RoleAudit, RoleAdmin:
+		students, err = loadRosterStudents(ctx, tx, term.ID, u.CollegeID)
+	case RoleHost:
+		students, err = loadStudentsByEnrollment(ctx, tx, term.ID, u.ID)
+	default:
+		var one *StudentRow
+		one, err = loadStudentRow(ctx, tx, term.ID, u.ID)
+		if one != nil {
+			students = []*StudentRow{one}
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	stuJSON := make([]map[string]any, 0, len(students))
+	for _, s := range students {
+		entry := buildStudentJSON(s)
+		if u.Role == RoleAdmin {
+			entry["account"] = s.Account
+		}
+		stuJSON = append(stuJSON, entry)
+	}
+
+	return map[string]any{
+		"user":        userJSON(u, term),
+		"server_time": FormatTime(now, a.Loc),
+		"activities":  actJSON,
+		"records":     recJSON,
+		"students":    stuJSON,
+		"term":        termJSON(term),
+		"rule":        ruleJSON(term),
+	}, nil
+}
+
+// sortActivities 让“进行中 / 可报名”排前，草稿其次，历史与已撤销排后。
+func sortActivities(acts []*ActivityRow, u *User) {
+	rank := func(s string) int {
+		switch s {
+		case "in", "out":
+			return 0
+		case "published":
+			return 1
+		case "draft":
+			return 2
+		default:
+			return 3
+		}
+	}
+	sort.SliceStable(acts, func(i, j int) bool {
+		a, b := acts[i], acts[j]
+		ra, rb := rank(a.Status), rank(b.Status)
+		if ra != rb {
+			return ra < rb
+		}
+		switch ra {
+		case 0, 1:
+			if a.StartAt != nil && b.StartAt != nil && !a.StartAt.Equal(*b.StartAt) {
+				return a.StartAt.Before(*b.StartAt)
+			}
+			return a.ID < b.ID
+		case 2:
+			return a.CreatedAt.After(b.CreatedAt)
+		default:
+			var ta, tb time.Time
+			if a.ClosedAt != nil {
+				ta = *a.ClosedAt
+			}
+			if b.ClosedAt != nil {
+				tb = *b.ClosedAt
+			}
+			if !ta.Equal(tb) {
+				return ta.After(tb)
+			}
+			if a.StartAt != nil && b.StartAt != nil && !a.StartAt.Equal(*b.StartAt) {
+				return a.StartAt.After(*b.StartAt)
+			}
+			return a.ID < b.ID
+		}
+	})
+}

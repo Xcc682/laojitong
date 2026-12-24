@@ -1,0 +1,226 @@
+import { ref, computed, reactive } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import dayjs from 'dayjs'
+export const data = reactive({ user: null, activities: [], students: [], records: [] })
+export const ready = ref(!sessionStorage.ljt)
+export const token = ref(sessionStorage.ljt || ''),
+  error = ref(''),
+  busy = ref(false),
+  now = ref(dayjs()),
+  page = ref('home')
+export const admin = computed(() => data.user?.role === 'admin')
+export const canManage = computed(() => admin.value || data.user?.role === 'host')
+export const canAudit = computed(() => admin.value || data.user?.role === 'audit')
+export const verifying = computed(() => canManage.value && !['audit', 'reports'].includes(page.value))
+export const fmt = (d, f = 'MM月DD日 HH:mm') => (d ? dayjs(d).format(f) : '—')
+export const time = (a) => (a ? fmt(a.start_at) + ' – ' + fmt(a.end_at, 'HH:mm') : '—')
+export const title = (a) => String(a?.title || '').trim()
+export const stages = {
+  draft: '草稿',
+  published: '报名中',
+  in: '签到中',
+  out: '签退中',
+  closed: '已结束',
+  cancelled: '已撤销',
+}
+export const status = (a) =>
+  a.status === 'published' && a.signup_start && now.value.isBefore(a.signup_start)
+    ? '未开放'
+    : a.status === 'published' && !now.value.isBefore(dayjs(a.deadline))
+    ? '已截止'
+    : a.status === 'published' && a.count >= a.capacity
+      ? '已满员'
+      : stages[a.status]
+export const labels = {
+  active: '待完成',
+  exception: '待核实',
+  ready: '待认定',
+  submitted: '学生申请',
+  returned: '待补充',
+  verified: '核实待审',
+  approved: '已认定',
+  rejected: '不予认定',
+}
+export const credits = {
+  below: '未达标',
+  eligible: '达标待认定',
+  granted: '已认定 0.50',
+  pending: '学分待复核',
+  revoked: '已撤销',
+}
+export const activity = (id) => data.activities.find((a) => a.id === id) || {}
+export const need = (r) =>
+  (verifying.value ? ['submitted', 'exception'] : ['verified', 'ready']).includes(r.status)
+export const pending = computed(() => data.records.filter(need))
+const coverRules = [
+  [/食堂|餐饮/, 'cafeteria'],
+  [/自行车|单车/, 'bikes'],
+  [/档案/, 'archive'],
+  [/走廊|楼道/, 'hallway'],
+  [/操场|运动场|体育馆/, 'track'],
+  [/花圃|花卉|绿化|养护/, 'garden'],
+  [/书架|书库|书屋/, 'library-shelf'],
+  [/图书|阅读/, 'library-hall'],
+  [/清扫|清洁|打扫|垃圾|环境/, 'cleanup'],
+  [/秩序|文明|引导|志愿|迎新/, 'volunteers'],
+]
+// 演示封面照片：仅按标题匹配本地示例图，来源与许可见 docs/IMAGE_SOURCES.md
+// 浏览器端持久化设备标识（仅用于同设备多账号防代签，服务端只存摘要）
+// HTTP 局域网没有 randomUUID，仍可使用 Web Crypto 随机字节。
+export function requestID() {
+  if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID()
+  if (!globalThis.crypto?.getRandomValues) throw Error('浏览器不支持安全随机数，请更新浏览器')
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 15) | 64
+  bytes[8] = (bytes[8] & 63) | 128
+  return Array.from(bytes, (n,i) => ([4,6,8,10].includes(i) ? '-' : '') + n.toString(16).padStart(2,'0')).join('')
+}
+function deviceId() {
+  let id = ''
+  try {
+    id = localStorage.getItem('ljt-device') || ''
+  } catch {}
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(id)) {
+    const raw = requestID()
+    id = ('web-' + raw).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64)
+    try {
+      localStorage.setItem('ljt-device', id)
+    } catch {}
+  }
+  return id
+}
+export const geoPresets = {
+  紫霄校区: { lat: 25.5118, lng: 119.04833 },
+  学园校区: { lat: 25.44873, lng: 119.00392 },
+}
+export const radiusOf = (a) => Number(a?.geo_radius_m) || 150
+export const geoText = (g) =>
+  !g ? '未采集' : g.status === 'ok' ? `${Math.round(g.distance_m)}m · ±${Math.round(g.accuracy_m)}m` : '未记录'
+export const geoRejLabel = (r) =>
+  ({
+    out_of_range: '超出围栏',
+    low_accuracy: '定位精度异常',
+    missing_geo: '未获取定位',
+    invalid_geo: '坐标无效',
+    device_missing: '缺少设备标识',
+    device_shared: '同设备多账号',
+    geo_jump: '定位跳变',
+    rate_limited: '多次拦截锁定',
+  })[r] || r
+export const coverOf = (a) => {
+  const t = String(a?.title || '')
+  for (const [re, name] of coverRules) if (re.test(t)) return '/covers/' + name + '.jpg'
+  return '/covers/volunteers.jpg'
+}
+export function logout() {
+  sessionStorage.removeItem('ljt')
+  token.value = ''
+  sessionStorage.signedOut = '1'
+  data.user = null
+  data.activities = []
+  data.students = []
+  data.records = []
+  page.value = 'home'
+  error.value = ''
+  ready.value = true
+}
+export async function api(url, body, method = body ? 'POST' : 'GET', blob = false) {
+  const h = { 'Content-Type': 'application/json', 'X-Device-Id': deviceId() }
+  if (token.value) h.Authorization = 'Bearer ' + token.value
+  if (body) h['Idempotency-Key'] = requestID()
+  let res
+  try {
+    res = await fetch('/api/v1' + url, {
+      method,
+      headers: h,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(10000),
+    })
+  } catch {
+    throw Error('连接中断，请刷新核对结果')
+  }
+  if (blob && res.ok) return res.blob()
+  const d = await res.json().catch(() => null)
+  if (!res.ok || !d) {
+    if (res.status === 401 && url != '/sessions') logout()
+    throw Error(d?.message || d?.error || '服务暂不可用，请稍后重试')
+  }
+  return d
+}
+let revision = 0,
+  delta = 0
+export async function refresh() {
+  if (!token.value) return
+  const t = token.value,
+    rev = ++revision
+  try {
+    const next = await api('/state')
+    if (t !== token.value || rev !== revision) return
+    if (next.user.role === 'student') {
+      logout()
+      throw Error('请在学生端登录')
+    }
+    for (const k of ['activities', 'students', 'records']) next[k] ??= []
+    Object.assign(data, next)
+    error.value = ''
+    delta = dayjs(next.server_time).valueOf() - Date.now()
+    now.value = dayjs(Date.now() + delta)
+  } catch (e) {
+    if (rev === revision) error.value = e.message
+  } finally {
+    if (rev === revision) ready.value = true
+  }
+}
+export function tick() {
+  now.value = dayjs(Date.now() + delta)
+}
+export async function login(account, password) {
+  busy.value = true
+  error.value = ''
+  try {
+    const d = await api('/sessions', { account, password })
+    if (d.user.role === 'student') throw Error('请在学生端登录')
+    token.value = sessionStorage.ljt = d.token
+    await refresh()
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    busy.value = false
+  }
+}
+export async function save(url, body, method = 'POST', msg = '已保存') {
+  if (busy.value) return false
+  busy.value = true
+  try {
+    await api(url, body, method)
+    await refresh()
+    if (!error.value) ElMessage.success(msg)
+    return true
+  } catch (e) {
+    ElMessage.error(e.message)
+    await refresh()
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+export async function confirm(text, title = '确认操作') {
+  return ElMessageBox.confirm(text, title, {
+    confirmButtonText: '确认',
+    cancelButtonText: '取消',
+    type: 'warning',
+  })
+    .then(() => true)
+    .catch(() => false)
+}
+export async function prompt(text, title) {
+  return ElMessageBox.prompt(text, title, {
+    inputType: 'textarea',
+    inputPattern: /\S/,
+    inputErrorMessage: '请填写原因',
+    confirmButtonText: '确认',
+    cancelButtonText: '取消',
+  })
+    .then((v) => v.value.trim())
+    .catch(() => null)
+}

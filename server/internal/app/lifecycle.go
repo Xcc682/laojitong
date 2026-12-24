@@ -1,0 +1,480 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"sort"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+// finalizeDue 将超过“计划结束 + 签退窗口”仍处于 in/out 的场次自动结场（幂等）。
+// 任何读取或写入都可以调用它作为兜底，因此无需外部定时任务也能进入核对。
+func (a *App) finalizeDue(ctx context.Context, tx pgx.Tx, now time.Time) error {
+	cutoff := now.Add(-a.Cfg.CodeWindow)
+	rows, err := tx.Query(ctx, `SELECT id FROM activities WHERE status IN ('in','out') AND end_at IS NOT NULL AND end_at < $1 ORDER BY id FOR UPDATE SKIP LOCKED`, cutoff)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		act, err := loadActivity(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if act == nil || (act.Status != "in" && act.Status != "out") {
+			continue
+		}
+		if err := a.closeActivityTx(ctx, tx, act, now, "超过签退窗口，系统自动结场并停码", "system", "系统自动结场", "normal", ""); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// closeActivityTx 结场（正常结束或未开展关闭），并处理名单与记录。
+// mode: "normal"（in/out 正常或提前结束） | "unstarted"（published 已过开始时间未开场）。
+func (a *App) closeActivityTx(ctx context.Context, tx pgx.Tx, act *ActivityRow, closedAt time.Time, reason, actorID, actorName, mode, requestID string) error {
+	switch mode {
+	case "normal":
+		tag, err := tx.Exec(ctx, `UPDATE activities SET status='closed', closed_at=$2, reason=$3, updated_at=$4, version=version+1 WHERE id=$1 AND status IN ('in','out')`,
+			act.ID, closedAt, reason, closedAt)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errConflict("PHASE_CHANGED", "活动状态已变化，请刷新后重试", nil)
+		}
+		if err := a.stopCodes(ctx, tx, act.ID, closedAt); err != nil {
+			return err
+		}
+		if err := a.finalizeRecordsAtClose(ctx, tx, act, closedAt, actorName); err != nil {
+			return err
+		}
+		_ = writeAudit(ctx, tx, closedAt, actorID, actorName, "activity_close", "activity", act.ID, map[string]any{"reason": reason}, requestID)
+	case "unstarted":
+		tag, err := tx.Exec(ctx, `UPDATE activities SET status='closed', closed_at=$2, reason=$3, updated_at=$4, version=version+1 WHERE id=$1 AND status='published'`,
+			act.ID, closedAt, reason, closedAt)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errConflict("PHASE_CHANGED", "活动状态已变化，请刷新后重试", nil)
+		}
+		if err := a.stopCodes(ctx, tx, act.ID, closedAt); err != nil {
+			return err
+		}
+		if err := releaseEnrollments(ctx, tx, act.ID, closedAt); err != nil {
+			return err
+		}
+		_ = writeAudit(ctx, tx, closedAt, actorID, actorName, "activity_close_unstarted", "activity", act.ID, map[string]any{"reason": reason}, requestID)
+	}
+	return nil
+}
+
+// releaseEnrollments 撤销/未开展关闭时：报名标记 cancelled 并删除对应记录（未发生的劳动不产生记录）。
+func releaseEnrollments(ctx context.Context, tx pgx.Tx, activityID string, at time.Time) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM records WHERE activity_id=$1`, activityID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE enrollments SET state='cancelled', ended_at=$2, version=version+1 WHERE activity_id=$1 AND state IN ('active','pending')`, activityID, at)
+	return err
+}
+
+// stopCodes 作废该活动全部动态码（数据库失效 + 清理 Redis 当前轮次）。
+func (a *App) stopCodes(ctx context.Context, tx pgx.Tx, activityID string, at time.Time) error {
+	if _, err := tx.Exec(ctx, `UPDATE code_rounds SET invalidated_at=$2 WHERE activity_id=$1 AND invalidated_at IS NULL`, activityID, at); err != nil {
+		return err
+	}
+	if a.RDB != nil {
+		if err := a.RDB.Del(ctx, a.roundKey(activityID, "in"), a.roundKey(activityID, "out")).Err(); err != nil {
+			log.Printf("redis del round keys failed (activity %s): %v", activityID, err)
+		}
+	}
+	return nil
+}
+
+type closeRecRow struct {
+	id, studentID, completion, completionNote string
+	inAt, outAt                               *time.Time
+}
+
+type candInterval struct {
+	start, end time.Time
+	minutes    int
+	ok         bool
+}
+
+// finalizeRecordsAtClose 对活动内所有仍在 active 状态的记录执行结场判定，写入 ready / exception。
+func (a *App) finalizeRecordsAtClose(ctx context.Context, tx pgx.Tx, act *ActivityRow, closedAt time.Time, actorName string) error {
+	rows, err := tx.Query(ctx, `SELECT id FROM records WHERE activity_id=$1 AND status='active' ORDER BY id FOR UPDATE`, act.ID)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	list, err := loadCloseRows(ctx, tx, ids)
+	if err != nil {
+		return err
+	}
+	if act.StartAt == nil || act.EndAt == nil {
+		return fmt.Errorf("activity %s missing schedule", act.ID)
+	}
+	// 第一遍：计算每个记录的候选区间。
+	cands := make(map[string]candInterval, len(list))
+	for _, r := range list {
+		ci := candInterval{}
+		if r.completion == "done" && r.inAt != nil && r.outAt != nil {
+			s, e, ok := EffectiveInterval(*r.inAt, *r.outAt, *act.StartAt, *act.EndAt, &closedAt)
+			if ok {
+				m := EffectiveMinutes(s, e)
+				if m > 0 {
+					ci = candInterval{start: s, end: e, minutes: m, ok: true}
+				}
+			}
+		}
+		cands[r.id] = ci
+	}
+	// 第二遍：逐条判定。
+	approvedCache := map[string][]effectiveInterval{}
+	for _, r := range list {
+		ci := cands[r.id]
+		anomaly, status := "", "ready"
+		switch {
+		case r.inAt == nil && r.outAt == nil:
+			anomaly = "缺签到和签退"
+		case r.outAt == nil:
+			anomaly = "缺签退"
+		case r.inAt == nil:
+			anomaly = "缺签到"
+		case !ci.ok:
+			anomaly = "有效时长为零"
+		case r.completion == "fail":
+			anomaly = "未完成任务"
+		case r.completion != "done":
+			anomaly = "未确认任务完成"
+		default:
+			// 与本人已有有效记录重叠？
+			effs, ok := approvedCache[r.studentID]
+			if !ok {
+				effs, err = loadEffectiveIntervals(ctx, tx, act.TermID, r.studentID, r.id)
+				if err != nil {
+					return err
+				}
+				approvedCache[r.studentID] = effs
+			}
+			overlap := false
+			for _, e := range effs {
+				if IntervalsOverlap(ci.start, ci.end, e.start, e.end) {
+					overlap = true
+					break
+				}
+			}
+			if !overlap {
+				for _, other := range list {
+					if other.id == r.id || other.studentID != r.studentID {
+						continue
+					}
+					oc := cands[other.id]
+					if oc.ok && IntervalsOverlap(ci.start, ci.end, oc.start, oc.end) {
+						overlap = true
+						break
+					}
+				}
+			}
+			if overlap {
+				anomaly = "与本人已有有效记录时段重叠"
+			}
+		}
+		if anomaly != "" {
+			status = "exception"
+		}
+		reason := ""
+		note := "任务完成且考勤完整，进入待认定"
+		if status == "exception" {
+			reason = anomaly
+			note = "标记异常：" + anomaly + "，待核对"
+			if anomaly == "未完成任务" && r.completionNote != "" {
+				note = "标记异常：未完成任务（" + r.completionNote + "）"
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE records SET status=$2, anomaly=$3, reason=$4, updated_at=$5, version=version+1 WHERE id=$1`,
+			r.id, status, anomaly, reason, closedAt); err != nil {
+			return err
+		}
+		if err := addHistory(ctx, tx, r.id, closedAt, actorName, "结场核对", note); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func loadCloseRows(ctx context.Context, tx pgx.Tx, ids []string) ([]*closeRecRow, error) {
+	rows, err := tx.Query(ctx, `SELECT r.id,r.student_id,r.completion,r.completion_note,tin.server_at,tout.server_at
+		FROM records r
+		LEFT JOIN attendance_events tin ON tin.record_id=r.id AND tin.kind='in'
+		LEFT JOIN attendance_events tout ON tout.record_id=r.id AND tout.kind='out'
+		WHERE r.id = ANY($1) ORDER BY r.id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*closeRecRow
+	for rows.Next() {
+		r := &closeRecRow{}
+		var tin, tout pgtype.Timestamptz
+		if err := rows.Scan(&r.id, &r.studentID, &r.completion, &r.completionNote, &tin, &tout); err != nil {
+			return nil, err
+		}
+		r.inAt, r.outAt = tsPtr(tin), tsPtr(tout)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+type effectiveInterval struct {
+	recordID   string
+	start, end time.Time
+}
+
+// loadEffectiveIntervals 返回学生在学期内其他记录的当前有效（已通过）区间。
+func loadEffectiveIntervals(ctx context.Context, q DBTX, termID, studentID, excludeRecordID string) ([]effectiveInterval, error) {
+	rows, err := q.Query(ctx, `SELECT r.id,d.start_at,d.end_at FROM records r JOIN decisions d ON d.id=r.current_decision_id
+		WHERE r.student_id=$1 AND r.term_id=$2 AND r.id <> $3 AND d.action='approve' AND d.start_at IS NOT NULL AND d.end_at IS NOT NULL`, studentID, termID, excludeRecordID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []effectiveInterval
+	for rows.Next() {
+		var e effectiveInterval
+		var s, en pgtype.Timestamptz
+		if err := rows.Scan(&e.recordID, &s, &en); err != nil {
+			return nil, err
+		}
+		if s.Valid && en.Valid {
+			e.start, e.end = s.Time, en.Time
+			out = append(out, e)
+		}
+	}
+	return out, rows.Err()
+}
+
+// creditRow 是 students_term 的一行（用于乐观锁与学分状态机）。
+type creditRow struct {
+	TermID     string
+	StudentID  string
+	Minutes    int
+	State      string
+	Hundredths int
+	Basis      []string
+	Reason     string
+	Actor      string
+	Revision   int
+	Version    int
+}
+
+const creditCols = `term_id,student_id,minutes_total,credit_state,credit_hundredths,basis_decision_ids,credit_reason,credit_actor,revision,version`
+
+func scanCreditRow(row interface{ Scan(...any) error }) (*creditRow, error) {
+	var c creditRow
+	var basis []byte
+	err := row.Scan(&c.TermID, &c.StudentID, &c.Minutes, &c.State, &c.Hundredths, &basis, &c.Reason, &c.Actor, &c.Revision, &c.Version)
+	if err != nil {
+		return nil, err
+	}
+	c.Basis = jsonStringArray(basis)
+	return &c, nil
+}
+
+// lockStudentTerms 按 student_id 升序锁定学期行（固定加锁顺序，避免并发死锁）。
+func lockStudentTerms(ctx context.Context, tx pgx.Tx, termID string, studentIDs []string) (map[string]*creditRow, error) {
+	uniq := uniqueSorted(studentIDs)
+	if len(uniq) == 0 {
+		return map[string]*creditRow{}, nil
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO students_term(term_id,student_id) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING`, termID, uniq); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `SELECT `+creditCols+` FROM students_term WHERE term_id=$1 AND student_id = ANY($2) ORDER BY student_id FOR UPDATE`, termID, uniq)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]*creditRow{}
+	for rows.Next() {
+		c, err := scanCreditRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[c.StudentID] = c
+	}
+	return out, rows.Err()
+}
+
+func uniqueSorted(in []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func isSubset(sub, super []string) bool {
+	set := make(map[string]bool, len(super))
+	for _, s := range super {
+		set[s] = true
+	}
+	for _, s := range sub {
+		if !set[s] {
+			return false
+		}
+	}
+	return true
+}
+
+// recomputeCreditLocked 在已锁定学期行的前提下重算有效分钟与学分状态机（不自动授分）。
+func recomputeCreditLocked(ctx context.Context, tx pgx.Tx, term *Term, c *creditRow, now time.Time) error {
+	rows, err := tx.Query(ctx, `SELECT r.id, COALESCE(r.current_decision_id,''), COALESCE(d.action,''), COALESCE(d.minutes,0)
+		FROM records r LEFT JOIN decisions d ON d.id=r.current_decision_id
+		WHERE r.student_id=$1 AND r.term_id=$2`, c.StudentID, term.ID)
+	if err != nil {
+		return err
+	}
+	minutes := 0
+	var eff []string
+	for rows.Next() {
+		var rid, did, action string
+		var m int
+		if err := rows.Scan(&rid, &did, &action, &m); err != nil {
+			rows.Close()
+			return err
+		}
+		if did != "" && action == "approve" {
+			minutes += m
+			eff = append(eff, did)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	state, hundredths, basis, reason, actor := c.State, c.Hundredths, c.Basis, c.Reason, c.Actor
+	switch c.State {
+	case "granted":
+		if len(c.Basis) > 0 && !isSubset(c.Basis, eff) {
+			state = "pending"
+			hundredths = 0
+			reason = "所依据的记录已发生更正或变更，学分待复核"
+			actor = "system"
+		}
+	case "below":
+		if minutes >= term.TargetMinutes {
+			state = "eligible"
+		}
+	case "eligible":
+		if minutes < term.TargetMinutes {
+			state = "below"
+		}
+	}
+	changed := minutes != c.Minutes || state != c.State || hundredths != c.Hundredths || !sameStrings(basis, c.Basis)
+	c.Minutes, c.State, c.Hundredths, c.Basis, c.Reason, c.Actor = minutes, state, hundredths, basis, reason, actor
+	if !changed {
+		return nil
+	}
+	c.Version++
+	_, err = tx.Exec(ctx, `UPDATE students_term SET minutes_total=$3, credit_state=$4, credit_hundredths=$5, basis_decision_ids=$6::jsonb, credit_reason=$7, credit_actor=$8, version=$9, updated_at=$10
+		WHERE term_id=$1 AND student_id=$2`, c.TermID, c.StudentID, c.Minutes, c.State, c.Hundredths, mustJSON(c.Basis), c.Reason, c.Actor, c.Version, now)
+	return err
+}
+
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// recomputeStudents 依次重算若干学生的学分行（调用前须已按固定顺序锁定）。
+func recomputeStudents(ctx context.Context, tx pgx.Tx, term *Term, locked map[string]*creditRow, now time.Time) error {
+	ids := make([]string, 0, len(locked))
+	for id := range locked {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		if err := recomputeCreditLocked(ctx, tx, term, locked[id], now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// creditJSON 输出学分行摘要。
+func creditJSON(c *creditRow) map[string]any {
+	basis := c.Basis
+	if basis == nil {
+		basis = []string{}
+	}
+	return map[string]any{
+		"student_id":         c.StudentID,
+		"minutes":            c.Minutes,
+		"credit":             c.State,
+		"credit_hundredths":  c.Hundredths,
+		"basis_decision_ids": basis,
+		"reason":             c.Reason,
+		"revision":           c.Revision,
+		"version":            c.Version,
+	}
+}
+
+func decodeBasis(raw []byte) []string {
+	var out []string
+	_ = json.Unmarshal(raw, &out)
+	if out == nil {
+		out = []string{}
+	}
+	return out
+}

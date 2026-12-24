@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict'
+const root='http://127.0.0.1:'+(process.env.QA_PORT||'19277')+'/api/v1'
+async function call(t,path,body,expected=200) {
+ const r=await fetch(root+path,{headers:{Authorization:'Bearer '+t,'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},method:body?'POST':'GET',body:JSON.stringify(body)})
+ const data=await r.json()
+ assert.equal(r.status,expected,JSON.stringify(data).slice(0,220))
+ return data
+}
+const login=async account=>(await call('','/sessions',{account,password:'demo123'})).token
+const [audit,host,stu]=await Promise.all(['audit','host','c28'].map(login))
+const state=token=>call(token,'/state')
+const list=async()=> (await state(audit)).records.filter(r=>r.activity_id==='A-C01')
+const rows=await list()
+assert.equal(rows.length,30)
+const normals=rows.filter(r=>r.status==='ready')
+const abnormal=rows.filter(r=>r.status==='exception')
+assert.equal(normals.length,27);assert.equal(abnormal.length,3)
+const batch=rs=>({action:'approve',items:rs.map(({id,version})=>({id,version})),reason:'现场任务已完成'})
+const denied=await call(audit,'/decisions',batch(rows),409)
+assert.equal((await list()).filter(r=>r.status==='approved').length,0)
+const stale=batch(normals)
+stale.items[0].version+=1
+await call(audit,'/decisions',stale,409)
+assert.equal((await list()).filter(r=>r.status==='approved').length,0)
+await call(audit,'/decisions',batch(normals))
+const current=await list()
+assert.equal(current.filter(r=>r.status==='approved').length,27)
+assert.equal(current.filter(r=>r.status==='exception').length,3)
+assert.equal(current.reduce((n,r)=>n+r.minutes,0),3240)
+await call(audit,'/decisions',batch(normals),409)
+console.log('T14 T20',denied.code,'混批及旧版本整批拦截，正常27条3240分钟，3个异常不入账')
+const r=(await state(stu)).records.find(x=>x.activity_id==='A-C01')
+const a=(await state(stu)).activities.find(a=>a.id==='A-C01')
+const path='/records/'+r.id+'/case'
+const sub={action:'submit',note:'工具归还时设备没电，请核对分区表',start_at:a.start_at,end_at:a.end_at,version:r.version}
+await call(stu,path,sub)
+await call(stu,path,sub,409)
+const record=async()=> (await state(stu)).records.find(x=>x.id===r.id)
+const first=await record()
+await call(host,path,{action:'return',note:'请说明负责区域',version:first.version})
+const ret=await record()
+assert.equal(ret.status,'returned')
+await call(stu,path,{...sub,version:ret.version,note:'负责东区台阶，请查东区工具表'})
+const again=await record()
+assert.equal(again.status,'submitted')
+assert.equal(first.active_case_id,again.active_case_id)
+assert.ok(again.history.length>first.history.length)
+console.log('T16 单号复用、重复提交拒绝、退回再提交',again.id,again.history.length)
+const noEvidence=abnormal.find(x=>!x.in_at)
+await call(audit,'/decisions',{action:'reject',items:[{id:noEvidence.id,version:noEvidence.version}],reason:'现场未能核实出勤，缺少可核对的记录'})
+const closed=(await list()).find(x=>x.id===noEvidence.id)
+assert.equal(closed.status,'rejected');assert.equal(closed.minutes,0)
+console.log('T17 无有效证据结案，计入0分钟')
+const rpt=await call(audit,'/reports/terms?format=json')
+assert.ok(rpt.rows.some(x=>x.roster===0&&x.rate==='—'))
+assert.ok(rpt.rows.some(x=>x.roster===30&&x.minutes_total===3240))
+console.log('T21 空班、零记录与班级合计通过')
+

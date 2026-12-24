@@ -1,0 +1,57 @@
+{
+  "pages": [
+    {
+      "path": "pages/home",
+      "style": {
+        "navigationBarTitleText": "劳纪通",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/profile",
+      "style": {"navigationBarTitleText":"个人信息"}
+    },
+    {
+      "path": "pages/attendance",
+      "style": {"navigationBarTitleText":"签到/签退","enablePullDownRefresh":true}
+    },
+    {
+      "path": "pages/detail",
+      "style": {
+        "navigationBarTitleText": "活动详情",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/record",
+      "style": {
+        "navigationBarTitleText": "劳动记录",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/apply",
+      "style": { "navigationBarTitleText": "申请核对" }
+    },
+    {
+      "path": "pages/my-activities",
+      "style": { "navigationBarTitleText": "我的活动", "enablePullDownRefresh": true }
+    },
+    {
+      "path": "pages/field",
+      "style": { "navigationBarTitleText": "现场管理", "enablePullDownRefresh": true }
+    },
+    {
+      "path": "pages/login",
+      "style": {
+        "navigationBarTitleText": "登录",
+        "enablePullDownRefresh": false
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarBackgroundColor": "#ffffff",
+    "backgroundColor": "#f7faf9"
+  }
+}

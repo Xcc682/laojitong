@@ -1,0 +1,561 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+type completionInput struct {
+	IDs  []string `json:"ids"`
+	Done *bool    `json:"done"`
+	Note string   `json:"note"`
+}
+
+// completion：POST /activities/:id/completion {ids,done,note}
+func (a *App) completion(w *writeCtx) (any, error) {
+	if !w.user.canPublish() {
+		return nil, errForbidden("仅管理员可确认任务完成情况")
+	}
+	id := w.c.Param("id")
+	var in completionInput
+	if err := w.bind(&in); err != nil {
+		return nil, err
+	}
+	if in.Done == nil {
+		return nil, errValidation("done", "缺少 done 字段（true 已完成 / false 未完成）")
+	}
+	ids := uniqueSorted(in.IDs)
+	if len(ids) == 0 {
+		return nil, errValidation("ids", "请至少选择一条记录")
+	}
+	note := strings.TrimSpace(in.Note)
+	if utf8.RuneCountInString(note) > 300 {
+		return nil, errValidation("note", "说明不能超过 300 个字")
+	}
+	if !*in.Done && note == "" {
+		return nil, errValidation("note", "未完成须逐项注明原因")
+	}
+	ctx := w.ctx()
+	if err := a.finalizeDue(ctx, w.tx, w.now); err != nil {
+		return nil, err
+	}
+	if _, err := w.tx.Exec(ctx, `SELECT id FROM activities WHERE id=$1 FOR UPDATE`, id); err != nil {
+		return nil, err
+	}
+	act, err := loadActivity(ctx, w.tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if act == nil || !w.user.manages(act.OwnerID, act.CollegeID) {
+		return nil, errNotFound("活动不存在或无权操作")
+	}
+	if act.Status != "in" && act.Status != "out" && act.Status != "closed" {
+		return nil, errConflict("INVALID_STATE", "仅已开场或已结束的活动可确认任务完成情况", map[string]any{"status": act.Status})
+	}
+	// 按 ID 升序锁定记录
+	lrows, err := w.tx.Query(ctx, `SELECT id FROM records WHERE activity_id=$1 AND id = ANY($2) ORDER BY id FOR UPDATE`, id, ids)
+	if err != nil {
+		return nil, err
+	}
+	var found []string
+	for lrows.Next() {
+		var rid string
+		if err := lrows.Scan(&rid); err != nil {
+			lrows.Close()
+			return nil, err
+		}
+		found = append(found, rid)
+	}
+	lrows.Close()
+	if err := lrows.Err(); err != nil {
+		return nil, err
+	}
+	if len(found) != len(ids) {
+		missing := []string{}
+		set := map[string]bool{}
+		for _, f := range found {
+			set[f] = true
+		}
+		for _, x := range ids {
+			if !set[x] {
+				missing = append(missing, x)
+			}
+		}
+		return nil, errValidation("ids", "以下记录不存在或不属于该活动：%s", strings.Join(missing, "、"))
+	}
+	recs, err := loadRecords(ctx, w.tx, `r.activity_id=$1 AND r.id = ANY($2)`, id, ids)
+	if err != nil {
+		return nil, err
+	}
+	// 先整体校验，任一条不可改则整批不写
+	var conflicts []string
+	for _, r := range recs {
+		switch r.Status {
+		case "active", "exception", "ready", "verified":
+			// verified（已提交学院审核、尚未决定）仍允许带队人更正完成情况
+		default:
+			conflicts = append(conflicts, r.ID)
+		}
+	}
+	if len(conflicts) > 0 {
+		return nil, errConflict("INVALID_STATE", "以下记录已认定、结案或等待学生补充，不能修改完成情况："+strings.Join(conflicts, "、"), map[string]any{"conflicts": conflicts})
+	}
+	comp := "done"
+	action := "带队确认完成"
+	if !*in.Done {
+		comp = "fail"
+		action = "带队标记未完成"
+	}
+	out := make([]map[string]any, 0, len(recs))
+	for _, r := range recs {
+		newNote := r.CompletionNote
+		if *in.Done {
+			if note != "" || newNote == "" {
+				newNote = note
+			}
+		} else {
+			newNote = note
+		}
+		if _, err := w.tx.Exec(ctx, `UPDATE records SET completion=$2, completion_note=$3, updated_at=$4, version=version+1 WHERE id=$1`, r.ID, comp, newNote, w.now); err != nil {
+			return nil, err
+		}
+		hnote := note
+		if hnote == "" && *in.Done {
+			hnote = "任务验收完成"
+		}
+		if err := addHistory(ctx, w.tx, r.ID, w.now, w.user.Name, action, hnote); err != nil {
+			return nil, err
+		}
+		// 活动已结场时，完成情况变化需要重新判定记录状态
+		if act.Status == "closed" && (r.Status == "exception" || r.Status == "ready") {
+			r.Completion, r.CompletionNote = comp, newNote
+			if err := a.reevaluateClosedRecord(ctx, w.tx, act, r, w.user.Name, w.now); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, map[string]any{"id": r.ID, "completion": comp, "version": r.Version + 1})
+	}
+	w.audit("completion_mark", "activity", id, map[string]any{"ids": ids, "done": *in.Done})
+	// 回读记录状态
+	updated, err := loadRecords(ctx, w.tx, `r.activity_id=$1 AND r.id = ANY($2)`, id, ids)
+	if err != nil {
+		return nil, err
+	}
+	res := make([]map[string]any, 0, len(updated))
+	for _, r := range updated {
+		res = append(res, map[string]any{"id": r.ID, "completion": r.Completion, "status": r.Status, "anomaly": r.Anomaly, "suggested": suggestedMinutes(r), "minutes": r.Minutes, "version": r.Version})
+	}
+	return map[string]any{"ok": true, "updated": len(updated), "done": *in.Done, "records": res}, nil
+}
+
+// reevaluateClosedRecord 在活动已结场后，因任务完成情况变化重新判定记录为 ready 或 exception。
+func (a *App) reevaluateClosedRecord(ctx context.Context, tx pgx.Tx, act *ActivityRow, r *RecordRow, actorName string, now time.Time) error {
+	status, anomaly := "ready", ""
+	if act.StartAt == nil || act.EndAt == nil {
+		status, anomaly = "exception", "活动时间缺失"
+	} else {
+		switch {
+		case r.InAt == nil && r.OutAt == nil:
+			anomaly = "缺签到和签退"
+		case r.OutAt == nil:
+			anomaly = "缺签退"
+		case r.InAt == nil:
+			anomaly = "缺签到"
+		default:
+			s, e, ok := EffectiveInterval(*r.InAt, *r.OutAt, *act.StartAt, *act.EndAt, act.ClosedAt)
+			m := 0
+			if ok {
+				m = EffectiveMinutes(s, e)
+			}
+			switch {
+			case m <= 0:
+				anomaly = "有效时长为零"
+			case r.Completion == "fail":
+				anomaly = "未完成任务"
+			case r.Completion != "done":
+				anomaly = "未确认任务完成"
+			default:
+				// 与本人已生效或待认定的其他记录重叠
+				effs, err := loadApprovedAndReadyIntervals(ctx, tx, act, r)
+				if err != nil {
+					return err
+				}
+				for _, o := range effs {
+					if IntervalsOverlap(s, e, o.start, o.end) {
+						anomaly = "与本人已有有效记录时段重叠"
+						break
+					}
+				}
+			}
+		}
+		if anomaly != "" {
+			status = "exception"
+		}
+	}
+	reason := ""
+	note := "任务完成情况更新，进入待认定"
+	if status == "exception" {
+		reason = anomaly
+		note = "任务完成情况更新，重新标记异常：" + anomaly
+		if anomaly == "未完成任务" && r.CompletionNote != "" {
+			note = "任务完成情况更新，标记未完成任务（" + r.CompletionNote + "）"
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE records SET status=$2, anomaly=$3, reason=$4, updated_at=$5, version=version+1 WHERE id=$1`, r.ID, status, anomaly, reason, now); err != nil {
+		return err
+	}
+	return addHistory(ctx, tx, r.ID, now, actorName, "重新判定", note)
+}
+
+// loadApprovedAndReadyIntervals 返回同学期本人其他记录的生效区间（已通过决定、待认定原始扫码、已核实区间）。
+func loadApprovedAndReadyIntervals(ctx context.Context, q DBTX, act *ActivityRow, r *RecordRow) ([]effectiveInterval, error) {
+	out, err := loadEffectiveIntervals(ctx, q, act.TermID, r.StudentID, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(ctx, `SELECT r2.id,r2.status,r2.completion,r2.verified_start,r2.verified_end,tin.server_at,tout.server_at
+		FROM records r2
+		LEFT JOIN attendance_events tin ON tin.record_id=r2.id AND tin.kind='in'
+		LEFT JOIN attendance_events tout ON tout.record_id=r2.id AND tout.kind='out'
+		WHERE r2.student_id=$1 AND r2.term_id=$2 AND r2.id<>$3 AND r2.status IN ('ready','verified','submitted','returned')`, r.StudentID, act.TermID, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, st, comp string
+		var vs, ve, tin, tout pgtype.Timestamptz
+		if err := rows.Scan(&id, &st, &comp, &vs, &ve, &tin, &tout); err != nil {
+			return nil, err
+		}
+		var ivStart, ivEnd *time.Time
+		if comp != "done" {
+			continue
+		}
+		if vs.Valid && ve.Valid {
+			s, e := vs.Time, ve.Time
+			ivStart, ivEnd = &s, &e
+		} else if tin.Valid && tout.Valid {
+			s, e := tin.Time, tout.Time
+			ivStart, ivEnd = &s, &e
+		}
+		if ivStart == nil || ivEnd == nil || act.StartAt == nil || act.EndAt == nil {
+			continue
+		}
+		s, e, ok := EffectiveInterval(*ivStart, *ivEnd, *act.StartAt, *act.EndAt, act.ClosedAt)
+		if ok && EffectiveMinutes(s, e) > 0 {
+			out = append(out, effectiveInterval{recordID: id, start: s, end: e})
+		}
+	}
+	return out, rows.Err()
+}
+
+// ---- 核对单 ----
+
+type caseRow struct {
+	ID, RecordID, State, CreatedBy string
+	Version                        int
+	CreatedAt, UpdatedAt           time.Time
+	ProposedStart, ProposedEnd     *time.Time
+	StudentNote                    string
+	VerifiedStart, VerifiedEnd     *time.Time
+	VerifiedBy                     string
+	VerifiedAt                     *time.Time
+	Evidence                       string
+	ReturnNote, ReturnedBy         string
+	ReturnedAt, ResolvedAt         *time.Time
+	Resolution, ResolutionNote     string
+}
+
+func scanCase(row interface{ Scan(...any) error }) (*caseRow, error) {
+	var c caseRow
+	var ps, pe, vs, ve, va, ra, rea pgtype.Timestamptz
+	err := row.Scan(&c.ID, &c.RecordID, &c.State, &c.Version, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt, &ps, &pe, &c.StudentNote,
+		&vs, &ve, &c.VerifiedBy, &va, &c.Evidence, &c.ReturnNote, &c.ReturnedBy, &ra, &rea, &c.Resolution, &c.ResolutionNote)
+	if err != nil {
+		return nil, err
+	}
+	c.ProposedStart, c.ProposedEnd = tsPtr(ps), tsPtr(pe)
+	c.VerifiedStart, c.VerifiedEnd = tsPtr(vs), tsPtr(ve)
+	c.VerifiedAt, c.ReturnedAt, c.ResolvedAt = tsPtr(va), tsPtr(ra), tsPtr(rea)
+	return &c, nil
+}
+
+const caseCols = `id,record_id,state,version,created_by,created_at,updated_at,proposed_start,proposed_end,student_note,
+	verified_start,verified_end,COALESCE(verified_by,''),verified_at,evidence,return_note,COALESCE(returned_by,''),returned_at,resolved_at,resolution,resolution_note`
+
+func findInflightCase(ctx context.Context, tx pgx.Tx, recordID string) (*caseRow, error) {
+	row := tx.QueryRow(ctx, `SELECT `+caseCols+` FROM cases WHERE record_id=$1 AND state IN ('SUBMITTED','NEEDS_INFO','VERIFIED') FOR UPDATE`, recordID)
+	c, err := scanCase(row)
+	if isNoRows(err) {
+		return nil, nil
+	}
+	return c, err
+}
+
+func addCaseEvent(ctx context.Context, q DBTX, caseID, recordID string, at time.Time, actor *User, action, note string) error {
+	_, err := q.Exec(ctx, `INSERT INTO case_events(case_id,record_id,at,actor_id,actor_name,actor_role,action,note) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+		caseID, recordID, at, actor.ID, actor.Name, actor.Role, action, note)
+	return err
+}
+
+type caseInput struct {
+	Action  string  `json:"action"`
+	StartAt *string `json:"start_at"`
+	EndAt   *string `json:"end_at"`
+	Note    string  `json:"note"`
+	Version *int    `json:"version"`
+}
+
+// caseAction：POST /records/:id/case {action: submit|return|verify, start_at, end_at, note, version}
+func (a *App) caseAction(w *writeCtx) (any, error) {
+	id := w.c.Param("id")
+	var in caseInput
+	if err := w.bind(&in); err != nil {
+		return nil, err
+	}
+	in.Action = strings.TrimSpace(in.Action)
+	in.Note = strings.TrimSpace(in.Note)
+	if in.Action != "submit" && in.Action != "return" && in.Action != "verify" {
+		return nil, errValidation("action", "action 须为 submit、return 或 verify")
+	}
+	if in.Version == nil {
+		return nil, errValidation("version", "缺少版本号 version")
+	}
+	ctx := w.ctx()
+	if err := a.finalizeDue(ctx, w.tx, w.now); err != nil {
+		return nil, err
+	}
+	var activityID string
+	err := w.tx.QueryRow(ctx, `SELECT activity_id FROM records WHERE id=$1`, id).Scan(&activityID)
+	if isNoRows(err) {
+		return nil, errNotFound("记录不存在或无权查看")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if _, err := w.tx.Exec(ctx, `SELECT id FROM records WHERE id=$1 FOR UPDATE`, id); err != nil {
+		return nil, err
+	}
+	r, err := loadRecord(ctx, w.tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if r == nil {
+		return nil, errNotFound("记录不存在或无权查看")
+	}
+	now := w.now
+	switch in.Action {
+	case "submit":
+		if w.user.Role != RoleStudent {
+			return nil, errForbidden("仅学生本人可提交或补充核对申请")
+		}
+		if r.StudentID != w.user.ID {
+			return nil, errNotFound("记录不存在或无权查看")
+		}
+		if *in.Version != r.Version {
+			return nil, errConflict("STALE_VERSION", "记录已被更新，请刷新后重试", map[string]any{"current_version": r.Version})
+		}
+		if r.Status == "active" {
+			return nil, errConflict("INVALID_STATE", "活动尚未结束，暂不能提交核对申请", map[string]any{"status": r.Status})
+		}
+		ps, aerr := parseTimeField("start_at", in.StartAt, a.Loc)
+		if aerr != nil {
+			return nil, aerr
+		}
+		pe, aerr := parseTimeField("end_at", in.EndAt, a.Loc)
+		if aerr != nil {
+			return nil, aerr
+		}
+		if ps == nil {
+			return nil, errValidation("start_at", "请填写预计开始时间")
+		}
+		if pe == nil {
+			return nil, errValidation("end_at", "请填写预计结束时间")
+		}
+		if !ps.Before(*pe) {
+			return nil, errValidation("end_at", "预计结束时间必须晚于预计开始时间")
+		}
+		if n := utf8.RuneCountInString(in.Note); n < 5 || n > 300 {
+			return nil, errValidation("note", "情况说明须为 5–300 个字")
+		}
+		cur, err := findInflightCase(ctx, w.tx, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		if cur != nil && (cur.State == "SUBMITTED" || cur.State == "VERIFIED") {
+			return nil, errConflict("CASE_PENDING", "该记录已有在途核对申请，请等待处理结果", map[string]any{"case_id": cur.ID, "case_state": cur.State})
+		}
+		var caseID string
+		if cur != nil && cur.State == "NEEDS_INFO" {
+			// 补充：复用单号与上一版留存的事件
+			caseID = cur.ID
+			if _, err := w.tx.Exec(ctx, `UPDATE cases SET state='SUBMITTED', proposed_start=$2, proposed_end=$3, student_note=$4, updated_at=$5, version=version+1 WHERE id=$1`,
+				caseID, ps, pe, in.Note, now); err != nil {
+				return nil, err
+			}
+			if err := addCaseEvent(ctx, w.tx, caseID, r.ID, now, w.user, "supplement", in.Note); err != nil {
+				return nil, err
+			}
+		} else {
+			caseID = newID("C")
+			if _, err := w.tx.Exec(ctx, `INSERT INTO cases(id,record_id,state,version,created_by,created_at,updated_at,proposed_start,proposed_end,student_note) VALUES($1,$2,'SUBMITTED',1,$3,$4,$4,$5,$6,$7)`,
+				caseID, r.ID, w.user.ID, now, ps, pe, in.Note); err != nil {
+				return nil, err
+			}
+			if err := addCaseEvent(ctx, w.tx, caseID, r.ID, now, w.user, "submit", in.Note); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := w.tx.Exec(ctx, `UPDATE records SET status='submitted', active_case_id=$2, case_note=$3, proposed_start=$4, proposed_end=$5, reason='', updated_at=$6, version=version+1 WHERE id=$1`,
+			r.ID, caseID, in.Note, ps, pe, now); err != nil {
+			return nil, err
+		}
+		hact := "提交核对申请"
+		if cur != nil {
+			hact = "补充核对申请"
+		}
+		if err := addHistory(ctx, w.tx, r.ID, now, w.user.Name, hact, fmt.Sprintf("单号 %s：预计 %s；说明：%s", caseID, shortRange(*ps, *pe, a.Loc), in.Note)); err != nil {
+			return nil, err
+		}
+		w.audit("case_"+map[bool]string{true: "supplement", false: "submit"}[cur != nil], "record", r.ID, map[string]any{"case_id": caseID})
+		return map[string]any{"ok": true, "id": caseID, "case_id": caseID, "record_id": r.ID, "case_state": "SUBMITTED", "status": "submitted", "version": r.Version + 1}, nil
+
+	case "return":
+		if !w.user.canPublish() && !w.user.canAudit() {
+			return nil, errForbidden("仅管理员可退回核对申请")
+		}
+		if w.user.Role == RoleHost && r.ActivityOwnerID != w.user.ID {
+			return nil, errNotFound("记录不存在或无权操作")
+		}
+		if w.user.canAudit() && r.CollegeID != w.user.CollegeID {
+			return nil, errNotFound("记录不存在或无权操作")
+		}
+		if *in.Version != r.Version {
+			return nil, errConflict("STALE_VERSION", "记录已被更新，请刷新后重试", map[string]any{"current_version": r.Version})
+		}
+		if in.Note == "" {
+			return nil, errValidation("note", "请填写退回原因")
+		}
+		if utf8.RuneCountInString(in.Note) > 300 {
+			return nil, errValidation("note", "退回原因不能超过 300 个字")
+		}
+		cur, err := findInflightCase(ctx, w.tx, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		if cur == nil {
+			return nil, errConflict("INVALID_STATE", "当前没有可退回的在途核对申请", nil)
+		}
+		if w.user.Role == RoleHost && cur.State != "SUBMITTED" {
+			return nil, errConflict("INVALID_STATE", "仅待带队核实的申请可由带队人退回", map[string]any{"case_state": cur.State})
+		}
+		if w.user.canAudit() && cur.State == "NEEDS_INFO" {
+			return nil, errConflict("INVALID_STATE", "该申请已退回待学生补充，无需重复退回", map[string]any{"case_state": cur.State})
+		}
+		if w.user.canAudit() && cur.State == "SUBMITTED" {
+			// 审核人可退回未经带队核实的申请，交回学生补充
+		}
+		if _, err := w.tx.Exec(ctx, `UPDATE cases SET state='NEEDS_INFO', return_note=$2, returned_by=$3, returned_at=$4, updated_at=$4, version=version+1 WHERE id=$1`,
+			cur.ID, in.Note, w.user.Name, now); err != nil {
+			return nil, err
+		}
+		if err := addCaseEvent(ctx, w.tx, cur.ID, r.ID, now, w.user, "return", in.Note); err != nil {
+			return nil, err
+		}
+		if _, err := w.tx.Exec(ctx, `UPDATE records SET status='returned', reason=$2, updated_at=$3, version=version+1 WHERE id=$1`, r.ID, in.Note, now); err != nil {
+			return nil, err
+		}
+		if err := addHistory(ctx, w.tx, r.ID, now, w.user.Name, "退回补充", in.Note); err != nil {
+			return nil, err
+		}
+		w.audit("case_return", "record", r.ID, map[string]any{"case_id": cur.ID, "note": in.Note})
+		return map[string]any{"ok": true, "id": cur.ID, "case_id": cur.ID, "record_id": r.ID, "case_state": "NEEDS_INFO", "status": "returned", "version": r.Version + 1}, nil
+
+	case "verify":
+		if !w.user.canPublish() {
+			return nil, errForbidden("仅管理员可填写核实意见")
+		}
+		if !w.user.manages(r.ActivityOwnerID, r.CollegeID) {
+			return nil, errNotFound("记录不存在或无权操作")
+		}
+		if *in.Version != r.Version {
+			return nil, errConflict("STALE_VERSION", "记录已被更新，请刷新后重试", map[string]any{"current_version": r.Version})
+		}
+		if r.Status == "active" {
+			return nil, errConflict("INVALID_STATE", "活动尚未结束，无需填写核实意见", map[string]any{"status": r.Status})
+		}
+		if r.Status == "verified" {
+			return nil, errConflict("INVALID_STATE", "该记录已提交学院审核，请等待审核结果", map[string]any{"status": r.Status})
+		}
+		vs, aerr := parseTimeField("start_at", in.StartAt, a.Loc)
+		if aerr != nil {
+			return nil, aerr
+		}
+		ve, aerr := parseTimeField("end_at", in.EndAt, a.Loc)
+		if aerr != nil {
+			return nil, aerr
+		}
+		if vs == nil {
+			return nil, errValidation("start_at", "请填写核实的实际开始时间")
+		}
+		if ve == nil {
+			return nil, errValidation("end_at", "请填写核实的实际结束时间")
+		}
+		if !vs.Before(*ve) {
+			return nil, errValidation("end_at", "核实结束时间必须晚于核实开始时间")
+		}
+		if r.ActStart != nil && localDate(*vs, a.Loc) != localDate(*r.ActStart, a.Loc) {
+			return nil, errValidation("start_at", "核实时段须在活动当日（%s）内", localDate(*r.ActStart, a.Loc))
+		}
+		if r.ActEnd != nil && localDate(*ve, a.Loc) != localDate(*r.ActEnd, a.Loc) {
+			return nil, errValidation("end_at", "核实时段须在活动当日（%s）内", localDate(*r.ActEnd, a.Loc))
+		}
+		if in.Note == "" {
+			return nil, errValidation("note", "请填写核实依据（如分组表、工具归还单、现场见证）")
+		}
+		if utf8.RuneCountInString(in.Note) > 300 {
+			return nil, errValidation("note", "核实依据不能超过 300 个字")
+		}
+		cur, err := findInflightCase(ctx, w.tx, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		var caseID string
+		if cur != nil {
+			caseID = cur.ID
+			if _, err := w.tx.Exec(ctx, `UPDATE cases SET state='VERIFIED', verified_start=$2, verified_end=$3, verified_by=$4, verified_at=$5, evidence=$6, updated_at=$5, version=version+1 WHERE id=$1`,
+				caseID, vs, ve, w.user.Name, now, in.Note); err != nil {
+				return nil, err
+			}
+			if err := addCaseEvent(ctx, w.tx, caseID, r.ID, now, w.user, "verify", in.Note); err != nil {
+				return nil, err
+			}
+		} else {
+			caseID = newID("C")
+			if _, err := w.tx.Exec(ctx, `INSERT INTO cases(id,record_id,state,version,created_by,created_at,updated_at,verified_start,verified_end,verified_by,verified_at,evidence) VALUES($1,$2,'VERIFIED',1,$3,$4,$4,$5,$6,$7,$4,$8)`,
+				caseID, r.ID, w.user.ID, now, vs, ve, w.user.Name, in.Note); err != nil {
+				return nil, err
+			}
+			if err := addCaseEvent(ctx, w.tx, caseID, r.ID, now, w.user, "verify", in.Note); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := w.tx.Exec(ctx, `UPDATE records SET status='verified', active_case_id=$2, verified_start=$3, verified_end=$4, evidence=$5, reason='', updated_at=$6, version=version+1 WHERE id=$1`,
+			r.ID, caseID, vs, ve, in.Note, now); err != nil {
+			return nil, err
+		}
+		if err := addHistory(ctx, w.tx, r.ID, now, w.user.Name, "填写核实意见", fmt.Sprintf("核实实际时段 %s；依据：%s", shortRange(*vs, *ve, a.Loc), in.Note)); err != nil {
+			return nil, err
+		}
+		w.audit("case_verify", "record", r.ID, map[string]any{"case_id": caseID})
+		return map[string]any{"ok": true, "id": caseID, "case_id": caseID, "record_id": r.ID, "case_state": "VERIFIED", "status": "verified", "version": r.Version + 1}, nil
+	}
+	return nil, errValidation("action", "不支持的操作")
+}

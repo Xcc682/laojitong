@@ -1,0 +1,33 @@
+{
+  "name": "劳纪通",
+  "appid": "__UNI__LAOJITONG",
+  "versionName": "1.0.0",
+  "versionCode": "100",
+  "transformPx": false,
+  "mp-weixin": {
+    "appid": "wxa117629e3480e0db",
+    "libVersion": "3.17.4",
+    "setting": {
+      "urlCheck": false,
+      "compileHotReLoad": false,
+      "es6": true,
+      "minified": true
+    },
+    "usingComponents": true,
+    "requiredPrivateInfos": ["getLocation"],
+    "permission": {
+      "scope.userLocation": {
+        "desc": "签到、签退时核验你是否在活动现场，不持续追踪"
+      }
+    }
+  },
+  "h5": {
+    "router": {
+      "mode": "hash"
+    }
+  },
+  "vueVersion": "3",
+  "uniStatistics": {
+    "enable": false
+  }
+}

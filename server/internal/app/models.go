@@ -1,0 +1,655 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+// ActivityRow 是 activities 表的一行及其展示所需的关联信息。
+type ActivityRow struct {
+	ID, TermID, CollegeID, OwnerID, OwnerName, CollegeName                   string
+	Leaders                                                                  []ActivityLeader
+	Title, Campus, Place, Task, Standard, Notes                              string
+	Capacity                                                                 int
+	SignupStart, StartAt, EndAt, Deadline, ClosedAt, OpenedAt, SwitchedOutAt *time.Time
+	Status, Reason                                                           string
+	CreatedAt, UpdatedAt                                                     time.Time
+	Version                                                                  int
+	GeoLat, GeoLng                                                           *float64
+	GeoRadiusM                                                               int
+	AttendanceMode                                                           string
+}
+
+const activityCols = `a.id,a.term_id,a.college_id,a.owner_id,COALESCE(ou.name,''),COALESCE(col.name,''),a.title,a.campus,a.place,a.task,a.standard,a.notes,a.capacity,
+	a.signup_start,a.start_at,a.end_at,a.deadline,a.closed_at,a.opened_at,a.switched_out_at,a.status,a.reason,a.created_at,a.updated_at,a.version,a.geo_lat,a.geo_lng,a.geo_radius_m,COALESCE(a.attendance_mode,'code'),COALESCE((
+    SELECT jsonb_agg(jsonb_build_object('id',u.id,'name',u.name,'account',u.account) ORDER BY u.id)
+    FROM activity_leaders al JOIN users u ON u.id=al.student_id WHERE al.activity_id=a.id
+  ),'[]'::jsonb)`
+
+func scanActivity(row interface{ Scan(...any) error }) (*ActivityRow, error) {
+	var a ActivityRow
+	var signupStart, startAt, endAt, deadline, closedAt, openedAt, sw pgtype.Timestamptz
+	var lat, lng pgtype.Float8
+	err := row.Scan(&a.ID, &a.TermID, &a.CollegeID, &a.OwnerID, &a.OwnerName, &a.CollegeName, &a.Title, &a.Campus, &a.Place, &a.Task, &a.Standard, &a.Notes, &a.Capacity,
+		&signupStart, &startAt, &endAt, &deadline, &closedAt, &openedAt, &sw, &a.Status, &a.Reason, &a.CreatedAt, &a.UpdatedAt, &a.Version, &lat, &lng, &a.GeoRadiusM, &a.AttendanceMode, &a.Leaders)
+	if err != nil {
+		return nil, err
+	}
+	a.SignupStart, a.StartAt, a.EndAt, a.Deadline, a.ClosedAt, a.OpenedAt, a.SwitchedOutAt = tsPtr(signupStart), tsPtr(startAt), tsPtr(endAt), tsPtr(deadline), tsPtr(closedAt), tsPtr(openedAt), tsPtr(sw)
+	a.GeoLat, a.GeoLng = f8Ptr(lat), f8Ptr(lng)
+	a.AttendanceMode = attendanceModeOf(a.AttendanceMode)
+	return &a, nil
+}
+
+// attendanceModeOf 归一化现场核验方式：qr=动态二维码，code=6 位现场码；缺省为 code。
+func attendanceModeOf(mode string) string {
+	if strings.TrimSpace(mode) == "qr" {
+		return "qr"
+	}
+	return "code"
+}
+
+func f8Ptr(f pgtype.Float8) *float64 {
+	if !f.Valid {
+		return nil
+	}
+	v := f.Float64
+	return &v
+}
+
+func tsPtr(t pgtype.Timestamptz) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	v := t.Time
+	return &v
+}
+
+const activityFrom = `FROM activities a LEFT JOIN users ou ON ou.id=a.owner_id LEFT JOIN colleges col ON col.id=a.college_id`
+
+func loadActivity(ctx context.Context, q DBTX, id string) (*ActivityRow, error) {
+	row := q.QueryRow(ctx, `SELECT `+activityCols+` `+activityFrom+` WHERE a.id=$1`, id)
+	a, err := scanActivity(row)
+	if isNoRows(err) {
+		return nil, nil
+	}
+	return a, err
+}
+
+func listActivities(ctx context.Context, q DBTX, where string, args ...any) ([]*ActivityRow, error) {
+	rows, err := q.Query(ctx, `SELECT `+activityCols+` `+activityFrom+` WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*ActivityRow
+	for rows.Next() {
+		a, err := scanActivity(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// activeEnrollmentCount 返回活动当前有效报名人数。
+func activeEnrollmentCount(ctx context.Context, q DBTX, activityID string) (int, error) {
+	var n int
+	err := q.QueryRow(ctx, `SELECT count(*) FROM enrollments WHERE activity_id=$1 AND state='active'`, activityID).Scan(&n)
+	return n, err
+}
+
+// enrollmentStateOf 返回某学生在某活动中的最新报名状态（无报名返回空串）。
+func enrollmentStateOf(ctx context.Context, q DBTX, activityID, studentID string) (string, error) {
+	var st string
+	err := q.QueryRow(ctx, `SELECT state FROM enrollments WHERE activity_id=$1 AND student_id=$2`, activityID, studentID).Scan(&st)
+	if isNoRows(err) {
+		return "", nil
+	}
+	return st, err
+}
+
+func activityVisibleTo(a *ActivityRow, u *User) bool {
+	switch u.Role {
+	case RoleHost:
+		return a.OwnerID == u.ID
+	case RoleAdmin:
+		return a.CollegeID == u.CollegeID
+	case RoleAudit:
+		return a.CollegeID == u.CollegeID && a.Status != "draft"
+	case RoleStudent:
+		return a.CollegeID == u.CollegeID && a.Status != "draft"
+	}
+	return false
+}
+
+// buildActivityJSON 输出契约中的 Activity 结构，并附带少量只读派生字段。
+func buildActivityJSON(a *ActivityRow, viewer *User, count int, enrollState string, now time.Time, loc *time.Location) map[string]any {
+	joined := viewer != nil && viewer.Role == RoleStudent && enrollState == "active"
+	var es any
+	if enrollState != "" {
+		es = enrollState
+	}
+	pendingClose := a.Status == "published" && a.StartAt != nil && !now.Before(*a.StartAt)
+	out := map[string]any{
+		"id":               a.ID,
+		"title":            a.Title,
+		"campus":           a.Campus,
+		"place":            a.Place,
+		"task":             a.Task,
+		"standard":         a.Standard,
+		"notes":            a.Notes,
+		"capacity":         a.Capacity,
+		"start_at":         FormatTimePtr(a.StartAt, loc),
+		"end_at":           FormatTimePtr(a.EndAt, loc),
+		"signup_start":     FormatTimePtr(a.SignupStart, loc),
+		"deadline":         FormatTimePtr(a.Deadline, loc),
+		"status":           a.Status,
+		"count":            count,
+		"joined":           joined,
+		"version":          a.Version,
+		"reason":           a.Reason,
+		"closed_at":        FormatTimePtr(a.ClosedAt, loc),
+		"owner_id":         a.OwnerID,
+		"owner_name":       a.OwnerName,
+		"college_id":       a.CollegeID,
+		"college_name":     a.CollegeName,
+		"term_id":          a.TermID,
+		"pending_close":    pendingClose,
+		"enrollment_state": es,
+		"geo_radius_m":     a.GeoRadiusM,
+		"attendance_mode":  attendanceModeOf(a.AttendanceMode),
+	}
+	if viewer != nil && viewer.Role == RoleStudent {
+		out["leading"] = a.isLeader(viewer.ID)
+	}
+	if viewer == nil || viewer.Role != RoleStudent {
+		names := make([]string, 0, len(a.Leaders))
+		for _, leader := range a.Leaders {
+			names = append(names, leader.Name)
+		}
+		out["leader_name"] = strings.Join(names, "、")
+		if viewer != nil && viewer.canPublish() {
+			out["leaders"] = a.Leaders
+		}
+		// 精确场地坐标只对带队人与学院审核人可见；学生端只需知道围栏半径。
+		out["geo_lat"] = a.GeoLat
+		out["geo_lng"] = a.GeoLng
+	}
+	return out
+}
+
+// RecordRow 是 records 表的一行及展示所需的关联信息。
+type RecordRow struct {
+	ID, ActivityID, StudentID, TermID                         string
+	Status, Completion, CompletionNote                        string
+	Anomaly, CaseNote                                         string
+	ProposedStart, ProposedEnd                                *time.Time
+	VerifiedStart, VerifiedEnd                                *time.Time
+	Evidence, Reason                                          string
+	ActiveCaseID, CurrentDecisionID                           string
+	Minutes, Revision, Version                                int
+	CreatedAt, UpdatedAt                                      time.Time
+	StudentName, ClassName, ClassID                           string
+	ActivityTitle, ActivityStatus, ActivityOwnerID, CollegeID string
+	ActStart, ActEnd, ClosedAt                                *time.Time
+	InAt, OutAt                                               *time.Time
+	DecAction, DecSource                                      string
+	DecStart, DecEnd                                          *time.Time
+	DecMinutes                                                int
+	LastCaseID, LastCaseState                                 string
+	History                                                   []HistoryEntry
+	InGeo, OutGeo                                             *EventGeo
+	ActGeoRadiusM                                             int
+	GeoRejections                                             []GeoRejection
+}
+
+// EventGeo 是一次成功考勤事件上留存的定位校验结果（原始经纬度仅存库，不随 state 返回）。
+type EventGeo struct {
+	Status    string
+	Lat, Lng  *float64
+	AccuracyM *float64
+	DistanceM *float64
+}
+
+// GeoRejection 是一次被服务端拦截的定位/设备校验尝试。
+type GeoRejection struct {
+	At        time.Time
+	Kind      string
+	Result    string
+	DistanceM *float64
+	AccuracyM *float64
+}
+
+type HistoryEntry struct {
+	At     time.Time
+	Actor  string
+	Action string
+	Note   string
+}
+
+const recordCols = `r.id,r.activity_id,r.student_id,r.term_id,r.status,r.completion,r.completion_note,r.anomaly,r.case_note,
+	r.proposed_start,r.proposed_end,r.verified_start,r.verified_end,r.evidence,r.reason,
+	COALESCE(r.active_case_id,''),COALESCE(r.current_decision_id,''),r.minutes,r.revision,r.created_at,r.updated_at,r.version,
+	u.name,COALESCE(c.name,''),COALESCE(u.class_id,''),
+	a.title,a.status,a.owner_id,a.college_id,a.start_at,a.end_at,a.closed_at,
+	tin.server_at,tout.server_at,
+	COALESCE(d.action,''),COALESCE(d.source,''),d.start_at,d.end_at,COALESCE(d.minutes,0),
+	COALESCE(lc.id,''),COALESCE(lc.state,''),
+	tin.lat,tin.lng,tin.accuracy_m,tin.distance_m,COALESCE(tin.geo_status,''),
+	tout.lat,tout.lng,tout.accuracy_m,tout.distance_m,COALESCE(tout.geo_status,''),
+	a.geo_radius_m`
+
+const recordFrom = `FROM records r
+	JOIN users u ON u.id=r.student_id
+	LEFT JOIN classes c ON c.id=u.class_id
+	JOIN activities a ON a.id=r.activity_id
+	LEFT JOIN attendance_events tin ON tin.record_id=r.id AND tin.kind='in'
+	LEFT JOIN attendance_events tout ON tout.record_id=r.id AND tout.kind='out'
+	LEFT JOIN decisions d ON d.id=r.current_decision_id
+	LEFT JOIN LATERAL (SELECT cs.id, cs.state FROM cases cs WHERE cs.record_id=r.id ORDER BY cs.created_at DESC, cs.id DESC LIMIT 1) lc ON true`
+
+func scanRecord(row interface{ Scan(...any) error }) (*RecordRow, error) {
+	var r RecordRow
+	var ps, pe, vs, ve, as, ae, ca, tin, tout, ds, de pgtype.Timestamptz
+	var inLat, inLng, inAcc, inDist, outLat, outLng, outAcc, outDist pgtype.Float8
+	var inGeo, outGeo string
+	err := row.Scan(&r.ID, &r.ActivityID, &r.StudentID, &r.TermID, &r.Status, &r.Completion, &r.CompletionNote, &r.Anomaly, &r.CaseNote,
+		&ps, &pe, &vs, &ve, &r.Evidence, &r.Reason,
+		&r.ActiveCaseID, &r.CurrentDecisionID, &r.Minutes, &r.Revision, &r.CreatedAt, &r.UpdatedAt, &r.Version,
+		&r.StudentName, &r.ClassName, &r.ClassID,
+		&r.ActivityTitle, &r.ActivityStatus, &r.ActivityOwnerID, &r.CollegeID, &as, &ae, &ca,
+		&tin, &tout,
+		&r.DecAction, &r.DecSource, &ds, &de, &r.DecMinutes,
+		&r.LastCaseID, &r.LastCaseState,
+		&inLat, &inLng, &inAcc, &inDist, &inGeo,
+		&outLat, &outLng, &outAcc, &outDist, &outGeo,
+		&r.ActGeoRadiusM)
+	if err != nil {
+		return nil, err
+	}
+	r.ProposedStart, r.ProposedEnd, r.VerifiedStart, r.VerifiedEnd = tsPtr(ps), tsPtr(pe), tsPtr(vs), tsPtr(ve)
+	r.ActStart, r.ActEnd, r.ClosedAt = tsPtr(as), tsPtr(ae), tsPtr(ca)
+	r.InAt, r.OutAt = tsPtr(tin), tsPtr(tout)
+	r.DecStart, r.DecEnd = tsPtr(ds), tsPtr(de)
+	r.InGeo = &EventGeo{Status: eventGeoStatus(inGeo), Lat: f8Ptr(inLat), Lng: f8Ptr(inLng), AccuracyM: f8Ptr(inAcc), DistanceM: f8Ptr(inDist)}
+	r.OutGeo = &EventGeo{Status: eventGeoStatus(outGeo), Lat: f8Ptr(outLat), Lng: f8Ptr(outLng), AccuracyM: f8Ptr(outAcc), DistanceM: f8Ptr(outDist)}
+	r.History = []HistoryEntry{}
+	r.GeoRejections = []GeoRejection{}
+	return &r, nil
+}
+
+func loadRecord(ctx context.Context, q DBTX, id string) (*RecordRow, error) {
+	row := q.QueryRow(ctx, `SELECT `+recordCols+` `+recordFrom+` WHERE r.id=$1`, id)
+	r, err := scanRecord(row)
+	if isNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	r.History, err = loadHistory(ctx, q, []string{r.ID})
+	if err != nil {
+		return nil, err
+	}
+	rej, err := loadGeoRejectionsMap(ctx, q, []string{r.ID})
+	if err != nil {
+		return nil, err
+	}
+	if r.GeoRejections = rej[r.ID]; r.GeoRejections == nil {
+		r.GeoRejections = []GeoRejection{}
+	}
+	return r, nil
+}
+
+func loadRecords(ctx context.Context, q DBTX, where string, args ...any) ([]*RecordRow, error) {
+	rows, err := q.Query(ctx, `SELECT `+recordCols+` `+recordFrom+` WHERE `+where+` ORDER BY r.created_at, r.id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	var list []*RecordRow
+	for rows.Next() {
+		r, err := scanRecord(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		list = append(list, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return list, nil
+	}
+	ids := make([]string, len(list))
+	for i, r := range list {
+		ids[i] = r.ID
+	}
+	hm, err := loadHistoryMap(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	rejMap, err := loadGeoRejectionsMap(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range list {
+		if h, ok := hm[r.ID]; ok {
+			r.History = h
+		}
+		if rj, ok := rejMap[r.ID]; ok {
+			r.GeoRejections = rj
+		} else {
+			r.GeoRejections = []GeoRejection{}
+		}
+	}
+	return list, nil
+}
+
+func eventGeoStatus(s string) string {
+	if s == "" {
+		return "unrecorded"
+	}
+	return s
+}
+
+// loadGeoRejectionsMap 按记录加载定位/设备校验被拦截的尝试（新到旧）。
+func loadGeoRejectionsMap(ctx context.Context, q DBTX, ids []string) (map[string][]GeoRejection, error) {
+	out := map[string][]GeoRejection{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `SELECT record_id,at,kind,result,distance_m,accuracy_m FROM geo_rejections WHERE record_id = ANY($1) ORDER BY at DESC, id DESC`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var rid string
+		var g GeoRejection
+		var dist, acc pgtype.Float8
+		if err := rows.Scan(&rid, &g.At, &g.Kind, &g.Result, &dist, &acc); err != nil {
+			return nil, err
+		}
+		g.DistanceM, g.AccuracyM = f8Ptr(dist), f8Ptr(acc)
+		out[rid] = append(out[rid], g)
+	}
+	return out, rows.Err()
+}
+
+func eventGeoJSON(g *EventGeo, radiusM int) any {
+	if g == nil {
+		return nil
+	}
+	m := map[string]any{"status": g.Status, "radius_m": radiusM}
+	if g.DistanceM != nil {
+		m["distance_m"] = round1(*g.DistanceM)
+	}
+	if g.AccuracyM != nil {
+		m["accuracy_m"] = round1(*g.AccuracyM)
+	}
+	return m
+}
+
+func loadHistory(ctx context.Context, q DBTX, ids []string) ([]HistoryEntry, error) {
+	m, err := loadHistoryMap(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return []HistoryEntry{}, nil
+	}
+	if h, ok := m[ids[0]]; ok {
+		return h, nil
+	}
+	return []HistoryEntry{}, nil
+}
+
+func loadHistoryMap(ctx context.Context, q DBTX, ids []string) (map[string][]HistoryEntry, error) {
+	out := map[string][]HistoryEntry{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `SELECT record_id,at,actor,action,note FROM record_history WHERE record_id = ANY($1) ORDER BY id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var rid string
+		var h HistoryEntry
+		if err := rows.Scan(&rid, &h.At, &h.Actor, &h.Action, &h.Note); err != nil {
+			return nil, err
+		}
+		out[rid] = append(out[rid], h)
+	}
+	return out, rows.Err()
+}
+
+// suggestedMinutes 计算记录当前的“建议分钟”（按核实区间优先、原始扫码其次，需已完成）。
+func suggestedMinutes(r *RecordRow) int {
+	if r.Status == "active" || r.Status == "rejected" {
+		return 0
+	}
+	if r.Completion != "done" || r.ActStart == nil || r.ActEnd == nil {
+		return 0
+	}
+	if r.VerifiedStart != nil && r.VerifiedEnd != nil {
+		s, e, ok := EffectiveInterval(*r.VerifiedStart, *r.VerifiedEnd, *r.ActStart, *r.ActEnd, r.ClosedAt)
+		if !ok {
+			return 0
+		}
+		return EffectiveMinutes(s, e)
+	}
+	if r.InAt != nil && r.OutAt != nil {
+		s, e, ok := EffectiveInterval(*r.InAt, *r.OutAt, *r.ActStart, *r.ActEnd, r.ClosedAt)
+		if !ok {
+			return 0
+		}
+		return EffectiveMinutes(s, e)
+	}
+	return 0
+}
+
+func buildRecordJSON(r *RecordRow, loc *time.Location) map[string]any {
+	hist := make([]map[string]any, 0, len(r.History))
+	for _, h := range r.History {
+		hist = append(hist, map[string]any{
+			"at":     FormatTime(h.At, loc),
+			"actor":  h.Actor,
+			"action": h.Action,
+			"note":   h.Note,
+		})
+	}
+	caseID := r.ActiveCaseID
+	if caseID == "" {
+		caseID = r.LastCaseID
+	}
+	var caseIDVal any
+	if caseID != "" {
+		caseIDVal = caseID
+	}
+	var decIDVal any
+	if r.CurrentDecisionID != "" {
+		decIDVal = r.CurrentDecisionID
+	}
+	timeSource := ""
+	if r.DecAction == "approve" {
+		timeSource = r.DecSource
+	}
+	rejs := make([]map[string]any, 0, minInt(len(r.GeoRejections), 5))
+	for i, g := range r.GeoRejections {
+		if i >= 5 {
+			break
+		}
+		item := map[string]any{"at": FormatTime(g.At, loc), "kind": g.Kind, "result": g.Result}
+		if g.DistanceM != nil {
+			item["distance_m"] = round1(*g.DistanceM)
+		}
+		if g.AccuracyM != nil {
+			item["accuracy_m"] = round1(*g.AccuracyM)
+		}
+		rejs = append(rejs, item)
+	}
+	var geoIn, geoOut any
+	if r.InAt != nil {
+		geoIn = eventGeoJSON(r.InGeo, r.ActGeoRadiusM)
+	}
+	if r.OutAt != nil {
+		geoOut = eventGeoJSON(r.OutGeo, r.ActGeoRadiusM)
+	}
+	return map[string]any{
+		"id":                  r.ID,
+		"activity_id":         r.ActivityID,
+		"geo_in":              geoIn,
+		"geo_out":             geoOut,
+		"geo_radius_m":        r.ActGeoRadiusM,
+		"geo_rejections":      rejs,
+		"geo_rejection_count": len(r.GeoRejections),
+		"student_id":          r.StudentID,
+		"name":                r.StudentName,
+		"class_name":          r.ClassName,
+		"in_at":               FormatTimePtr(r.InAt, loc),
+		"out_at":              FormatTimePtr(r.OutAt, loc),
+		"completion":          r.Completion,
+		"completion_note":     r.CompletionNote,
+		"status":              r.Status,
+		"suggested":           suggestedMinutes(r),
+		"minutes":             r.Minutes,
+		"version":             r.Version,
+		"case_note":           r.CaseNote,
+		"proposed_start":      FormatTimePtr(r.ProposedStart, loc),
+		"proposed_end":        FormatTimePtr(r.ProposedEnd, loc),
+		"verified_start":      FormatTimePtr(r.VerifiedStart, loc),
+		"verified_end":        FormatTimePtr(r.VerifiedEnd, loc),
+		"evidence":            r.Evidence,
+		"reason":              r.Reason,
+		"history":             hist,
+		"anomaly":             r.Anomaly,
+		"activity_title":      r.ActivityTitle,
+		"activity_status":     r.ActivityStatus,
+		"case_id":             caseIDVal,
+		"case_state":          r.LastCaseState,
+		"decision_id":         decIDVal,
+		"revision":            r.Revision,
+		"effective_start":     FormatTimePtr(r.DecStart, loc),
+		"effective_end":       FormatTimePtr(r.DecEnd, loc),
+		"time_source":         timeSource,
+		"activity_start_at":   FormatTimePtr(r.ActStart, loc),
+		"activity_end_at":     FormatTimePtr(r.ActEnd, loc),
+	}
+}
+
+// StudentRow 是名册中的一名学生及其本学期学分状态。
+type StudentRow struct {
+	ID, Name, ClassName, ClassID, Account string
+	Minutes                               int
+	Credit                                string
+	Version                               int
+	CreditHundredths                      int
+	TermID                                string
+}
+
+func buildStudentJSON(s *StudentRow) map[string]any {
+	return map[string]any{
+		"id":         s.ID,
+		"name":       s.Name,
+		"class_name": s.ClassName,
+		"minutes":    s.Minutes,
+		"credit":     s.Credit,
+		"version":    s.Version,
+	}
+}
+
+func loadRosterStudents(ctx context.Context, q DBTX, termID, collegeID string) ([]*StudentRow, error) {
+	rows, err := q.Query(ctx, `SELECT u.id,u.name,COALESCE(c.name,''),COALESCE(u.class_id,''),
+		COALESCE(st.minutes_total,0),COALESCE(st.credit_state,'below'),COALESCE(st.version,1),COALESCE(st.credit_hundredths,0),$1,u.account
+		FROM users u
+		LEFT JOIN classes c ON c.id=u.class_id
+		LEFT JOIN students_term st ON st.student_id=u.id AND st.term_id=$1
+		WHERE u.role='student' AND u.college_id=$2
+		ORDER BY c.sort NULLS LAST, u.class_id, u.id`, termID, collegeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*StudentRow
+	for rows.Next() {
+		var s StudentRow
+		if err := rows.Scan(&s.ID, &s.Name, &s.ClassName, &s.ClassID, &s.Minutes, &s.Credit, &s.Version, &s.CreditHundredths, &s.TermID, &s.Account); err != nil {
+			return nil, err
+		}
+		out = append(out, &s)
+	}
+	return out, rows.Err()
+}
+
+func loadStudentsByEnrollment(ctx context.Context, q DBTX, termID, hostID string) ([]*StudentRow, error) {
+	rows, err := q.Query(ctx, `SELECT DISTINCT u.id,u.name,COALESCE(c.name,''),COALESCE(u.class_id,''),
+		COALESCE(st.minutes_total,0),COALESCE(st.credit_state,'below'),COALESCE(st.version,1),COALESCE(st.credit_hundredths,0),$1
+		FROM users u
+		JOIN enrollments e ON e.student_id=u.id AND e.state='active'
+		JOIN activities a ON a.id=e.activity_id
+		LEFT JOIN classes c ON c.id=u.class_id
+		LEFT JOIN students_term st ON st.student_id=u.id AND st.term_id=$1
+		WHERE a.owner_id=$2 AND a.term_id=$1 AND u.role='student'
+		ORDER BY 4, 1`, termID, hostID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*StudentRow
+	for rows.Next() {
+		var s StudentRow
+		if err := rows.Scan(&s.ID, &s.Name, &s.ClassName, &s.ClassID, &s.Minutes, &s.Credit, &s.Version, &s.CreditHundredths, &s.TermID); err != nil {
+			return nil, err
+		}
+		out = append(out, &s)
+	}
+	return out, rows.Err()
+}
+
+func loadStudentRow(ctx context.Context, q DBTX, termID, studentID string) (*StudentRow, error) {
+	var s StudentRow
+	err := q.QueryRow(ctx, `SELECT u.id,u.name,COALESCE(c.name,''),COALESCE(u.class_id,''),
+		COALESCE(st.minutes_total,0),COALESCE(st.credit_state,'below'),COALESCE(st.version,1),COALESCE(st.credit_hundredths,0),$1
+		FROM users u LEFT JOIN classes c ON c.id=u.class_id
+		LEFT JOIN students_term st ON st.student_id=u.id AND st.term_id=$1
+		WHERE u.id=$2 AND u.role='student'`, termID, studentID).
+		Scan(&s.ID, &s.Name, &s.ClassName, &s.ClassID, &s.Minutes, &s.Credit, &s.Version, &s.CreditHundredths, &s.TermID)
+	if isNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+// recordVisibleTo 根据角色判断记录可见性。
+func recordVisibleTo(r *RecordRow, u *User) bool {
+	switch u.Role {
+	case RoleStudent:
+		return r.StudentID == u.ID
+	case RoleHost:
+		return r.ActivityOwnerID == u.ID
+	case RoleAudit, RoleAdmin:
+		return r.CollegeID == u.CollegeID
+	}
+	return false
+}
+
+func placeholders(n int) string {
+	parts := make([]string, n)
+	for i := range parts {
+		parts[i] = fmt.Sprintf("$%d", i+1)
+	}
+	return strings.Join(parts, ",")
+}

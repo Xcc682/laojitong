@@ -1,0 +1,27 @@
+{
+  "name": "laoji-mini",
+  "private": true,
+  "scripts": {
+    "dev": "uni -p h5 --host 127.0.0.1",
+    "dev:mp-weixin": "uni -p mp-weixin",
+    "build": "node scripts/build-mp.mjs",
+    "build:h5": "uni build -p h5"
+  },
+  "dependencies": {
+    "@dcloudio/uni-app": "3.0.0-5030920261208001",
+    "@dcloudio/uni-components": "3.0.0-5030920261208001",
+    "@dcloudio/uni-h5": "3.0.0-5030920261208001",
+    "@dcloudio/uni-mp-weixin": "3.0.0-5030920261208001",
+    "@dcloudio/uni-ui": "^1.5.7",
+    "dayjs": "^1.11.13",
+    "jsqr": "^1.4.0",
+    "qrcode-generator": "^1.4.4",
+    "vue": "3.4.21"
+  },
+  "devDependencies": {
+    "@dcloudio/types": "3.4.31",
+    "@dcloudio/vite-plugin-uni": "3.0.0-5030920261208001",
+    "sass": "1.77.8",
+    "vite": "5.2.8"
+  }
+}

@@ -1,0 +1,394 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+const schemaSQL = `
+CREATE TABLE IF NOT EXISTS meta (
+  key text PRIMARY KEY,
+  value text NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS terms (
+  id text PRIMARY KEY,
+  name text NOT NULL,
+  start_date date NOT NULL,
+  end_date date NOT NULL,
+  rule_version text NOT NULL,
+  target_minutes int NOT NULL,
+  credit_hundredths int NOT NULL,
+  is_demo boolean NOT NULL DEFAULT true
+);
+
+CREATE TABLE IF NOT EXISTS colleges (
+  id text PRIMARY KEY,
+  name text NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS classes (
+  id text PRIMARY KEY,
+  name text NOT NULL,
+  college_id text NOT NULL REFERENCES colleges(id),
+  sort int NOT NULL DEFAULT 0,
+  UNIQUE (college_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id text PRIMARY KEY,
+  account text UNIQUE NOT NULL,
+  name text NOT NULL,
+  role text NOT NULL CHECK (role IN ('admin','host','audit','student')),
+  college_id text NOT NULL REFERENCES colleges(id),
+  class_id text REFERENCES classes(id),
+  password_hash text NOT NULL,
+  is_demo boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS students_term (
+  term_id text NOT NULL REFERENCES terms(id),
+  student_id text NOT NULL REFERENCES users(id),
+  minutes_total int NOT NULL DEFAULT 0,
+  credit_state text NOT NULL DEFAULT 'below' CHECK (credit_state IN ('below','eligible','granted','pending','revoked')),
+  credit_hundredths int NOT NULL DEFAULT 0,
+  basis_decision_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+  credit_reason text NOT NULL DEFAULT '',
+  credit_actor text NOT NULL DEFAULT '',
+  revision int NOT NULL DEFAULT 0,
+  version int NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (term_id, student_id)
+);
+
+CREATE TABLE IF NOT EXISTS activities (
+  id text PRIMARY KEY,
+  term_id text NOT NULL REFERENCES terms(id),
+  college_id text NOT NULL REFERENCES colleges(id),
+  owner_id text NOT NULL REFERENCES users(id),
+  title text NOT NULL DEFAULT '',
+  campus text NOT NULL DEFAULT '',
+  place text NOT NULL DEFAULT '',
+  task text NOT NULL DEFAULT '',
+  standard text NOT NULL DEFAULT '',
+  notes text NOT NULL DEFAULT '',
+  capacity int NOT NULL DEFAULT 0,
+  start_at timestamptz,
+  end_at timestamptz,
+  deadline timestamptz,
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','in','out','closed','cancelled')),
+  reason text NOT NULL DEFAULT '',
+  closed_at timestamptz,
+  opened_at timestamptz,
+  switched_out_at timestamptz,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  version int NOT NULL DEFAULT 1,
+  geo_lat double precision,
+  geo_lng double precision,
+  geo_radius_m int NOT NULL DEFAULT 150,
+  attendance_mode text NOT NULL DEFAULT 'code' CHECK (attendance_mode IN ('code','qr'))
+);
+CREATE INDEX IF NOT EXISTS idx_activities_college_start ON activities(college_id, start_at);
+CREATE INDEX IF NOT EXISTS idx_activities_owner_status ON activities(owner_id, status);
+
+CREATE TABLE IF NOT EXISTS enrollments (
+  id text PRIMARY KEY,
+  activity_id text NOT NULL REFERENCES activities(id),
+  student_id text NOT NULL REFERENCES users(id),
+  state text NOT NULL CHECK (state IN ('active','left','cancelled','pending','rejected','expired')),
+  enrolled_at timestamptz NOT NULL,
+  ended_at timestamptz,
+  version int NOT NULL DEFAULT 1,
+  UNIQUE (activity_id, student_id)
+);
+CREATE INDEX IF NOT EXISTS idx_enrollments_student_state ON enrollments(student_id, state);
+CREATE INDEX IF NOT EXISTS idx_enrollments_activity_state ON enrollments(activity_id, state);
+
+CREATE TABLE IF NOT EXISTS records (
+  id text PRIMARY KEY,
+  enrollment_id text NOT NULL UNIQUE REFERENCES enrollments(id) ON DELETE CASCADE,
+  activity_id text NOT NULL REFERENCES activities(id),
+  student_id text NOT NULL REFERENCES users(id),
+  term_id text NOT NULL REFERENCES terms(id),
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','exception','ready','submitted','returned','verified','approved','rejected')),
+  completion text NOT NULL DEFAULT 'pending' CHECK (completion IN ('pending','done','fail')),
+  completion_note text NOT NULL DEFAULT '',
+  anomaly text NOT NULL DEFAULT '',
+  case_note text NOT NULL DEFAULT '',
+  proposed_start timestamptz,
+  proposed_end timestamptz,
+  verified_start timestamptz,
+  verified_end timestamptz,
+  evidence text NOT NULL DEFAULT '',
+  reason text NOT NULL DEFAULT '',
+  active_case_id text,
+  current_decision_id text,
+  minutes int NOT NULL DEFAULT 0,
+  revision int NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  version int NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_records_activity_status ON records(activity_id, status);
+CREATE INDEX IF NOT EXISTS idx_records_student_term ON records(student_id, term_id);
+CREATE INDEX IF NOT EXISTS idx_records_status ON records(status);
+
+CREATE TABLE IF NOT EXISTS attendance_events (
+  id text PRIMARY KEY,
+  enrollment_id text NOT NULL REFERENCES enrollments(id) ON DELETE CASCADE,
+  record_id text NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+  activity_id text NOT NULL,
+  student_id text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('in','out')),
+  server_at timestamptz NOT NULL,
+  input_method text NOT NULL CHECK (input_method IN ('scan','manual')),
+  round_id text NOT NULL,
+  request_id text NOT NULL DEFAULT '',
+  lat double precision,
+  lng double precision,
+  accuracy_m double precision,
+  distance_m double precision,
+  geo_status text NOT NULL DEFAULT '',
+  device_id text NOT NULL DEFAULT '',
+  UNIQUE (enrollment_id, kind)
+);
+
+-- 定位/设备防作弊拦截记录（追加式；因失败请求的主事务会回滚，写入走独立连接，故不设外键避免行锁阻塞）
+CREATE TABLE IF NOT EXISTS geo_rejections (
+  id bigserial PRIMARY KEY,
+  activity_id text NOT NULL,
+  student_id text NOT NULL,
+  record_id text NOT NULL DEFAULT '',
+  kind text NOT NULL,
+  at timestamptz NOT NULL,
+  result text NOT NULL,
+  distance_m double precision,
+  accuracy_m double precision,
+  radius_m int NOT NULL DEFAULT 0,
+  device_id text NOT NULL DEFAULT '',
+  request_id text NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_geo_rejections_record ON geo_rejections(record_id, at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_geo_rejections_activity ON geo_rejections(activity_id, at DESC);
+
+CREATE TABLE IF NOT EXISTS code_rounds (
+  id text PRIMARY KEY,
+  activity_id text NOT NULL REFERENCES activities(id),
+  kind text NOT NULL CHECK (kind IN ('in','out')),
+  code text NOT NULL,
+  method text NOT NULL DEFAULT 'code',
+  qr_token text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL,
+  invalidated_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS idx_code_rounds_activity ON code_rounds(activity_id, kind);
+
+CREATE TABLE IF NOT EXISTS cases (
+  id text PRIMARY KEY,
+  record_id text NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+  state text NOT NULL CHECK (state IN ('SUBMITTED','NEEDS_INFO','VERIFIED','RESOLVED','REJECTED')),
+  version int NOT NULL DEFAULT 1,
+  created_by text NOT NULL,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  proposed_start timestamptz,
+  proposed_end timestamptz,
+  student_note text NOT NULL DEFAULT '',
+  verified_start timestamptz,
+  verified_end timestamptz,
+  verified_by text,
+  verified_at timestamptz,
+  evidence text NOT NULL DEFAULT '',
+  return_note text NOT NULL DEFAULT '',
+  returned_by text,
+  returned_at timestamptz,
+  resolved_at timestamptz,
+  resolution text NOT NULL DEFAULT '',
+  resolution_note text NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cases_inflight ON cases(record_id) WHERE state IN ('SUBMITTED','NEEDS_INFO','VERIFIED');
+CREATE INDEX IF NOT EXISTS idx_cases_record ON cases(record_id);
+
+CREATE TABLE IF NOT EXISTS case_events (
+  id bigserial PRIMARY KEY,
+  case_id text NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+  record_id text NOT NULL,
+  at timestamptz NOT NULL,
+  actor_id text NOT NULL,
+  actor_name text NOT NULL,
+  actor_role text NOT NULL,
+  action text NOT NULL,
+  note text NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS record_history (
+  id bigserial PRIMARY KEY,
+  record_id text NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+  at timestamptz NOT NULL,
+  actor text NOT NULL,
+  action text NOT NULL,
+  note text NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_record_history_record ON record_history(record_id, id);
+
+CREATE TABLE IF NOT EXISTS decisions (
+  id text PRIMARY KEY,
+  record_id text NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+  activity_id text NOT NULL,
+  student_id text NOT NULL,
+  term_id text NOT NULL,
+  revision int NOT NULL,
+  action text NOT NULL CHECK (action IN ('approve','reject')),
+  start_at timestamptz,
+  end_at timestamptz,
+  source text NOT NULL DEFAULT '',
+  minutes int NOT NULL DEFAULT 0,
+  rule_version text NOT NULL,
+  reason text NOT NULL DEFAULT '',
+  case_id text,
+  actor_id text NOT NULL,
+  actor_name text NOT NULL,
+  created_at timestamptz NOT NULL,
+  UNIQUE (record_id, revision)
+);
+
+CREATE TABLE IF NOT EXISTS credit_decisions (
+  id text PRIMARY KEY,
+  term_id text NOT NULL,
+  student_id text NOT NULL,
+  revision int NOT NULL,
+  action text NOT NULL CHECK (action IN ('grant','revoke')),
+  credit_hundredths int NOT NULL,
+  state_before text NOT NULL,
+  state_after text NOT NULL,
+  basis_decision_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+  rule_version text NOT NULL,
+  reason text NOT NULL DEFAULT '',
+  actor_id text NOT NULL,
+  actor_name text NOT NULL,
+  created_at timestamptz NOT NULL,
+  UNIQUE (term_id, student_id, revision)
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id bigserial PRIMARY KEY,
+  at timestamptz NOT NULL,
+  actor_id text NOT NULL,
+  actor_name text NOT NULL,
+  action text NOT NULL,
+  object_type text NOT NULL DEFAULT '',
+  object_id text NOT NULL DEFAULT '',
+  detail jsonb NOT NULL DEFAULT '{}'::jsonb,
+  request_id text NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS request_keys (
+  account_id text NOT NULL,
+  key text NOT NULL,
+  endpoint text NOT NULL,
+  request_hash text NOT NULL,
+  status_code int NOT NULL DEFAULT 0,
+  response jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (account_id, key)
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES users(id),
+  created_at timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL
+);
+
+-- 已有演示库的幂等增量迁移（新库同样执行，均无副作用）
+DO $migration$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='users'::regclass AND conname='users_role_check'
+             AND pg_get_constraintdef(oid) NOT LIKE '%admin%') THEN
+    ALTER TABLE users DROP CONSTRAINT users_role_check;
+    ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin','host','audit','student'));
+    -- 只升级已初始化的演示库，保留原有账号、历史记录和权限。
+    INSERT INTO users(id,account,name,role,college_id,password_hash,is_demo)
+      SELECT 'U-ADMIN','admin','学院管理员','admin',college_id,password_hash,true FROM users
+      WHERE id='U-HOST' AND account='host' AND role='host' AND is_demo
+        AND NOT EXISTS (SELECT 1 FROM terms WHERE NOT is_demo)
+      ON CONFLICT DO NOTHING;
+  END IF;
+  CREATE TABLE IF NOT EXISTS activity_leaders (
+    activity_id text NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+    student_id text NOT NULL REFERENCES users(id),
+    PRIMARY KEY (activity_id,student_id)
+  );
+  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='activities'::regclass AND attname='leader_id' AND NOT attisdropped) THEN
+    INSERT INTO activity_leaders(activity_id,student_id)
+      SELECT id,leader_id FROM activities WHERE leader_id IS NOT NULL ON CONFLICT DO NOTHING;
+    ALTER TABLE activities DROP COLUMN leader_id;
+  END IF;
+END $migration$;
+CREATE INDEX IF NOT EXISTS activity_leaders_student ON activity_leaders(student_id,activity_id);
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS signup_start timestamptz;
+DO $signup$
+BEGIN
+ IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='enrollments'::regclass AND conname='enrollments_state_check'
+    AND pg_get_constraintdef(oid) NOT LIKE '%pending%') THEN
+  ALTER TABLE enrollments DROP CONSTRAINT enrollments_state_check;
+  ALTER TABLE enrollments ADD CONSTRAINT enrollments_state_check CHECK (state IN ('active','left','cancelled','pending','rejected','expired'));
+ END IF;
+END $signup$;
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS geo_lat double precision;
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS geo_lng double precision;
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS geo_radius_m int NOT NULL DEFAULT 150;
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS attendance_mode text NOT NULL DEFAULT 'code';
+ALTER TABLE code_rounds ADD COLUMN IF NOT EXISTS method text NOT NULL DEFAULT 'code';
+ALTER TABLE code_rounds ADD COLUMN IF NOT EXISTS qr_token text NOT NULL DEFAULT '';
+ALTER TABLE attendance_events ADD COLUMN IF NOT EXISTS lat double precision;
+ALTER TABLE attendance_events ADD COLUMN IF NOT EXISTS lng double precision;
+ALTER TABLE attendance_events ADD COLUMN IF NOT EXISTS accuracy_m double precision;
+ALTER TABLE attendance_events ADD COLUMN IF NOT EXISTS distance_m double precision;
+ALTER TABLE attendance_events ADD COLUMN IF NOT EXISTS geo_status text NOT NULL DEFAULT '';
+ALTER TABLE attendance_events ADD COLUMN IF NOT EXISTS device_id text NOT NULL DEFAULT '';
+`
+
+// NTime 是可为空的 timestamptz 扫描目标。
+type NTime struct {
+	pgtype.Timestamptz
+}
+
+func (n NTime) Ptr() *time.Time {
+	if !n.Valid {
+		return nil
+	}
+	t := n.Time
+	return &t
+}
+
+func (n NTime) Str(loc *time.Location) *string {
+	if !n.Valid {
+		return nil
+	}
+	s := FormatTime(n.Time, loc)
+	return &s
+}
+
+// DBTX 抽象 *pgxpool.Pool 与 pgx.Tx 的公共查询能力。
+type DBTX interface {
+	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// ensureSchema 执行幂等建表。
+func ensureSchema(ctx context.Context, db DBTX) error {
+	if _, err := db.Exec(ctx, schemaSQL); err != nil {
+		return fmt.Errorf("migrate schema: %w", err)
+	}
+	return nil
+}

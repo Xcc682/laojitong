@@ -1,0 +1,104 @@
+{
+  "reducedMotion": true,
+  "clip": {
+    "x": 0,
+    "y": 750,
+    "width": 390,
+    "height": 94
+  },
+  "setup": "学生甲登录",
+  "interaction": "首页 → 我的",
+  "timing": [],
+  "frames": [
+    {
+      "file": "00.png",
+      "phase": "before",
+      "time": -1,
+      "x": 26,
+      "width": 112.65625,
+      "selectedX": 26,
+      "shadow": "rgb(255, 255, 255) 0px 1px 1px 0px inset, rgba(12, 121, 91, 0.18) 0px -1px 2px 0px inset, rgba(0, 89, 67, 0.1) 0px 1px 3px 0px",
+      "opacity": "1",
+      "hit": "首页"
+    },
+    {
+      "file": "01.png",
+      "phase": "first",
+      "time": 0,
+      "x": 251.3125,
+      "width": 112.65625,
+      "selectedX": 251.328125,
+      "shadow": "rgb(255, 255, 255) 0px 1px 1px 0px inset, rgba(12, 121, 91, 0.18) 0px -1px 2px 0px inset, rgba(0, 89, 67, 0.1) 0px 1px 3px 0px",
+      "opacity": "1",
+      "hit": "我的"
+    },
+    {
+      "file": "02.png",
+      "phase": "move",
+      "time": 48,
+      "x": 251.3125,
+      "width": 112.65625,
+      "selectedX": 251.328125,
+      "shadow": "rgb(255, 255, 255) 0px 1px 1px 0px inset, rgba(12, 121, 91, 0.18) 0px -1px 2px 0px inset, rgba(0, 89, 67, 0.1) 0px 1px 3px 0px",
+      "opacity": "1",
+      "hit": "我的"
+    },
+    {
+      "file": "03.png",
+      "phase": "move",
+      "time": 98,
+      "x": 251.3125,
+      "width": 112.65625,
+      "selectedX": 251.328125,
+      "shadow": "rgb(255, 255, 255) 0px 1px 1px 0px inset, rgba(12, 121, 91, 0.18) 0px -1px 2px 0px inset, rgba(0, 89, 67, 0.1) 0px 1px 3px 0px",
+      "opacity": "1",
+      "hit": "我的"
+    },
+    {
+      "file": "04.png",
+      "phase": "middle",
+      "time": 180,
+      "x": 251.3125,
+      "width": 112.65625,
+      "selectedX": 251.328125,
+      "shadow": "rgb(255, 255, 255) 0px 1px 1px 0px inset, rgba(12, 121, 91, 0.18) 0px -1px 2px 0px inset, rgba(0, 89, 67, 0.1) 0px 1px 3px 0px",
+      "opacity": "1",
+      "hit": "我的"
+    },
+    {
+      "file": "05.png",
+      "phase": "move",
+      "time": 250,
+      "x": 251.3125,
+      "width": 112.65625,
+      "selectedX": 251.328125,
+      "shadow": "rgb(255, 255, 255) 0px 1px 1px 0px inset, rgba(12, 121, 91, 0.18) 0px -1px 2px 0px inset, rgba(0, 89, 67, 0.1) 0px 1px 3px 0px",
+      "opacity": "1",
+      "hit": "我的"
+    },
+    {
+      "file": "06.png",
+      "phase": "last",
+      "time": 350,
+      "x": 251.3125,
+      "width": 112.65625,
+      "selectedX": 251.328125,
+      "shadow": "rgb(255, 255, 255) 0px 1px 1px 0px inset, rgba(12, 121, 91, 0.18) 0px -1px 2px 0px inset, rgba(0, 89, 67, 0.1) 0px 1px 3px 0px",
+      "opacity": "1",
+      "hit": "我的"
+    },
+    {
+      "file": "07.png",
+      "phase": "settled",
+      "time": 450,
+      "x": 251.3125,
+      "width": 112.65625,
+      "selectedX": 251.328125,
+      "shadow": "rgb(255, 255, 255) 0px 1px 1px 0px inset, rgba(12, 121, 91, 0.18) 0px -1px 2px 0px inset, rgba(0, 89, 67, 0.1) 0px 1px 3px 0px",
+      "opacity": "1",
+      "hit": "我的"
+    }
+  ],
+  "findings": [],
+  "limitations": "Chromium H5, sampled CSS times in ms. Excludes the remote desktop transport and frame pacing."
+}
