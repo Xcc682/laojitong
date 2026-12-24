@@ -220,6 +220,9 @@ type writeCtx struct {
 	key       string
 	body      []byte
 	term      *Term
+	// afterError 在写事务回滚后执行（不随请求取消），用于保留本次事务内已做的系统兜底（如到期待审收尾）；
+	// 业务写入仍随事务完整回滚。
+	afterError func(context.Context)
 }
 
 func (w *writeCtx) ctx() context.Context { return w.c.Request.Context() }
@@ -339,6 +342,10 @@ func (a *App) write(requireKey bool, fn func(w *writeCtx) (any, error)) gin.Hand
 		w := &writeCtx{App: a, c: c, tx: tx, now: a.now(), user: user, requestID: rid, key: key, body: raw}
 		resp, ferr := fn(w)
 		if ferr != nil {
+			if w.afterError != nil {
+				_ = tx.Rollback(ctx)
+				w.afterError(ctx)
+			}
 			writeError(c, rid, ferr)
 			return
 		}
@@ -402,6 +409,9 @@ func (a *App) txRead(fn func(r *readCtx) (any, error)) gin.HandlerFunc {
 		r := &readCtx{App: a, c: c, tx: tx, now: a.now(), user: currentUser(c), requestID: rid, body: raw}
 		resp, ferr := fn(r)
 		if ferr != nil {
+			// 读事务内可能已执行到期收尾（finalizeDue：结场、待审申请转 expired 等系统兜底），
+			// 即使本次读取因权限或阶段被拒也应落库；读处理器除此以外不写业务数据。
+			_ = tx.Commit(ctx)
 			writeError(c, rid, ferr)
 			return
 		}

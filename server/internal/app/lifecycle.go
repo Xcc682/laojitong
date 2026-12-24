@@ -12,7 +12,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// finalizeDue 将超过“计划结束 + 签退窗口”仍处于 in/out 的场次自动结场（幂等）。
+// finalizeDue 将超过“计划结束 + 签退窗口”仍处于 in/out 的场次自动结场（幂等）；
+// 并把已到计划结束时间仍未开场（仍 published）场次的待审申请统一收尾为 expired（不生成缺勤或记录）。
 // 任何读取或写入都可以调用它作为兜底，因此无需外部定时任务也能进入核对。
 func (a *App) finalizeDue(ctx context.Context, tx pgx.Tx, now time.Time) error {
 	cutoff := now.Add(-a.Cfg.CodeWindow)
@@ -45,7 +46,18 @@ func (a *App) finalizeDue(ctx context.Context, tx pgx.Tx, now time.Time) error {
 			return err
 		}
 	}
-	return nil
+	// 到达计划结束时间（now >= end_at）且仍 published 未开场：待审申请收尾为 expired。
+	// 活动状态不自动改变，仍由管理员按“未开展场次关闭”收尾；待审学生不产生缺勤或劳动记录。
+	return a.expireDuePending(ctx, tx, now)
+}
+
+// expireDuePending 把已到计划结束时间仍未开场的 published 活动中的待审申请收尾为 expired/expire（幂等）。
+func (a *App) expireDuePending(ctx context.Context, q DBTX, now time.Time) error {
+	_, err := q.Exec(ctx, `UPDATE enrollments SET state='expired', last_action='expire', ended_at=$2, version=version+1
+		WHERE state='pending' AND activity_id IN (
+			SELECT id FROM activities WHERE status='published' AND end_at IS NOT NULL AND end_at <= $1
+		)`, now, now)
+	return err
 }
 
 // closeActivityTx 结场（正常结束或未开展关闭），并处理名单与记录。
@@ -65,6 +77,10 @@ func (a *App) closeActivityTx(ctx context.Context, tx pgx.Tx, act *ActivityRow, 
 			return err
 		}
 		if err := a.finalizeRecordsAtClose(ctx, tx, act, closedAt, actorName); err != nil {
+			return err
+		}
+		// 提前结束/正常结场：若仍有待审申请（异常或旧数据），同步结束为 cancelled/release，不建记录、不记缺勤。
+		if err := releasePendingEnrollments(ctx, tx, act.ID, closedAt); err != nil {
 			return err
 		}
 		_ = writeAudit(ctx, tx, closedAt, actorID, actorName, "activity_close", "activity", act.ID, map[string]any{"reason": reason}, requestID)
@@ -88,12 +104,19 @@ func (a *App) closeActivityTx(ctx context.Context, tx pgx.Tx, act *ActivityRow, 
 	return nil
 }
 
-// releaseEnrollments 撤销/未开展关闭时：报名标记 cancelled 并删除对应记录（未发生的劳动不产生记录）。
+// releaseEnrollments 撤销/未开展关闭时：正式报名与待审申请均标记 cancelled（last_action=release），
+// 删除对应 labor 记录（未发生的劳动不产生记录）；待审学生不产生缺勤或记录。
 func releaseEnrollments(ctx context.Context, tx pgx.Tx, activityID string, at time.Time) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM records WHERE activity_id=$1`, activityID); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE enrollments SET state='cancelled', ended_at=$2, version=version+1 WHERE activity_id=$1 AND state IN ('active','pending')`, activityID, at)
+	_, err := tx.Exec(ctx, `UPDATE enrollments SET state='cancelled', last_action='release', ended_at=$2, version=version+1 WHERE activity_id=$1 AND state IN ('active','pending')`, activityID, at)
+	return err
+}
+
+// releasePendingEnrollments 仅结束待审申请（提前结场时使用）：cancelled/release，不删除正式记录。
+func releasePendingEnrollments(ctx context.Context, tx pgx.Tx, activityID string, at time.Time) error {
+	_, err := tx.Exec(ctx, `UPDATE enrollments SET state='cancelled', last_action='release', ended_at=$2, version=version+1 WHERE activity_id=$1 AND state='pending'`, activityID, at)
 	return err
 }
 

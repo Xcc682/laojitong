@@ -417,7 +417,7 @@ func (a *App) createActivity(w *writeCtx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"ok": true, "id": id, "version": act.Version, "activity": buildActivityJSON(act, w.user, 0, "", now, a.Loc)}, nil
+	return map[string]any{"ok": true, "id": id, "version": act.Version, "activity": buildActivityJSON(act, w.user, 0, 0, enrollmentView{}, now, a.Loc)}, nil
 }
 
 func floatPtrEqual(a, b *float64) bool {
@@ -654,14 +654,16 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 		return nil, err
 	}
 	count, _ := activeEnrollmentCount(w.ctx(), w.tx, id)
-	es, _ := enrollmentStateOf(w.ctx(), w.tx, id, w.user.ID)
-	return map[string]any{"ok": true, "id": id, "version": updated.Version, "activity": buildActivityJSON(updated, w.user, count, es, w.now, a.Loc)}, nil
+	pending, _ := pendingEnrollmentCount(w.ctx(), w.tx, id)
+	ev, _ := viewerEnrollmentView(w.ctx(), w.tx, id, w.user)
+	return map[string]any{"ok": true, "id": id, "version": updated.Version, "activity": buildActivityJSON(updated, w.user, count, pending, ev, w.now, a.Loc)}, nil
 }
 
 type actionInput struct {
-	Action  string `json:"action"`
-	Reason  string `json:"reason"`
-	Version *int   `json:"version"`
+	Action         string `json:"action"`
+	Reason         string `json:"reason"`
+	Version        *int   `json:"version"`
+	ConfirmPending bool   `json:"confirm_pending"`
 }
 
 // activityAction：POST /activities/:id/actions（publish/cancel/open/switch_out/close）
@@ -796,16 +798,29 @@ func (a *App) activityAction(w *writeCtx) (any, error) {
 		if !now.Before(*act.EndAt) {
 			return nil, errConflict("PHASE_CHANGED", "已超过计划结束时间，不能开场；请填写原因关闭该未开展场次", nil)
 		}
+		// 开场前若仍有待审申请：必须显式确认（confirm_pending:true），否则拦截，防止无意令申请全部失效。
+		pending, err := pendingEnrollmentCount(w.ctx(), w.tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if pending > 0 && !in.ConfirmPending {
+			return nil, errConflict("PENDING_APPLICATIONS", "本场仍有 "+itoa(pending)+" 份待审报名申请，开场后剩余申请将失效且不能再审核；请先处理申请，或确认继续开场（confirm_pending:true）",
+				map[string]any{"pending_count": pending, "confirm_pending_required": true})
+		}
 		if _, err := w.tx.Exec(w.ctx(), `UPDATE activities SET status='in', opened_at=$2, updated_at=$2, version=version+1 WHERE id=$1`, id, now); err != nil {
 			return nil, err
 		}
 		if err := a.stopCodes(w.ctx(), w.tx, id, now); err != nil {
 			return nil, err
 		}
-		if _, err = w.tx.Exec(w.ctx(), `UPDATE enrollments SET state='expired',ended_at=$2,version=version+1 WHERE activity_id=$1 AND state='pending'`, id, now); err != nil {
+		// 开场后停止受理：剩余待审申请统一失效（expired/expire），不建记录、不记缺勤。
+		tag, err := w.tx.Exec(w.ctx(), `UPDATE enrollments SET state='expired', last_action='expire', ended_at=$2, version=version+1 WHERE activity_id=$1 AND state='pending'`, id, now)
+		if err != nil {
 			return nil, err
 		}
-		w.audit("activity_open", "activity", id, nil)
+		expiredPending := int(tag.RowsAffected())
+		extra["pending_expired"] = expiredPending
+		w.audit("activity_open", "activity", id, map[string]any{"pending_expired": expiredPending, "confirmed_pending": in.ConfirmPending && pending > 0})
 	case "switch_out":
 		if act.Status != "in" {
 			return nil, errConflict("INVALID_STATE", "当前不在签到阶段，不能切换签退", map[string]any{"status": act.Status})
@@ -868,19 +883,24 @@ func (a *App) activityAction(w *writeCtx) (any, error) {
 		return nil, err
 	}
 	count, _ := activeEnrollmentCount(w.ctx(), w.tx, id)
+	pending, _ := pendingEnrollmentCount(w.ctx(), w.tx, id)
+	ev, _ := viewerEnrollmentView(w.ctx(), w.tx, id, w.user)
 	extra["ok"] = true
 	extra["id"] = id
 	extra["status"] = updated.Status
 	extra["version"] = updated.Version
-	extra["activity"] = buildActivityJSON(updated, w.user, count, "", now, a.Loc)
+	extra["activity"] = buildActivityJSON(updated, w.user, count, pending, ev, now, a.Loc)
 	return extra, nil
 }
 
 type enrollInput struct {
-	Active *bool `json:"active"`
+	Active        *bool   `json:"active"`
+	ExpectedState *string `json:"expected_state"`
+	Version       *int    `json:"version"`
 }
 
-// enrollment：PUT /activities/:id/enrollment {active}
+// enrollment：PUT /activities/:id/enrollment {active, expected_state?, version?}
+// active=true 只提交待审申请（pending，不占名额、不建记录）；active=false 区分待审撤回（withdraw）与已通过取消（cancel）。
 func (a *App) enrollment(w *writeCtx) (any, error) {
 	if w.user.Role != RoleStudent {
 		return nil, errForbidden("仅学生可报名或退出活动")
@@ -891,7 +911,7 @@ func (a *App) enrollment(w *writeCtx) (any, error) {
 		return nil, err
 	}
 	if in.Active == nil {
-		return nil, errValidation("active", "缺少 active 字段（true 报名 / false 退出）")
+		return nil, errValidation("active", "缺少 active 字段（true 报名 / false 撤回申请或取消报名）")
 	}
 	term, err := w.currentTerm()
 	if err != nil {
@@ -900,9 +920,8 @@ func (a *App) enrollment(w *writeCtx) (any, error) {
 	if err := a.finalizeDue(w.ctx(), w.tx, w.now); err != nil {
 		return nil, err
 	}
-	// 固定加锁顺序：先锁学生学期行，再锁活动行。
-	_, err = lockStudentTerms(w.ctx(), w.tx, term.ID, []string{w.user.ID})
-	if err != nil {
+	// 固定加锁顺序：先锁学生学期行，再锁活动行，最后锁定/读取本人 enrollment。
+	if _, err := lockStudentTerms(w.ctx(), w.tx, term.ID, []string{w.user.ID}); err != nil {
 		return nil, err
 	}
 	if _, err := w.tx.Exec(w.ctx(), `SELECT id FROM activities WHERE id=$1 FOR UPDATE`, id); err != nil {
@@ -916,30 +935,36 @@ func (a *App) enrollment(w *writeCtx) (any, error) {
 		return nil, errNotFound("活动不存在或无权查看")
 	}
 	now := w.now
+	var existingID, state, lastAction string
+	var version int
+	err = w.tx.QueryRow(w.ctx(), `SELECT id,state,COALESCE(last_action,''),version FROM enrollments WHERE activity_id=$1 AND student_id=$2 FOR UPDATE`, id, w.user.ID).Scan(&existingID, &state, &lastAction, &version)
+	if err != nil && !isNoRows(err) {
+		return nil, err
+	}
+	noRow := isNoRows(err)
+	if noRow {
+		existingID, state, lastAction, version = "", "", "", 0
+	}
 	if *in.Active {
 		if act.isLeader(w.user.ID) {
 			return nil, errConflict("LEADER_CONFLICT", "本场由你带队，不能同时报名", nil)
 		}
-		var existingID, existingState string
-		err := w.tx.QueryRow(w.ctx(), `SELECT id,state FROM enrollments WHERE activity_id=$1 AND student_id=$2`, id, w.user.ID).Scan(&existingID, &existingState)
-		if err != nil && !isNoRows(err) {
-			return nil, err
-		}
-		if existingState == "pending" {
+		// 幂等：已有待审或已通过，不新增行、不递增版本、不提示新成功；joined 仅 active 为真。
+		if state == "pending" || state == "active" {
 			count, err := activeEnrollmentCount(w.ctx(), w.tx, id)
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"ok": true, "id": existingID, "activity_id": id, "joined": false, "enrollment_state": "pending", "count": count, "already": true}, nil
-		}
-		if existingState == "active" {
-			count, _ := activeEnrollmentCount(w.ctx(), w.tx, id)
-			var recID any
-			var rid string
-			if err := w.tx.QueryRow(w.ctx(), `SELECT id FROM records WHERE enrollment_id=$1`, existingID).Scan(&rid); err == nil {
-				recID = rid
+			resp := enrollmentResp(existingID, id, state, lastAction, version, count, state == "active", true)
+			if state == "active" {
+				var recID string
+				if err := w.tx.QueryRow(w.ctx(), `SELECT id FROM records WHERE enrollment_id=$1`, existingID).Scan(&recID); err == nil {
+					resp["record_id"] = recID
+				} else if !isNoRows(err) {
+					return nil, err
+				}
 			}
-			return map[string]any{"ok": true, "id": existingID, "record_id": recID, "activity_id": id, "count": count, "joined": true, "already": true}, nil
+			return resp, nil
 		}
 		switch act.Status {
 		case "published":
@@ -950,11 +975,15 @@ func (a *App) enrollment(w *writeCtx) (any, error) {
 		default:
 			return nil, errConflict("INVALID_STATE", "活动已结束，无法报名", nil)
 		}
+		// 报名区间按服务器时钟：存量活动 signup_start=null 按“发布即开放”兼容；绝不把 deadline 当开始。
 		if act.SignupStart != nil && now.Before(*act.SignupStart) {
 			return nil, errConflict("SIGNUP_NOT_OPEN", "报名尚未开始", nil)
 		}
 		if act.Deadline == nil || !now.Before(*act.Deadline) {
 			return nil, errConflict("DEADLINE_PASSED", "报名已截止", nil)
+		}
+		if act.EndAt != nil && !now.Before(*act.EndAt) {
+			return nil, errConflict("PHASE_CHANGED", "活动已结束，报名已停止", nil)
 		}
 		if act.StartAt == nil || act.EndAt == nil {
 			return nil, errConflict("INVALID_STATE", "活动时间不完整，无法报名", nil)
@@ -964,55 +993,79 @@ func (a *App) enrollment(w *writeCtx) (any, error) {
 			return nil, err
 		}
 		enrollID := existingID
-		var version int
-		if existingState == "" {
+		var newVersion int
+		reapply := !noRow
+		if noRow {
 			enrollID = newID("E")
-			err = w.tx.QueryRow(w.ctx(), `INSERT INTO enrollments(id,activity_id,student_id,state,enrolled_at,version) VALUES($1,$2,$3,'pending',$4,1) RETURNING version`, enrollID, id, w.user.ID, now).Scan(&version)
+			err = w.tx.QueryRow(w.ctx(), `INSERT INTO enrollments(id,activity_id,student_id,state,last_action,enrolled_at,ended_at,version) VALUES($1,$2,$3,'pending','apply',$4,NULL,1) RETURNING version`, enrollID, id, w.user.ID, now).Scan(&newVersion)
 		} else {
-			err = w.tx.QueryRow(w.ctx(), `UPDATE enrollments SET state='pending',enrolled_at=$2,ended_at=NULL,version=version+1 WHERE id=$1 RETURNING version`, enrollID, now).Scan(&version)
+			// 复用同一行（唯一约束 activity_id+student_id）：拒绝/撤回/失效/取消后重新申请，版本递增。
+			err = w.tx.QueryRow(w.ctx(), `UPDATE enrollments SET state='pending',last_action='apply',enrolled_at=$2,ended_at=NULL,version=version+1 WHERE id=$1 RETURNING version`, enrollID, now).Scan(&newVersion)
 		}
 		if err != nil {
 			return nil, err
 		}
-		w.audit("enrollment_apply", "activity", id, map[string]any{"enrollment_id": enrollID})
-		return map[string]any{"ok": true, "id": enrollID, "version": version, "activity_id": id, "count": count, "joined": false, "enrollment_state": "pending", "already": false}, nil
+		w.audit("enrollment_apply", "activity", id, map[string]any{"enrollment_id": enrollID, "version": newVersion, "reapply": reapply})
+		return enrollmentResp(enrollID, id, "pending", "apply", newVersion, count, false, false), nil
 	}
-	// 退出报名
-	var enrollID, state string
-	err = w.tx.QueryRow(w.ctx(), `SELECT id,state FROM enrollments WHERE activity_id=$1 AND student_id=$2 FOR UPDATE`, id, w.user.ID).Scan(&enrollID, &state)
-	if err != nil && !isNoRows(err) {
-		return nil, err
-	}
-	if state == "pending" {
-		if _, err = w.tx.Exec(w.ctx(), `UPDATE enrollments SET state='left',ended_at=$2,version=version+1 WHERE id=$1`, enrollID, now); err != nil {
+	// ---- active=false：撤回申请（pending）或取消报名（active）----
+	expectedState := trimExpectedState(in.ExpectedState)
+	switch state {
+	case "pending":
+		// 新版前端携带 expected_state/version：过期的撤回请求不得取消已通过报名或新申请。
+		if expectedState != "" && expectedState != "pending" {
+			return nil, errConflict("STATE_CHANGED", "报名状态已变更（当前为待审），请刷新后重试", map[string]any{"current_state": state, "current_version": version, "current_action": actionOrNil(lastAction)})
+		}
+		if in.Version != nil && *in.Version != version {
+			return nil, errConflict("STALE_VERSION", "报名申请版本已变化，请刷新后重试", map[string]any{"current_state": state, "current_version": version, "current_action": actionOrNil(lastAction)})
+		}
+		var newVersion int
+		if err := w.tx.QueryRow(w.ctx(), `UPDATE enrollments SET state='left',last_action='withdraw',ended_at=$2,version=version+1 WHERE id=$1 RETURNING version`, existingID, now).Scan(&newVersion); err != nil {
 			return nil, err
 		}
-		w.audit("enrollment_withdraw", "activity", id, map[string]any{"enrollment_id": enrollID})
-		return map[string]any{"ok": true, "joined": false, "enrollment_state": "left"}, nil
-	}
-	if isNoRows(err) || state != "active" {
-		count, _ := activeEnrollmentCount(w.ctx(), w.tx, id)
-		return map[string]any{"ok": true, "activity_id": id, "count": count, "joined": false, "already": true}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if act.Status == "published" {
-		if act.Deadline == nil || !now.Before(*act.Deadline) {
-			return nil, errConflict("DEADLINE_PASSED", "报名已截止，不能退出报名", nil)
+		count, err := activeEnrollmentCount(w.ctx(), w.tx, id)
+		if err != nil {
+			return nil, err
 		}
-	} else {
-		return nil, errConflict("PHASE_CHANGED", "活动已开场或已结束，不能退出报名", nil)
+		w.audit("enrollment_withdraw", "activity", id, map[string]any{"enrollment_id": existingID, "version": newVersion, "application_version": version})
+		return enrollmentResp(existingID, id, "left", "withdraw", newVersion, count, false, false), nil
+	case "active":
+		// 已通过后退出是“取消报名”，不是撤回申请：若请求仍按待审撤回（expected_state=pending）或版本过期，返回冲突。
+		if expectedState != "" && expectedState != "active" {
+			return nil, errConflict("STATE_CHANGED", "报名状态已变为已通过，不能按撤回申请处理；请刷新后使用取消报名", map[string]any{"current_state": state, "current_version": version, "current_action": actionOrNil(lastAction)})
+		}
+		if in.Version != nil && *in.Version != version {
+			return nil, errConflict("STALE_VERSION", "报名状态版本已变化，请刷新后重试", map[string]any{"current_state": state, "current_version": version, "current_action": actionOrNil(lastAction)})
+		}
+		// 已通过后的取消报名沿用原规则：published 且 now < deadline 才允许。
+		if act.Status == "published" {
+			if act.Deadline == nil || !now.Before(*act.Deadline) {
+				return nil, errConflict("DEADLINE_PASSED", "报名已截止，不能退出报名", nil)
+			}
+		} else {
+			return nil, errConflict("PHASE_CHANGED", "活动已开场或已结束，不能退出报名", nil)
+		}
+		var newVersion int
+		if err := w.tx.QueryRow(w.ctx(), `UPDATE enrollments SET state='left',last_action='cancel',ended_at=$2,version=version+1 WHERE id=$1 RETURNING version`, existingID, now).Scan(&newVersion); err != nil {
+			return nil, err
+		}
+		if _, err := w.tx.Exec(w.ctx(), `DELETE FROM records WHERE enrollment_id=$1`, existingID); err != nil {
+			return nil, err
+		}
+		count, err := activeEnrollmentCount(w.ctx(), w.tx, id)
+		if err != nil {
+			return nil, err
+		}
+		w.audit("enrollment_leave", "activity", id, map[string]any{"enrollment_id": existingID, "version": newVersion, "action": "cancel", "record_deleted": true})
+		return enrollmentResp(existingID, id, "left", "cancel", newVersion, count, false, false), nil
+	default:
+		// 无报名行，或已撤回/已取消/未通过/已失效/活动已撤销：无需再操作，幂等返回当前状态。
+		count, err := activeEnrollmentCount(w.ctx(), w.tx, id)
+		if err != nil {
+			return nil, err
+		}
+		return enrollmentResp(existingID, id, state, lastAction, version, count, false, true), nil
 	}
-	if _, err := w.tx.Exec(w.ctx(), `UPDATE enrollments SET state='left', ended_at=$2, version=version+1 WHERE id=$1`, enrollID, now); err != nil {
-		return nil, err
-	}
-	if _, err := w.tx.Exec(w.ctx(), `DELETE FROM records WHERE enrollment_id=$1`, enrollID); err != nil {
-		return nil, err
-	}
-	w.audit("enrollment_leave", "activity", id, map[string]any{"enrollment_id": enrollID})
-	count, _ := activeEnrollmentCount(w.ctx(), w.tx, id)
-	return map[string]any{"ok": true, "activity_id": id, "count": count, "joined": false, "already": false}, nil
 }
 
 func itoa(n int) string {

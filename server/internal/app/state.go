@@ -59,19 +59,21 @@ func (a *App) buildState(ctx context.Context, tx pgx.Tx, u *User, now time.Time)
 	if err := crows.Err(); err != nil {
 		return nil, err
 	}
-	myEnroll := map[string]string{}
+	myEnroll := map[string]enrollmentView{}
 	if u.Role == RoleStudent {
-		erows, err := tx.Query(ctx, `SELECT activity_id, state FROM enrollments WHERE student_id=$1`, u.ID)
+		erows, err := tx.Query(ctx, `SELECT activity_id,state,COALESCE(last_action,''),version FROM enrollments WHERE student_id=$1`, u.ID)
 		if err != nil {
 			return nil, err
 		}
 		for erows.Next() {
-			var aid, st string
-			if err := erows.Scan(&aid, &st); err != nil {
+			var aid string
+			var v enrollmentView
+			if err := erows.Scan(&aid, &v.State, &v.Action, &v.Version); err != nil {
 				erows.Close()
 				return nil, err
 			}
-			myEnroll[aid] = st
+			v.Exists = true
+			myEnroll[aid] = v
 		}
 		erows.Close()
 		if err := erows.Err(); err != nil {
@@ -80,10 +82,7 @@ func (a *App) buildState(ctx context.Context, tx pgx.Tx, u *User, now time.Time)
 	}
 	actJSON := make([]map[string]any, 0, len(acts))
 	for _, act := range acts {
-		entry := buildActivityJSON(act, u, counts[act.ID], myEnroll[act.ID], now, a.Loc)
-		if act.canRunField(u) {
-			entry["pending_count"] = pendingCounts[act.ID]
-		}
+		entry := buildActivityJSON(act, u, counts[act.ID], pendingCounts[act.ID], myEnroll[act.ID], now, a.Loc)
 		if u.Role == RoleStudent && act.isLeader(u.ID) && (act.Status == "in" || act.Status == "out") {
 			var arrived, left int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE kind='in'),count(*) FILTER(WHERE kind='out') FROM attendance_events WHERE activity_id=$1`, act.ID).Scan(&arrived, &left); err != nil {

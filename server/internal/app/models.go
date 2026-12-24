@@ -104,14 +104,35 @@ func activeEnrollmentCount(ctx context.Context, q DBTX, activityID string) (int,
 	return n, err
 }
 
-// enrollmentStateOf 返回某学生在某活动中的最新报名状态（无报名返回空串）。
-func enrollmentStateOf(ctx context.Context, q DBTX, activityID, studentID string) (string, error) {
-	var st string
-	err := q.QueryRow(ctx, `SELECT state FROM enrollments WHERE activity_id=$1 AND student_id=$2`, activityID, studentID).Scan(&st)
+// enrollmentView 是某学生在某活动中的报名行摘要（用于活动 JSON 与状态回读）。
+// Action 取最近一次动作：apply/withdraw/cancel/approve/reject/expire/release；
+// 历史行 last_action 为空串时按空兼容读取。
+type enrollmentView struct {
+	State   string
+	Action  string
+	Version int
+	Exists  bool
+}
+
+func enrollmentViewOf(ctx context.Context, q DBTX, activityID, studentID string) (enrollmentView, error) {
+	var v enrollmentView
+	err := q.QueryRow(ctx, `SELECT state,COALESCE(last_action,''),version FROM enrollments WHERE activity_id=$1 AND student_id=$2`, activityID, studentID).Scan(&v.State, &v.Action, &v.Version)
 	if isNoRows(err) {
-		return "", nil
+		return enrollmentView{}, nil
 	}
-	return st, err
+	if err != nil {
+		return enrollmentView{}, err
+	}
+	v.Exists = true
+	return v, nil
+}
+
+// viewerEnrollmentView 仅对学生查看者读取本人报名行；其他角色无需也不应读取个人报名明细。
+func viewerEnrollmentView(ctx context.Context, q DBTX, activityID string, viewer *User) (enrollmentView, error) {
+	if viewer == nil || viewer.Role != RoleStudent {
+		return enrollmentView{}, nil
+	}
+	return enrollmentViewOf(ctx, q, activityID, viewer.ID)
 }
 
 func activityVisibleTo(a *ActivityRow, u *User) bool {
@@ -129,11 +150,12 @@ func activityVisibleTo(a *ActivityRow, u *User) bool {
 }
 
 // buildActivityJSON 输出契约中的 Activity 结构，并附带少量只读派生字段。
-func buildActivityJSON(a *ActivityRow, viewer *User, count int, enrollState string, now time.Time, loc *time.Location) map[string]any {
-	joined := viewer != nil && viewer.Role == RoleStudent && enrollState == "active"
+// count 仅统计 state=active 的正式报名；pending 不计入名额，单独通过 pending_count 提供给带队人/管理员。
+func buildActivityJSON(a *ActivityRow, viewer *User, count, pending int, enroll enrollmentView, now time.Time, loc *time.Location) map[string]any {
+	joined := viewer != nil && viewer.Role == RoleStudent && enroll.State == "active"
 	var es any
-	if enrollState != "" {
-		es = enrollState
+	if enroll.State != "" {
+		es = enroll.State
 	}
 	pendingClose := a.Status == "published" && a.StartAt != nil && !now.Before(*a.StartAt)
 	out := map[string]any{
@@ -165,8 +187,22 @@ func buildActivityJSON(a *ActivityRow, viewer *User, count int, enrollState stri
 		"geo_radius_m":     a.GeoRadiusM,
 		"attendance_mode":  attendanceModeOf(a.AttendanceMode),
 	}
+	if viewer != nil && a.canRunField(viewer) {
+		// 带队人与管理员可读取待审数量（仅计 pending）；其他学生不可见。
+		out["pending_count"] = pending
+	}
 	if viewer != nil && viewer.Role == RoleStudent {
 		out["leading"] = a.isLeader(viewer.ID)
+		var action any
+		if enroll.Exists && enroll.Action != "" {
+			action = enroll.Action
+		}
+		out["enrollment_action"] = action
+		var version any
+		if enroll.Exists {
+			version = enroll.Version
+		}
+		out["enrollment_version"] = version
 	}
 	if viewer == nil || viewer.Role != RoleStudent {
 		names := make([]string, 0, len(a.Leaders))

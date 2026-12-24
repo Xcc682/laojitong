@@ -106,6 +106,7 @@ CREATE TABLE IF NOT EXISTS enrollments (
   enrolled_at timestamptz NOT NULL,
   ended_at timestamptz,
   version int NOT NULL DEFAULT 1,
+  last_action text NOT NULL DEFAULT '',
   UNIQUE (activity_id, student_id)
 );
 CREATE INDEX IF NOT EXISTS idx_enrollments_student_state ON enrollments(student_id, state);
@@ -335,6 +336,7 @@ BEGIN
 END $migration$;
 CREATE INDEX IF NOT EXISTS activity_leaders_student ON activity_leaders(student_id,activity_id);
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS signup_start timestamptz;
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS last_action text NOT NULL DEFAULT '';
 DO $signup$
 BEGIN
  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='enrollments'::regclass AND conname='enrollments_state_check'
