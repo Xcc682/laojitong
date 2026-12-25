@@ -456,9 +456,9 @@ onPullDownRefresh(pullRefresh)
         <view class="steps">
           <view v-for="s in steps" :key="s.k" class="step" :class="[s.s, { 'line-on': s.line }]">
             <view class="stepDot">
-              <UniIcons v-if="s.s === 'done'" type="checkmarkempty" size="12" color="#fff" />
-              <UniIcons v-else-if="s.s === 'miss'" type="closeempty" size="11" color="#94522A" />
-              <view v-else-if="s.s === 'now'" class="stepNow"></view>
+              <view v-if="s.s === 'done'" class="stepMarkDone" aria-hidden="true"></view>
+              <view v-else-if="s.s === 'miss'" class="stepMarkMiss" aria-hidden="true"></view>
+              <view v-else-if="s.s === 'now'" class="stepNow" aria-hidden="true"></view>
             </view>
             <text class="stepLabel">{{ s.k }}</text>
           </view>
@@ -592,17 +592,21 @@ onPullDownRefresh(pullRefresh)
 <style>
 .detailWrap.wrap {
   background: var(--bg);
-  padding: 0 20px calc(40px + env(safe-area-inset-bottom));
+  padding: 12px 18px calc(40px + env(safe-area-inset-bottom));
 }
 .detailWrap.wrap.hasbar { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
 .detailWrap .cover {
-  height: clamp(148px, 44vw, 220px);
-  margin: 0 -20px;
-  background: #e7f1ee;
+  position: relative;
+  height: clamp(164px, 46vw, 224px);
+  margin: 0;
+  background: #ecece7;
+  border: 1px solid var(--line);
+  border-radius: 18px;
   overflow: hidden;
-  border-radius: 0 0 26px 26px;
+  -webkit-mask-image: -webkit-radial-gradient(white, black);
+  transform: translateZ(0);
 }
-.coverArt { display:block; width:100%; height:100%; animation:coverIn .38s cubic-bezier(.22,.76,.26,1); }
+.coverArt { display:block; width:100%; height:100%; border-radius: inherit; animation:coverIn .38s cubic-bezier(.22,.76,.26,1); }
 @keyframes coverIn {from {transform:scale(1.035)} to {transform:none}}
 @media (prefers-reduced-motion:reduce) {.coverArt{animation:none}}
 .headCard { padding: 20px 1px 12px; }
@@ -614,12 +618,12 @@ onPullDownRefresh(pullRefresh)
 }
 .orgLine { margin-top: 6px; font-size: 13px; color: var(--muted); line-height: 1.45; }
 .facts {
-  display: flex; flex-direction: column; margin-top: 16px; padding: 3px 15px;
-  background: #ffffff; border: 1px solid #dfeae6; border-radius: 20px;
-  box-shadow: 0 2px 8px rgba(15, 55, 43, 0.035);
+  display: flex; flex-direction: column; margin-top: 16px; padding: 2px 15px;
+  background: #ffffff; border: 1px solid var(--line); border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(16, 41, 33, 0.03);
 }
 .factRow { display: flex; gap: 10px; padding: 12px 0; font-size: 15px; line-height: 22px; align-items: flex-start; overflow-wrap: anywhere; }
-.factRow + .factRow { border-top: 1px solid #e0ebe7; }
+.factRow + .factRow { border-top: 1px solid var(--sep); }
 .factRow .uni-icons { flex: none; line-height: 22px; }
 .signupText { font-weight: 620; font-size: 14.5px; line-height: 1.5; }
 .signupCol { display: flex; flex-direction: column; gap: 1px; }
@@ -644,40 +648,56 @@ onPullDownRefresh(pullRefresh)
 .leaderNotice { color: #08644d; }
 .closedTip { margin: 4px 2px 0; font-size: 12px; color: var(--muted); text-align: center; }
 
-.joinCard { padding: 15px 10px 14px; border-radius: 20px; background: #e5f5ef; border: 1px solid #b3d8ca; margin: 0 0 14px; }
-.joinHint { display: block; text-align: center; font-size: 14px; color: #086650; font-weight: 620; margin-bottom: 14px; }
-.steps { display: flex; margin: 0 2px; }
-.step { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.joinCard { padding: 16px 12px 15px; border-radius: 16px; background: #ffffff; border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(16, 41, 33, 0.03); margin: 0 0 12px; }
+.joinHint { display: block; text-align: center; font-size: 13.5px; color: #0f5d46; font-weight: 620; margin-bottom: 14px; line-height: 1.4; }
+.steps { display: flex; margin: 0; }
+.step { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 7px; }
 .step:not(:first-child)::before {
-  content: ''; position: absolute; top: 11px; right: 50%; width: 100%; height: 2px; background: #d8e8e2;
+  content: ''; position: absolute; z-index: 0; top: 11px; right: 50%; width: 100%; height: 2px; background: #e6e6e0;
 }
 .step.line-on::before { background: #0f5d46; }
 .stepDot {
-  position: relative; z-index: 1; display: grid; place-items: center; width: 24px; height: 24px;
-  border-radius: 50%; border: 2px solid #b6ccc5; background: #ffffff;
+  position: relative; z-index: 1; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border-radius: 50%;
+  border: 2px solid #d3d3cb; background: #ffffff;
+  font-size: 0; line-height: 0;
 }
 .step.done .stepDot { border-color: #0f5d46; background: #0f5d46; }
-.step.now .stepDot { border-color: #0f5d46; background: #ffffff; box-shadow: 0 0 0 4px rgba(11, 138, 104, 0.1); }
-.step.miss .stepDot { border-color: #e0b676; background: var(--amber-soft); }
+.step.now .stepDot { border-color: #0f5d46; background: #ffffff; box-shadow: 0 0 0 4px rgba(15, 93, 70, 0.12); }
+.step.miss .stepDot { border-color: #d4a359; background: #fef5e7; }
+.stepMarkDone {
+  width: 10px; height: 5px;
+  border-left: 2px solid #ffffff; border-bottom: 2px solid #ffffff;
+  transform: translateY(-1px) rotate(-45deg);
+}
+.stepMarkMiss { position: relative; width: 10px; height: 10px; }
+.stepMarkMiss::before,
+.stepMarkMiss::after {
+  content: ''; position: absolute; left: 50%; top: 50%;
+  width: 9px; height: 1.6px; border-radius: 1px; background: #92400e;
+}
+.stepMarkMiss::before { transform: translate(-50%, -50%) rotate(45deg); }
+.stepMarkMiss::after { transform: translate(-50%, -50%) rotate(-45deg); }
 .stepNow { width: 8px; height: 8px; border-radius: 50%; background: #0f5d46; }
-.stepLabel { font-size: 12px; font-weight: 600; color: var(--muted); }
-.step.done .stepLabel, .step.now .stepLabel { color: var(--ink); font-weight: 700; }
-.step.miss .stepLabel { color: var(--amber); }
+.stepLabel { font-size: 12px; font-weight: 550; color: var(--muted); line-height: 1.3; }
+.step.done .stepLabel, .step.now .stepLabel { color: var(--ink); font-weight: 650; }
+.step.miss .stepLabel { color: #92400e; font-weight: 600; }
 
 /* 独立信息板块：白色圆角卡片 + 图标标题，避免与正文混在一起 */
 .infoBlock {
-  margin-top: 12px; padding: 16px 17px 17px; border-radius: 20px;
-  background: #ffffff; border: 1px solid #dfeae6;
-  box-shadow: 0 2px 8px rgba(15, 55, 43, 0.035);
+  margin-top: 12px; padding: 15px 16px 16px; border-radius: 16px;
+  background: #ffffff; border: 1px solid var(--line);
+  box-shadow: 0 1px 2px rgba(16, 41, 33, 0.03);
 }
-.infoHead { display: flex; align-items: center; gap: 9px; margin-bottom: 11px; }
-.detailWrap .infoIcon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: #dcf4eb; flex: none; }
-.detailWrap .infoIcon.amber { background: #f7eadf; }
-.infoTitle { font-size: 16.5px; font-weight: 740; letter-spacing: -0.2px; line-height: 1.35; color: var(--ink); }
-.infoBody { display: block; font-size: 15px; line-height: 1.76; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.infoHead { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; }
+.detailWrap .infoIcon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: #edf5f2; flex: none; }
+.detailWrap .infoIcon.amber { background: #fef5e7; }
+.infoTitle { font-size: 16px; font-weight: 700; letter-spacing: -0.2px; line-height: 1.35; color: var(--ink); }
+.infoBody { display: block; font-size: 14.5px; line-height: 1.72; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .timeCard .infoHead { margin-bottom: 4px; }
-.pair { display: flex; gap: 12px; padding: 11px 0; border-top: 1px solid #e0ebe7; align-items: flex-start; }
+.pair { display: flex; gap: 12px; padding: 11px 0; border-top: 1px solid var(--sep); align-items: flex-start; }
 .timeCard .infoHead + .pair { border-top: none; }
 .pk { width: 64px; flex-shrink: 0; font-size: 12.5px; font-weight: 620; color: var(--muted); line-height: 1.65; }
 .pvWrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
