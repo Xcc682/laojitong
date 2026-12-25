@@ -148,9 +148,9 @@ func (a *App) loadUserByToken(ctx context.Context, token string) (*User, error) 
 		return nil, nil
 	}
 	var u User
-	err := a.DB.QueryRow(ctx, `SELECT u.id,u.account,u.name,u.role,u.college_id,COALESCE(c.name,''),COALESCE(col.name,'')
+	err := a.DB.QueryRow(ctx, `SELECT u.id,u.account,u.name,u.role,u.college_id,COALESCE(c.name,''),COALESCE(col.name,''),u.is_demo
 		FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN classes c ON c.id=u.class_id LEFT JOIN colleges col ON col.id=u.college_id
-		WHERE s.token=$1 AND s.expires_at > $2`, token, a.now()).Scan(&u.ID, &u.Account, &u.Name, &u.Role, &u.CollegeID, &u.ClassName, &u.CollegeName)
+		WHERE s.token=$1 AND s.expires_at > $2`, token, a.now()).Scan(&u.ID, &u.Account, &u.Name, &u.Role, &u.CollegeID, &u.ClassName, &u.CollegeName, &u.IsDemo)
 	if isNoRows(err) {
 		return nil, nil
 	}

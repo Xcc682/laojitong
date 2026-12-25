@@ -51,7 +51,12 @@ func (a *App) buildStateForTerm(ctx context.Context, tx pgx.Tx, u *User, now tim
 	case RoleAudit:
 		acts, err = listActivities(ctx, tx, `a.college_id=$1 AND a.term_id=$2 AND a.status <> 'draft'`, u.CollegeID, term.ID)
 	default:
-		acts, err = listActivities(ctx, tx, `a.college_id=$1 AND a.term_id=$2 AND a.status <> 'draft'`, u.CollegeID, term.ID)
+		// 自主注册的真实学生（is_demo=false）可浏览全校公开活动；演示账号保留原学院隔离口径
+		if !u.IsDemo {
+			acts, err = listActivities(ctx, tx, `a.term_id=$1 AND a.status <> 'draft'`, term.ID)
+		} else {
+			acts, err = listActivities(ctx, tx, `a.college_id=$1 AND a.term_id=$2 AND a.status <> 'draft'`, u.CollegeID, term.ID)
+		}
 	}
 	if err != nil {
 		return nil, err

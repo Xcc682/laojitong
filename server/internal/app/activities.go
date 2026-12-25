@@ -953,7 +953,7 @@ func (a *App) enrollment(w *writeCtx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if act == nil || act.TermID != term.ID || act.CollegeID != w.user.CollegeID || act.Status == "draft" {
+	if act == nil || act.TermID != term.ID || (w.user.IsDemo && act.CollegeID != w.user.CollegeID) || act.Status == "draft" {
 		return nil, errNotFound("活动不存在或无权查看")
 	}
 	now := w.now

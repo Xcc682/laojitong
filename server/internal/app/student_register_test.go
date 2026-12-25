@@ -73,10 +73,16 @@ func TestStudentRegisterAndLogin(t *testing.T) {
 		t.Fatalf("login with student_no failed: %v", sess)
 	}
 
-	// 5. 新注册学生可正常读取 state / rankings / my-history
+	// 5. 新注册学生可正常读取全校公开活动、围栏、rankings / my-history 并提交报名
 	st := e.ok(http.MethodGet, "/state", str(sess["token"]), nil)
 	if st["rankings"] == nil {
 		t.Fatalf("expected rankings for new student")
 	}
+	acts, _ := st["activities"].([]any)
+	if len(acts) == 0 {
+		t.Fatalf("new student from another college must see published campus activities")
+	}
+	firstActID := str(acts[0].(map[string]any)["id"])
+	e.ok(http.MethodGet, "/activities/"+firstActID+"/fences", str(sess["token"]), nil)
 	e.ok(http.MethodGet, "/my-history", str(sess["token"]), nil)
 }

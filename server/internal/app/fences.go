@@ -188,7 +188,7 @@ func (r *readCtx) activityFences() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if act == nil || act.CollegeID != r.user.CollegeID {
+	if act == nil || ((r.user.Role != "student" || r.user.IsDemo) && act.CollegeID != r.user.CollegeID) {
 		return nil, errNotFound("活动不存在")
 	}
 	if r.user.Role == "student" && act.Status == "draft" {

@@ -325,8 +325,8 @@ func (a *App) attendanceSubmit(w *writeCtx) (any, error) {
 		NOT EXISTS (SELECT 1 FROM attendance_events ev WHERE ev.enrollment_id=e.id AND ev.kind=a.status) AS needs_punch
 		FROM activities a
 		JOIN enrollments e ON e.activity_id=a.id AND e.student_id=$1 AND e.state='active'
-		WHERE a.college_id=$2 AND a.status IN ('in','out') AND COALESCE(a.attendance_mode,'code')='code'`,
-		w.user.ID, w.user.CollegeID)
+		WHERE (a.college_id=$2 OR $3) AND a.status IN ('in','out') AND COALESCE(a.attendance_mode,'code')='code'`,
+		w.user.ID, w.user.CollegeID, !w.user.IsDemo)
 	if err != nil {
 		return nil, err
 	}
@@ -399,7 +399,7 @@ func (a *App) attendanceFor(w *writeCtx, id string, in attendanceInput) (any, er
 	if err != nil {
 		return nil, err
 	}
-	if act == nil || act.CollegeID != w.user.CollegeID || act.Status == "draft" {
+	if act == nil || (w.user.IsDemo && act.CollegeID != w.user.CollegeID) || act.Status == "draft" {
 		return nil, errNotFound("活动不存在或无权查看")
 	}
 	fences := activeFences(act)

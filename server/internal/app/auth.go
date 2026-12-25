@@ -79,9 +79,9 @@ func (a *App) handleSession(w *writeCtx) (any, error) {
 
 func loadUserByID(ctx context.Context, q DBTX, id string) (*User, error) {
 	var u User
-	err := q.QueryRow(ctx, `SELECT u.id,u.account,u.name,u.role,u.college_id,COALESCE(c.name,''),COALESCE(col.name,'')
+	err := q.QueryRow(ctx, `SELECT u.id,u.account,u.name,u.role,u.college_id,COALESCE(c.name,''),COALESCE(col.name,''),u.is_demo
 		FROM users u LEFT JOIN classes c ON c.id=u.class_id LEFT JOIN colleges col ON col.id=u.college_id WHERE u.id=$1`, id).
-		Scan(&u.ID, &u.Account, &u.Name, &u.Role, &u.CollegeID, &u.ClassName, &u.CollegeName)
+		Scan(&u.ID, &u.Account, &u.Name, &u.Role, &u.CollegeID, &u.ClassName, &u.CollegeName, &u.IsDemo)
 	if isNoRows(err) {
 		return nil, errNotFound("用户不存在")
 	}

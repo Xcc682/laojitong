@@ -41,6 +41,7 @@ type User struct {
 	CollegeID   string
 	CollegeName string
 	ClassName   string
+	IsDemo      bool
 }
 
 // Term 是学期与绑定的规则版本。

@@ -83,7 +83,7 @@ func (r *readCtx) applications() (any, error) {
 	}
 	rows, err := r.tx.Query(r.ctx(), `SELECT e.id,e.version,u.name,COALESCE(c.name,''),e.enrolled_at,u.account
  FROM enrollments e JOIN users u ON u.id=e.student_id LEFT JOIN classes c ON c.id=u.class_id
- WHERE e.activity_id=$1 AND e.state='pending' AND u.role='student' AND u.college_id=$2
+ WHERE e.activity_id=$1 AND e.state='pending' AND u.role='student' AND (u.college_id=$2 OR NOT u.is_demo)
  ORDER BY e.enrolled_at,e.id`, id, act.CollegeID)
 	if err != nil {
 		return nil, err

@@ -137,7 +137,7 @@ onShow(() => {
 </script>
 <template>
   <view class="login">
-    <view class="loginHero fade-up">
+    <view class="loginHero">
       <view class="loginArtBg" aria-hidden="true">
         <image class="loginArtImg" src="/static/ptu-campus-hero.jpg" mode="aspectFill" />
         <view class="loginArtMist"></view>
@@ -148,7 +148,7 @@ onShow(() => {
       </view>
     </view>
 
-    <view class="loginCard card fade-up">
+    <view class="loginCard card">
       <view v-if="mode !== 'demo'" class="authSeg" role="tablist">
         <view class="authTrack" aria-hidden="true">
           <view class="authLens" :style="{ transform: 'translateX(' + (mode === 'register' ? 100 : 0) + '%)' }"></view>
@@ -432,7 +432,6 @@ onShow(() => {
   border-radius: 13px;
   border: 1px solid #d7d7cf;
   background: #ffffff;
-  transition: border-color 140ms ease;
 }
 .flField.focused {
   border-color: #0f5d46;
@@ -450,10 +449,9 @@ onShow(() => {
   pointer-events: none;
   z-index: 2;
   will-change: transform;
-  backface-visibility: hidden;
   transform-origin: left center;
   transform: translate3d(0, -50%, 0) scale(1);
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms ease;
+  transition: transform 130ms ease-out;
 }
 .flField.floated .flLabel {
   transform: translate3d(0, -33px, 0) scale(0.8);
