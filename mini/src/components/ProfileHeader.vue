@@ -1,7 +1,7 @@
 <script setup>
 import {computed} from 'vue'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
-import {db,me,go,credits,isPastTerm,pickTerm,selectTerm,termLabel} from '../service'
+import {db,me,go,credits,isPastTerm,pickTerm,selectTerm,termLabel,avatarOf} from '../service'
 const props=defineProps({target:Number,pending:Number})
 defineEmits(['pending'])
 const remaining=computed(()=>Math.max(0,props.target-me.value.minutes))
@@ -12,7 +12,7 @@ const canSwitch=computed(()=>Array.isArray(db.terms) && db.terms.length>1)
 <template>
  <view class="profileHead fade-up">
   <view class="idRow" role="button" aria-label="个人信息" tabindex="0" @tap="go('profile')">
-    <view class="idAvatar">{{ db.user?.name?.slice(0,1) }}</view>
+    <image class="idAvatar" :src="avatarOf(db.user)" mode="aspectFill" />
     <view class="grow">
       <view class="nameLine"><text class="idName">{{db.user?.name}}</text></view>
       <text class="idMeta">{{db.user?.college_name}} · {{me.class_name}}</text>
@@ -52,7 +52,7 @@ const canSwitch=computed(()=>Array.isArray(db.terms) && db.terms.length>1)
 <style>
 .idRow,.idLink,.nameLine,.statRow,.metric,.creditRow,.pendingLink{display:flex;align-items:center}
 .idRow{gap:14px;padding:9px 2px 22px}
-.idAvatar{display:flex;align-items:center;justify-content:center;width:54px;height:54px;flex-shrink:0;border-radius:50%;background:#111827;color:#ffffff;font-size:22px;font-weight:650}
+.idAvatar{display:block;width:54px;height:54px;flex-shrink:0;border-radius:50%;border:1.5px solid #ffffff;background:#eaece6;box-shadow:0 3px 12px rgba(16,41,33,.12)}
 .nameLine{gap:8px;flex-wrap:wrap}
 .idName{font-weight:680;font-size:21px;line-height:1.35}
 .idMeta,.idLink{color:var(--muted);font-size:13px}

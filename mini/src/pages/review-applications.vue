@@ -3,7 +3,7 @@ import { ref, reactive, computed } from 'vue'
 import { onLoad, onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import Sprout from '../components/Sprout.vue'
-import { refresh, finishPullRefresh, releasePullRefresh, resumePullRefresh, request, fmt, title as actTitle, activity, toast } from '../service'
+import { refresh, finishPullRefresh, releasePullRefresh, resumePullRefresh, request, fmt, title as actTitle, activity, avatarOf, toast } from '../service'
 
 const id = ref('')
 const data = ref(null)
@@ -258,7 +258,7 @@ onPullDownRefresh(() =>
       <view v-else class="revList">
         <view v-for="it in items" :key="it.id" class="card appCard fade-up" :class="{ busy: rowBusy[it.id] }">
           <view class="appTop">
-            <view class="appAvatar">{{ (it.name || '?').slice(0, 1) }}</view>
+            <image class="appAvatar" :src="avatarOf(it)" mode="aspectFill" />
             <view class="grow">
               <view class="appNameRow">
                 <text class="appName">{{ it.name }}</text>
@@ -321,8 +321,9 @@ onPullDownRefresh(() =>
 .appCard.busy { background: #fbfdfc; }
 .appTop { display: flex; align-items: center; gap: 11px; }
 .appAvatar {
-  width: 42px; height: 42px; flex: none; display: flex; align-items: center; justify-content: center;
-  border-radius: 14px; background: #f0f3f2; color: #0f5d46; font-size: 17px; font-weight: 720;
+  width: 42px; height: 42px; flex: none; display: block;
+  border-radius: 50%; border: 1.5px solid #ffffff; background: #eaece6;
+  box-shadow: 0 2px 8px rgba(16, 41, 33, 0.12);
 }
 .appNameRow { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; }
 .appName { font-size: 16.5px; font-weight: 720; line-height: 1.35; letter-spacing: -0.2px; color: var(--ink); }

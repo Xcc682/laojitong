@@ -2,7 +2,7 @@
 import Sprout from '../components/Sprout.vue'
 import { ref } from 'vue'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
-import { login, busy, error } from '../service'
+import { login, busy, error, avatarOf } from '../service'
 import AppSheet from '../components/AppSheet.vue'
 const user = ref('stu1'),
   password = ref('demo123'),
@@ -45,7 +45,7 @@ function changeMode() {
           :class="{ chosen: user === o.id }"
           role="button" tabindex="0" @tap="user = o.id"
         >
-          <view class="avatar">{{ o.id === 'stu1' ? '甲' : '乙' }}</view>
+          <image class="avatar" :src="avatarOf(o.id)" mode="aspectFill" />
           <view class="grow">
             <text class="accName">{{ o.label }}</text>
             <text class="accSub">{{ o.desc }}</text>
@@ -188,22 +188,18 @@ function changeMode() {
   box-shadow: 0 0 0 1px var(--blue);
 }
 .avatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-  width: 38px;
-  height: 38px;
+  display: block;
+  width: 42px;
+  height: 42px;
   flex-shrink: 0;
-  border-radius: 10px;
-  background: #edf5f2;
-  color: var(--blue);
-  font-size: 15px;
-  font-weight: 680;
+  border-radius: 50%;
+  border: 1.5px solid #ffffff;
+  background: #eaece6;
+  box-shadow: 0 2px 8px rgba(16, 41, 33, 0.12);
 }
 .account.chosen .avatar {
-  background: var(--blue);
-  color: #fff;
+  border-color: var(--blue);
+  box-shadow: 0 0 0 2px rgba(15, 93, 70, 0.18);
 }
 .accName {
   display: block;

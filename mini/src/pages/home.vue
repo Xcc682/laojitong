@@ -35,6 +35,7 @@ import {
   placeOf,
   minutes,
   cover,
+  avatarOf,
   toast,
   isPastTerm,
   pickTerm,
@@ -364,7 +365,7 @@ function clearSearch() {
       <view class="mastContent">
         <view class="topRow">
           <view class="inline">
-            <view class="meAvatar">{{ db.user?.name?.slice(0, 1) }}</view>
+            <image class="meAvatar" :src="avatarOf(db.user)" mode="aspectFill" />
             <view class="meCopy">
               <text class="meName">{{ db.user?.name }}</text>
               <text class="meMeta">{{ me.class_name || '学生' }}</text>
@@ -657,19 +658,14 @@ function clearSearch() {
   padding: 0 0 22px;
 }
 .meAvatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-  width: 36px;
-  height: 36px;
+  display: block;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
-  background: linear-gradient(155deg, #1b6e56 0%, #0f4c3a 100%);
-  color: #fffdf8;
-  font-size: 15px;
-  font-weight: 660;
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  background: #eaece6;
   flex-shrink: 0;
-  box-shadow: 0 2px 10px rgba(15, 76, 58, 0.2);
+  box-shadow: 0 2px 10px rgba(16, 41, 33, 0.14);
 }
 .meCopy {
   display: flex;

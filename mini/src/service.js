@@ -200,6 +200,32 @@ const coverRules = [
   [/清扫|清洁|打扫|垃圾|环境/, 'cleanup'],
   [/秩序|文明|引导|志愿|迎新/, 'volunteers'],
 ]
+const avatarMap = {
+  stu1: 'f1', 'U-STU1': 'f1', '林晓满': 'f1',
+  stu2: 'm1', 'U-STU2': 'm1', '苏明远': 'm1',
+  s01: 'f2', 'U-S01': 'f2', '许嘉禾': 'f2',
+  s02: 'f4', 'U-S02': 'f4', '何雨桐': 'f4',
+  s03: 'm2', 'U-S03': 'm2', '郭子昂': 'm2',
+  s04: 'f1', 'U-S04': 'f1', '蔡思琪': 'f1',
+  s05: 'f3', 'U-S05': 'f3', '谢安然': 'f3',
+  s06: 'm3', 'U-S06': 'm3', '罗一鸣': 'm3',
+  host: 'm4', 'U-HOST': 'm4', '陈立行': 'm4',
+  host2: 'm2', 'U-HOST2': 'm2', '郑海峰': 'm2',
+  audit: 'f3', 'U-AUDIT': 'f3', '周文清': 'f3',
+  admin: 'm4', 'U-ADMIN': 'm4', '学院管理员': 'm4',
+}
+const avatarPool = ['f1', 'm1', 'f2', 'm2', 'f3', 'm3', 'f4', 'm4']
+export function avatarOf(u) {
+  const isObj = u && typeof u === 'object'
+  const keys = isObj ? [u.account, u.id, u.student_id, u.name] : [u]
+  for (const k of keys) {
+    if (k && avatarMap[k]) return '/static/avatars/' + avatarMap[k] + '.jpg'
+  }
+  const nm = String(keys.find(Boolean) || '')
+  let h = 0
+  for (let i = 0; i < nm.length; i++) h = (h * 31 + nm.charCodeAt(i)) >>> 0
+  return '/static/avatars/' + avatarPool[h % avatarPool.length] + '.jpg'
+}
 // 演示封面：优先使用管理员上传/指定的 cover_url，否则按活动标题匹配本地示例图
 export const cover = (a) => {
   const custom = String(a?.cover_url || '').trim()

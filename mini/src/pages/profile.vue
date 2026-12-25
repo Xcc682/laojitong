@@ -4,7 +4,7 @@ import {onShow} from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import Sprout from '../components/Sprout.vue'
 import SvgIcon from '../components/SvgIcon.vue'
-import {db, me, loaded, refresh, ask, logout, error, go, title, when, badge} from '../service'
+import {db, me, loaded, refresh, ask, logout, error, go, title, when, badge, avatarOf} from '../service'
 import AppSheet from '../components/AppSheet.vue'
 onShow(() => {
  refresh()
@@ -37,7 +37,7 @@ async function switchUser(){
     <view class="profileHero fade-up">
       <view class="heroGlow" aria-hidden="true"></view>
       <view class="heroTop">
-        <view class="profileAvatar">{{db.user.name.slice(0,1)}}</view>
+        <image class="profileAvatar" :src="avatarOf(db.user)" mode="aspectFill" />
         <view class="heroCopy">
           <view class="heroNameRow">
             <text class="profileName">{{db.user.name}}</text>
@@ -130,10 +130,9 @@ async function switchUser(){
 }
 .heroTop {position:relative;display:flex;align-items:center;gap:15px}
 .profileAvatar {
- display:flex;align-items:center;justify-content:center;width:70px;height:70px;flex:none;border-radius:50%;
- background:linear-gradient(155deg,#28b690 0%,#0f5d46 72%);
- color:#ffffff;font-size:29px;font-weight:720;line-height:1;
- box-shadow:0 0 0 3px #ffffff, 0 0 0 5px #bfe0d5, 0 10px 22px rgba(10,105,80,.22);
+ display:block;width:70px;height:70px;flex:none;border-radius:50%;
+ background:#eaece6;
+ box-shadow:0 0 0 3px #ffffff, 0 0 0 5px #dce6e1, 0 10px 22px rgba(15,55,43,.14);
 }
 .heroCopy {flex:1;min-width:0}
 .heroNameRow {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
