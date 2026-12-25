@@ -351,41 +351,47 @@ function clearSearch() {
   </view>
   <view v-else-if="!quick" class="wrap home" :class="{ personal: mine }">
     <view v-if="loaded && !mine" class="homeMast fade-up">
-      <view class="mastBg" aria-hidden="true">
-        <image class="mastArt" src="/static/ptu-campus-hero.jpg" mode="aspectFill" />
-        <view class="mastScrim"></view>
-        <view class="mastFadeBottom"></view>
-      </view>
-      <view class="topRow">
-        <view class="inline">
-          <view class="meAvatar">{{ db.user?.name?.slice(0, 1) }}</view>
-          <view class="meCopy">
-            <text class="meName">{{ db.user?.name }}</text>
-            <text class="meMeta">{{ me.class_name || '学生' }} · 模拟数据</text>
+      <view class="mastTop">
+        <view class="topRow">
+          <view class="inline">
+            <view class="meAvatar">{{ db.user?.name?.slice(0, 1) }}</view>
+            <view class="meCopy">
+              <text class="meName">{{ db.user?.name }}</text>
+              <text class="meMeta">{{ me.class_name || '学生' }}</text>
+            </view>
           </view>
+          <button role="button" tabindex="0" class="switchBtn" @tap="exit">
+            <UniIcons type="loop" size="13" color="#4b5563" /><text>切换账号</text>
+          </button>
         </view>
-        <button role="button" tabindex="0" class="switchBtn" @tap="exit">
-          <UniIcons type="loop" size="13" color="#4b5563" /><text>切换账号</text>
-        </button>
-      </view>
 
-      <view class="heroOpen" role="button" tabindex="0" @tap="switchTo(true)">
-        <text class="heroTerm">{{ db.term?.name || db.term?.id || '本学期' }}</text>
-        <text class="heroLabel">已认定劳动时长</text>
-        <view class="heroNum">
-          <text class="num heroDigits">{{ me.minutes }}</text>
-          <text class="heroUnit">分钟</text>
-        </view>
-        <view class="heroMeterRow">
-          <view class="meter">
-            <view class="meterFill revealProgress" :style="{ width: pct + '%' }"></view>
+        <view class="heroOpen" role="button" tabindex="0" @tap="switchTo(true)">
+          <view class="heroEyebrow">
+            <view class="heroDot" aria-hidden="true"></view>
+            <text class="heroTerm">{{ db.term?.name || db.term?.id || '本学期' }}</text>
           </view>
-          <text class="heroPct num">{{ pct }}%</text>
+          <view class="heroMetricRow">
+            <view class="heroNum">
+              <text class="num heroDigits">{{ me.minutes }}</text>
+              <text class="heroDenom num">/ {{ target }} 分钟</text>
+            </view>
+            <view class="heroSide">
+              <text class="heroPct num">{{ pct }}%</text>
+              <view class="meter">
+                <view class="meterFill revealProgress" :style="{ width: pct + '%' }"></view>
+              </view>
+            </view>
+          </view>
+          <view class="heroFoot">
+            <text class="heroState">{{ stateText }}</text>
+            <text class="heroGoalPill">查看记录 ›</text>
+          </view>
         </view>
-        <view class="heroFoot">
-          <text class="heroState">{{ stateText }}</text>
-          <text class="heroGoalPill">查看记录 ›</text>
-        </view>
+      </view>
+      <view class="mastCanvas" aria-hidden="true" @tap="switchTo(true)">
+        <image class="mastArt" src="/static/ptu-campus-hero.jpg" mode="aspectFill" />
+        <view class="mastFadeTop"></view>
+        <view class="mastFadeBottom"></view>
       </view>
     </view>
 
@@ -585,60 +591,57 @@ function clearSearch() {
 .homeMast {
   position: relative;
   margin: -12px -18px 0;
-  padding: 14px 18px 22px;
+  padding: 14px 0 0;
   overflow: hidden;
-  background: var(--bg);
+  background: #f6f6f1;
 }
-.mastBg {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
+.mastTop {
+  position: relative;
+  z-index: 2;
+  padding: 0 18px;
+}
+.mastCanvas {
+  position: relative;
+  margin-top: -18px;
+  width: 100%;
+  height: 176px;
   overflow: hidden;
   animation: mastReveal 0.72s cubic-bezier(0.22, 0.76, 0.26, 1) both;
 }
 .mastArt {
-  position: absolute;
-  right: 0;
-  bottom: 0;
+  display: block;
   width: 100%;
   height: 100%;
-  opacity: 1;
+  object-position: right center;
 }
-.mastScrim {
+.mastFadeTop {
   position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    92deg,
-    rgba(246, 246, 243, 0.90) 0%,
-    rgba(246, 246, 243, 0.62) 28%,
-    rgba(246, 246, 243, 0.10) 54%,
-    rgba(246, 246, 243, 0) 100%
-  );
+  left: 0; right: 0; top: 0;
+  height: 52px;
+  pointer-events: none;
+  background: linear-gradient(180deg, #f6f6f1 0%, rgba(246, 246, 241, 0.72) 42%, rgba(246, 246, 241, 0) 100%);
 }
 .mastFadeBottom {
   position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(246, 246, 243, 0.34) 0%,
-    rgba(246, 246, 243, 0) 18%,
-    rgba(246, 246, 243, 0) 68%,
-    rgba(246, 246, 243, 0.72) 88%,
-    #f6f6f3 100%
-  );
+  left: 0; right: 0; bottom: 0;
+  height: 54px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(246, 246, 243, 0) 0%, rgba(246, 246, 243, 0.72) 66%, #f6f6f3 100%);
+}
+@media (max-width: 355px) {
+  .mastCanvas { margin-top: -12px; height: 150px; }
 }
 @keyframes mastReveal {
-  from { opacity: 0; transform: translateY(6px) scale(1.015); }
+  from { opacity: 0; transform: translateY(8px) scale(1.015); }
   to { opacity: 1; transform: none; }
 }
 .topRow {
   position: relative;
-  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 0 0 18px;
+  padding: 0 0 16px;
 }
 .meAvatar {
   display: flex;
@@ -653,7 +656,7 @@ function clearSearch() {
   font-size: 15px;
   font-weight: 660;
   flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(15, 76, 58, 0.18);
+  box-shadow: 0 2px 8px rgba(15, 76, 58, 0.16);
 }
 .meCopy {
   display: flex;
@@ -668,7 +671,7 @@ function clearSearch() {
 }
 .meMeta {
   font-size: 11.5px;
-  color: #52635c;
+  color: #5b6a64;
 }
 .home .switchBtn::after { border: 0; }
 .home .switchBtn {
@@ -682,7 +685,7 @@ function clearSearch() {
   padding: 0 11px;
   border-radius: 999px;
   border: 1px solid rgba(16, 41, 33, 0.1);
-  background: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.84);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   color: #374151;
@@ -699,98 +702,108 @@ function clearSearch() {
 }
 .heroOpen {
   position: relative;
-  z-index: 1;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  padding: 4px 0 6px;
-  max-width: 100%;
+  align-items: stretch;
+  padding: 0;
 }
-.heroTerm {
+.heroEyebrow {
+  align-self: flex-start;
   display: inline-flex;
   align-items: center;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  color: #0f5d46;
-  padding: 2px 8px;
+  gap: 6px;
+  padding: 2px 9px 2px 7px;
   border-radius: 999px;
-  background: rgba(15, 93, 70, 0.08);
+  background: rgba(184, 102, 80, 0.10);
+  border: 1px solid rgba(184, 102, 80, 0.15);
+}
+.heroDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #b86650;
+  flex: none;
+}
+.heroTerm {
+  display: block;
+  font-size: 11px;
+  font-weight: 620;
+  letter-spacing: 0.02em;
+  color: #8f4734;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.heroLabel {
-  display: block;
-  margin-top: 12px;
-  font-size: 12.5px;
-  font-weight: 520;
-  color: #4c5f58;
+.heroMetricRow {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 8px;
 }
 .heroNum {
   display: flex;
   align-items: baseline;
-  gap: 5px;
-  margin-top: 0;
+  gap: 6px;
+  min-width: 0;
 }
 .heroDigits {
-  font-size: 52px;
+  font-size: 50px;
   font-weight: 780;
-  line-height: 1.06;
+  line-height: 1.02;
   letter-spacing: -2px;
   color: #102921;
 }
-.heroUnit {
-  font-size: 14px;
-  font-weight: 560;
-  color: #4c5f58;
+.heroDenom {
+  font-size: 13px;
+  font-weight: 540;
+  color: #5f706a;
+  white-space: nowrap;
 }
-.heroMeterRow {
+.heroSide {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  width: 100%;
-  max-width: 152px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  padding-bottom: 6px;
+  flex: none;
+  width: 112px;
 }
 @media (max-width: 355px) {
-  .heroMeterRow { max-width: 140px; }
+  .heroDigits { font-size: 42px; }
+  .heroSide { width: 88px; }
 }
 .meter {
-  flex: 1;
+  width: 100%;
   height: 5px;
-  margin-top: 0;
   border-radius: 99px;
-  background: rgba(16, 41, 33, 0.11);
+  background: rgba(16, 41, 33, 0.10);
   overflow: hidden;
 }
 .meterFill {
   height: 100%;
   border-radius: 99px;
-  background: linear-gradient(90deg, #0f5d46 0%, #c89146 100%);
+  background: linear-gradient(90deg, #0f5d46 0%, #b86650 100%);
   transition: width 0.5s cubic-bezier(0.22, 0.8, 0.3, 1);
 }
 .heroPct {
-  font-size: 12px;
-  font-weight: 720;
+  font-size: 14px;
+  font-weight: 740;
   color: #0f5d46;
   line-height: 1;
-  flex-shrink: 0;
 }
 .heroFoot {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 10px;
-  margin-top: 11px;
-  width: 100%;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
 }
 .heroState {
-  margin-top: 0;
   font-size: 12.5px;
-  font-weight: 560;
-  color: #2f433b;
+  font-weight: 550;
+  color: #465852;
   line-height: 1.35;
 }
 .heroGoalPill {
@@ -799,15 +812,15 @@ function clearSearch() {
   font-size: 11.5px;
   font-weight: 650;
   color: #0f5d46;
-  padding: 3px 9px;
+  padding: 3px 10px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.78);
-  border: 1px solid rgba(15, 93, 70, 0.14);
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(15, 93, 70, 0.15);
   line-height: 1.25;
   white-space: nowrap;
 }
 @media (prefers-reduced-motion: reduce) {
-  .mastBg { animation: none; }
+  .mastCanvas { animation: none; }
 }
 .catTile {
   display: grid;
