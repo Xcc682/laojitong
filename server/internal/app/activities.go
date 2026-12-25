@@ -29,6 +29,7 @@ type activityInput struct {
 	GeoRadiusM     *int          `json:"geo_radius_m"`
 	Fences         *[]fenceInput `json:"fences"`
 	AttendanceMode *string       `json:"attendance_mode"`
+	CoverURL       *string       `json:"cover_url"`
 
 	// nulls 记录请求体中显式传 null 的键，
 	// 用于区分“未传（保持原值）”与“传 null/空串（清空）”，主要服务于草稿编辑。
@@ -88,6 +89,7 @@ type actFields struct {
 	GeoLat, GeoLng                              *float64
 	GeoRadiusM                                  int
 	AttendanceMode                              string
+	CoverURL                                    string
 	Fences                                      []Fence
 	FenceErr                                    *APIError
 	FencesStrict                                bool // 本次请求显式提交了 fences 数组：名称长度等按 1–30 严格校验
@@ -97,7 +99,7 @@ func fieldsOf(a *ActivityRow) actFields {
 	return actFields{Title: a.Title, Campus: a.Campus, Place: a.Place, Task: a.Task, Standard: a.Standard, Notes: a.Notes,
 		Capacity: a.Capacity, SignupStart: a.SignupStart, StartAt: a.StartAt, EndAt: a.EndAt, Deadline: a.Deadline,
 		GeoLat: a.GeoLat, GeoLng: a.GeoLng, GeoRadiusM: a.GeoRadiusM, AttendanceMode: attendanceModeOf(a.AttendanceMode),
-		Fences: a.Fences}
+		CoverURL: a.CoverURL, Fences: a.Fences}
 }
 
 func parseTimeField(field string, p *string, loc *time.Location) (*time.Time, *APIError) {
@@ -145,6 +147,15 @@ func applyActInput(f *actFields, in *activityInput, loc *time.Location) *APIErro
 		f.Notes = strings.TrimSpace(*in.Notes)
 	} else if in.fieldNull("notes") {
 		f.Notes = ""
+	}
+	if in.CoverURL != nil {
+		u := strings.TrimSpace(*in.CoverURL)
+		if u != "" && !validCoverURL(u) {
+			return errValidation("cover_url", "活动照片地址格式不正确")
+		}
+		f.CoverURL = u
+	} else if in.fieldNull("cover_url") {
+		f.CoverURL = ""
 	}
 	if in.Capacity != nil {
 		f.Capacity = *in.Capacity
@@ -383,9 +394,9 @@ func (a *App) createActivity(w *writeCtx) (any, error) {
 		status = "published"
 	}
 	now := w.now
-	_, err = w.tx.Exec(w.ctx(), `INSERT INTO activities(id,term_id,college_id,owner_id,title,campus,place,task,standard,notes,capacity,start_at,end_at,deadline,status,created_at,updated_at,version,geo_lat,geo_lng,geo_radius_m,attendance_mode,signup_start)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$16,1,$17,$18,$19,$20,$21)`,
-		id, term.ID, w.user.CollegeID, w.user.ID, f.Title, f.Campus, f.Place, f.Task, f.Standard, f.Notes, f.Capacity, f.StartAt, f.EndAt, f.Deadline, status, now, f.GeoLat, f.GeoLng, f.GeoRadiusM, f.AttendanceMode, f.SignupStart)
+	_, err = w.tx.Exec(w.ctx(), `INSERT INTO activities(id,term_id,college_id,owner_id,title,campus,place,task,standard,notes,capacity,start_at,end_at,deadline,status,created_at,updated_at,version,geo_lat,geo_lng,geo_radius_m,attendance_mode,signup_start,cover_url)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$16,1,$17,$18,$19,$20,$21,$22)`,
+		id, term.ID, w.user.CollegeID, w.user.ID, f.Title, f.Campus, f.Place, f.Task, f.Standard, f.Notes, f.Capacity, f.StartAt, f.EndAt, f.Deadline, status, now, f.GeoLat, f.GeoLng, f.GeoRadiusM, f.AttendanceMode, f.SignupStart, f.CoverURL)
 	if err != nil {
 		return nil, err
 	}
@@ -538,8 +549,8 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 				return nil, aerr
 			}
 		}
-		_, err = w.tx.Exec(w.ctx(), `UPDATE activities SET title=$2,campus=$3,place=$4,task=$5,standard=$6,notes=$7,capacity=$8,start_at=$9,end_at=$10,deadline=$11,status=$12,updated_at=$13,version=version+1,geo_lat=$14,geo_lng=$15,geo_radius_m=$16,attendance_mode=$17,signup_start=$18 WHERE id=$1`,
-			id, f.Title, f.Campus, f.Place, f.Task, f.Standard, f.Notes, f.Capacity, f.StartAt, f.EndAt, f.Deadline, newStatus, w.now, f.GeoLat, f.GeoLng, f.GeoRadiusM, f.AttendanceMode, f.SignupStart)
+		_, err = w.tx.Exec(w.ctx(), `UPDATE activities SET title=$2,campus=$3,place=$4,task=$5,standard=$6,notes=$7,capacity=$8,start_at=$9,end_at=$10,deadline=$11,status=$12,updated_at=$13,version=version+1,geo_lat=$14,geo_lng=$15,geo_radius_m=$16,attendance_mode=$17,signup_start=$18,cover_url=$19 WHERE id=$1`,
+			id, f.Title, f.Campus, f.Place, f.Task, f.Standard, f.Notes, f.Capacity, f.StartAt, f.EndAt, f.Deadline, newStatus, w.now, f.GeoLat, f.GeoLng, f.GeoRadiusM, f.AttendanceMode, f.SignupStart, f.CoverURL)
 		if err != nil {
 			return nil, err
 		}

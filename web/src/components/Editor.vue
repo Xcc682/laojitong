@@ -1,8 +1,8 @@
 <script setup>
 import { nextTick, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { ShieldCheck, QrCode, KeyRound, Clock3, UserRoundCheck } from 'lucide-vue-next'
-import { now, api, refresh, busy, admin, fencesOf, error, data } from '../store'
+import { ShieldCheck, QrCode, KeyRound, Clock3, UserRoundCheck, ImagePlus } from 'lucide-vue-next'
+import { now, api, refresh, busy, admin, fencesOf, error, data, token, coverOf } from '../store'
 import LeaderPicker from './LeaderPicker.vue'
 import FenceEditor from './FenceEditor.vue'
 
@@ -32,8 +32,59 @@ const form = reactive({
   standard: props.initial?.standard || '',
   notes: props.initial?.notes || '',
   attendance_mode: props.initial?.attendance_mode === 'qr' ? 'qr' : 'code',
+  cover_url: props.initial?.cover_url || '',
   leader_accounts: (props.initial?.leaders || []).map((s) => String(s?.account || '').trim()).filter(Boolean),
 })
+const uploadingCover = ref(false)
+const fileInputRef = ref(null)
+const presetCovers = [
+  { label: '校园广场', url: '/covers/volunteers.jpg' },
+  { label: '图书馆', url: '/covers/library-hall.jpg' },
+  { label: '书架整理', url: '/covers/library-shelf.jpg' },
+  { label: '教学走廊', url: '/covers/hallway.jpg' },
+  { label: '社区清扫', url: '/covers/cleanup.jpg' },
+  { label: '花圃养护', url: '/covers/garden.jpg' },
+  { label: '食堂秩序', url: '/covers/cafeteria.jpg' },
+  { label: '单车摆放', url: '/covers/bikes.jpg' },
+  { label: '档案整理', url: '/covers/archive.jpg' },
+  { label: '操场跑道', url: '/covers/track.jpg' },
+]
+const coverPreview = () => form.cover_url || coverOf({ title: form.title })
+function pickCoverFile() {
+  if (uploadingCover.value) return
+  fileInputRef.value?.click()
+}
+async function onCoverFileChange(ev) {
+  const file = ev.target?.files?.[0]
+  ev.target.value = ''
+  if (!file) return
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    ElMessage.warning('仅支持 JPG、PNG 或 WebP 格式的图片')
+    return
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    ElMessage.warning('活动照片不能超过 5 MB')
+    return
+  }
+  uploadingCover.value = true
+  try {
+    const fd = new FormData()
+    fd.append('file', file)
+    const res = await fetch('/api/v1/uploads/cover', {
+      method: 'POST',
+      headers: token.value ? { Authorization: 'Bearer ' + token.value } : {},
+      body: fd,
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok || !json.url) throw new Error(json.message || '上传失败，请重试')
+    form.cover_url = json.url
+    ElMessage.success('活动照片已上传')
+  } catch (e) {
+    ElMessage.error(e?.message || '上传失败，请重试')
+  } finally {
+    uploadingCover.value = false
+  }
+}
 // 草稿/旧活动按服务端返回无损回显；新建不写入任何默认场地坐标（校区预设只作地图初始视野）
 const initFences = editing ? fencesOf(props.initial) : []
 
@@ -305,6 +356,7 @@ async function send(publish) {
     deadline: iso.deadline || '',
     leader_accounts: [...new Set((form.leader_accounts || []).map((s) => String(s || '').trim()).filter(Boolean))],
     attendance_mode: form.attendance_mode,
+    cover_url: String(form.cover_url || '').trim(),
     fences: checked.payload,
     publish: !!publish,
   }
@@ -347,6 +399,36 @@ async function send(publish) {
             placeholder="如：渭庄社区清扫"
             @input="errors.title = ''"
           />
+        </el-form-item>
+        <el-form-item label="活动照片（选填）" id="ed-cover_url">
+          <div class="edCoverBox">
+            <div class="edCoverPreview">
+              <img :src="coverPreview()" alt="活动封面预览" />
+            </div>
+            <div class="edCoverOps">
+              <input ref="fileInputRef" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="onCoverFileChange" />
+              <div class="edCoverBtns">
+                <el-button plain size="small" :loading="uploadingCover" @click="pickCoverFile">
+                  <ImagePlus :size="14" aria-hidden="true" />{{ uploadingCover ? '上传中…' : '上传照片' }}
+                </el-button>
+                <el-button v-if="form.cover_url" link size="small" @click="form.cover_url = ''">恢复自动匹配</el-button>
+              </div>
+              <small class="edCoverHint">支持 JPG/PNG/WebP（≤5MB），也可点选下方默认封面</small>
+              <div class="edCoverPresets">
+                <button
+                  v-for="p in presetCovers"
+                  :key="p.url"
+                  type="button"
+                  class="edCoverThumb"
+                  :class="{ on: form.cover_url === p.url }"
+                  :title="p.label"
+                  @click="form.cover_url = p.url"
+                >
+                  <img :src="p.url" :alt="p.label" />
+                </button>
+              </div>
+            </div>
+          </div>
         </el-form-item>
         <div class="edGrid">
           <el-form-item label="校区" :error="errors.campus" id="ed-campus">
@@ -544,6 +626,17 @@ async function send(publish) {
 <style scoped>
 .edSecHead { flex-wrap: wrap; row-gap: 3px; align-items: flex-start; }
 .edSecHead h4 { display: flex; align-items: center; gap: 6px; white-space: nowrap; flex: none; }
+.edCoverBox { display: flex; gap: 14px; align-items: flex-start; width: 100%; }
+.edCoverPreview { flex: none; width: 112px; height: 74px; border-radius: 10px; overflow: hidden; border: 1px solid #e6e6e0; background: #f4f5f6; }
+.edCoverPreview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.edCoverOps { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.edCoverBtns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.edCoverHint { font-size: 11.5px; color: var(--grey); line-height: 1.4; }
+.edCoverPresets { display: flex; flex-wrap: wrap; gap: 5px; }
+.edCoverThumb { width: 38px; height: 26px; border-radius: 5px; overflow: hidden; border: 1.5px solid transparent; padding: 0; background: #f4f5f6; }
+.edCoverThumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.edCoverThumb.on { border-color: #0f5d46; box-shadow: 0 0 0 1px #0f5d46; }
+@media (max-width: 480px) { .edCoverBox { flex-direction: column; } .edCoverPreview { width: 100%; height: 128px; } }
 .edSecHead > span { text-align: right; line-height: 1.45; }
 .edCount { font-size: 12px; color: var(--grey); white-space: nowrap; }
 .edHint { margin: 0 0 10px; font-size: 12px; line-height: 1.6; color: var(--grey); }

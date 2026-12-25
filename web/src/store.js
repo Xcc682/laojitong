@@ -152,6 +152,8 @@ export const geoRejLabel = (r) =>
     rate_limited: '多次拦截锁定',
   })[r] || r
 export const coverOf = (a) => {
+  const custom = String(a?.cover_url || '').trim()
+  if (custom) return custom
   const t = String(a?.title || '')
   for (const [re, name] of coverRules) if (re.test(t)) return '/covers/' + name + '.jpg'
   return '/covers/volunteers.jpg'

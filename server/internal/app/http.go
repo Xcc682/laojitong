@@ -33,6 +33,8 @@ func (a *App) Router() *gin.Engine {
 	api.POST("/sessions", a.write(false, a.handleSession))
 	// 高德 JS API 2.0 安全密钥代理（浏览器通过 serviceHost 调用，不需要登录态；仅 GET）。
 	api.GET("/_AMapService/*path", a.handleAMapProxy)
+	// 已上传的活动封面图片（<img> / 小程序 <image> 直接读取，文件名经严格白名单校验）。
+	api.GET("/uploads/covers/:name", a.handleGetCover)
 
 	auth := api.Group("")
 	auth.Use(a.authMiddleware())
@@ -43,6 +45,7 @@ func (a *App) Router() *gin.Engine {
 	auth.GET("/maps/regeo", a.handleMapRegeo)
 
 	auth.POST("/activities", a.write(true, a.createActivity))
+	auth.POST("/uploads/cover", a.handleUploadCover)
 	auth.PATCH("/activities/:id", a.write(true, a.patchActivity))
 	auth.PUT("/activities/:id/leader", a.write(true, a.assignLeader))
 	auth.POST("/activities/:id/actions", a.write(true, a.activityAction))

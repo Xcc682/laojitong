@@ -362,6 +362,7 @@ ALTER TABLE activities ADD COLUMN IF NOT EXISTS geo_lat double precision;
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS geo_lng double precision;
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS geo_radius_m int NOT NULL DEFAULT 150;
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS attendance_mode text NOT NULL DEFAULT 'code';
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS cover_url text NOT NULL DEFAULT '';
 ALTER TABLE code_rounds ADD COLUMN IF NOT EXISTS method text NOT NULL DEFAULT 'code';
 ALTER TABLE code_rounds ADD COLUMN IF NOT EXISTS qr_token text NOT NULL DEFAULT '';
 ALTER TABLE attendance_events ADD COLUMN IF NOT EXISTS lat double precision;

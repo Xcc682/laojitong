@@ -175,8 +175,23 @@ const coverRules = [
   [/清扫|清洁|打扫|垃圾|环境/, 'cleanup'],
   [/秩序|文明|引导|志愿|迎新/, 'volunteers'],
 ]
-// 演示封面：按活动标题与任务匹配本地示例图（来源见 docs/IMAGE_SOURCES.md）
+// 演示封面：优先使用管理员上传/指定的 cover_url，否则按活动标题匹配本地示例图
 export const cover = (a) => {
+  const custom = String(a?.cover_url || '').trim()
+  if (custom) {
+    if (custom.startsWith('/api/v1/')) {
+      // #ifdef MP-WEIXIN
+      let origin = ''
+      try { origin = String(uni.getStorageSync(API_ORIGIN_KEY) || '').trim() } catch {}
+      return (origin || API_BUILD_ORIGIN || 'http://127.0.0.1:18080').replace(/\/+$/, '') + custom
+      // #endif
+      // #ifndef MP-WEIXIN
+      return custom
+      // #endif
+    }
+    if (custom.startsWith('/covers/')) return '/static' + custom
+    return custom
+  }
   const t = String(a?.title || '')
   for (const [re, name] of coverRules) if (re.test(t)) return '/static/covers/' + name + '.jpg'
   return '/static/covers/volunteers.jpg'
@@ -378,7 +393,7 @@ export function locate() {
     uni.getLocation({
       type: 'wgs84',
       isHighAccuracy: true,
-      highAccuracyExpireTime: 5000,
+      highAccuracyExpireTime: 8000,
       geocode: false,
       success: (res) => {
         const lat = Number(res.latitude),

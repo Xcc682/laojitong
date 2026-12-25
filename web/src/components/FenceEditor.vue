@@ -255,7 +255,12 @@ function locate(i) {
       const ti = rows.indexOf(target)
       clearErr(ti, 'lat')
       clearErr(ti, 'lng')
-      ElMessage.success(`已填入当前定位（精度约 ±${Math.round(pos.coords.accuracy || 0)} 米）`)
+      const acc = Math.round(pos.coords.accuracy || 0)
+      if (acc > 100) {
+        ElMessage.warning(`定位误差较大（约 ±${acc} 米），电脑浏览器通常依赖 IP/Wi-Fi；请直接在下方地图搜索并点击准确建筑位置`)
+      } else {
+        ElMessage.success(`已填入当前定位（精度约 ±${acc} 米），可在地图上拖动图钉微调`)
+      }
       nextTick(() => geoRef.value?.focusKey?.(key))
     },
     (err) => {
@@ -544,8 +549,8 @@ defineExpose({ validate, payload: buildPayload, applyServerError, focusFirstErro
     <div v-if="activeRow" class="feCard" :key="activeRow.key">
       <div class="feCardHead">
         <h5>第 {{ active + 1 }} 处签到范围</h5>
-        <span class="feSrc" :class="'src-' + String(activeRow.source || 'none').split(':')[0]">
-          {{ sourceText(activeRow) }}<template v-if="activeRow.source === 'locate' && activeRow.accuracy"> ±{{ Math.round(activeRow.accuracy) }} 米</template>
+        <span class="feSrc" :class="['src-' + String(activeRow.source || 'none').split(':')[0], { poor: activeRow.source === 'locate' && activeRow.accuracy > 100 }]">
+          {{ sourceText(activeRow) }}<template v-if="activeRow.source === 'locate' && activeRow.accuracy"> ±{{ Math.round(activeRow.accuracy) }} 米<template v-if="activeRow.accuracy > 100"> · 误差较大，请点地图微调</template></template>
         </span>
       </div>
       <el-form-item label="地点名称（选填）" :error="errors.items[active]?.name" :id="`fence-${active}-name`" class="feField">
@@ -659,6 +664,7 @@ defineExpose({ validate, payload: buildPayload, applyServerError, focusFirstErro
 .feCardHead h5 { margin: 0; font-size: 13.5px; font-weight: 700; color: var(--ink); }
 .feSrc { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: #e7f1ed; color: #28564a; font-size: 11px; font-weight: 650; line-height: 1.55; }
 .feSrc.src-locate { background: #e8f4fb; color: #1d6188; }
+.feSrc.src-locate.poor { background: #fef5e7; color: #92400e; }
 .feSrc.src-manual { background: #fff4e2; color: #8a4e08; }
 .feSrc.src-preset { background: #eef1fb; color: #3d4c8a; }
 .feSrc.src-none { background: #f1f3f2; color: #66736e; }

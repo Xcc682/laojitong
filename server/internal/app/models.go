@@ -23,10 +23,11 @@ type ActivityRow struct {
 	GeoLat, GeoLng                                                           *float64
 	GeoRadiusM                                                               int
 	AttendanceMode                                                           string
+	CoverURL                                                                 string
 }
 
 const activityCols = `a.id,a.term_id,a.college_id,a.owner_id,COALESCE(ou.name,''),COALESCE(col.name,''),a.title,a.campus,a.place,a.task,a.standard,a.notes,a.capacity,
-	a.signup_start,a.start_at,a.end_at,a.deadline,a.closed_at,a.opened_at,a.switched_out_at,a.status,a.reason,a.created_at,a.updated_at,a.version,a.geo_lat,a.geo_lng,a.geo_radius_m,COALESCE(a.attendance_mode,'code'),COALESCE((
+	a.signup_start,a.start_at,a.end_at,a.deadline,a.closed_at,a.opened_at,a.switched_out_at,a.status,a.reason,a.created_at,a.updated_at,a.version,a.geo_lat,a.geo_lng,a.geo_radius_m,COALESCE(a.attendance_mode,'code'),COALESCE(a.cover_url,''),COALESCE((
     SELECT jsonb_agg(jsonb_build_object('id',f.id,'name',f.name,'lat',f.lat,'lng',f.lng,'radius_m',f.radius_m,'sort_order',f.sort_order) ORDER BY f.sort_order, f.id)
     FROM activity_fences f WHERE f.activity_id=a.id
   ),'[]'::jsonb),COALESCE((
@@ -39,7 +40,7 @@ func scanActivity(row interface{ Scan(...any) error }) (*ActivityRow, error) {
 	var signupStart, startAt, endAt, deadline, closedAt, openedAt, sw pgtype.Timestamptz
 	var lat, lng pgtype.Float8
 	err := row.Scan(&a.ID, &a.TermID, &a.CollegeID, &a.OwnerID, &a.OwnerName, &a.CollegeName, &a.Title, &a.Campus, &a.Place, &a.Task, &a.Standard, &a.Notes, &a.Capacity,
-		&signupStart, &startAt, &endAt, &deadline, &closedAt, &openedAt, &sw, &a.Status, &a.Reason, &a.CreatedAt, &a.UpdatedAt, &a.Version, &lat, &lng, &a.GeoRadiusM, &a.AttendanceMode, &a.Fences, &a.Leaders)
+		&signupStart, &startAt, &endAt, &deadline, &closedAt, &openedAt, &sw, &a.Status, &a.Reason, &a.CreatedAt, &a.UpdatedAt, &a.Version, &lat, &lng, &a.GeoRadiusM, &a.AttendanceMode, &a.CoverURL, &a.Fences, &a.Leaders)
 	if err != nil {
 		return nil, err
 	}
@@ -232,6 +233,7 @@ func buildActivityJSON(a *ActivityRow, viewer *User, count, pending int, enroll 
 		"enrollment_state": es,
 		"geo_radius_m":     a.GeoRadiusM,
 		"attendance_mode":  attendanceModeOf(a.AttendanceMode),
+		"cover_url":        a.CoverURL,
 	}
 	if isStudent {
 		// 学生端仅获得可签到地点名称与半径，绝不下发精确坐标。
