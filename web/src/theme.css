@@ -7,9 +7,9 @@
   --control-fill: #0f5d46;
   --control-edge: 0 1px 2px rgba(17, 24, 39, 0.08);
   --grey: #6b7280;
-  --border: #e5e7eb;
+  --border: #e6e6e0;
   --paper: #ffffff;
-  --bg: #f4f5f6;
+  --bg: #f6f6f3;
   --el-color-primary: var(--blue);
   --el-color-primary-dark-2: #0a4534;
   --el-color-primary-light-3: #3b7a67;
@@ -412,49 +412,42 @@ header button:hover {
 }
 .cover {
   position: relative;
-  border-radius: 12px;
+  border-radius: 14px;
   overflow: hidden;
   background:
-    radial-gradient(620px 260px at 94% 12%, rgba(45, 138, 108, 0.24), transparent 60%),
-    linear-gradient(135deg, #102620 0%, #15342b 58%, #0f2922 100%);
+    url(/hero-botanical.svg) right center / cover no-repeat,
+    linear-gradient(135deg, #102921 0%, #173b30 60%, #0e241d 100%);
   border: 1px solid #1e3e34;
-  min-height: 176px;
+  min-height: 184px;
   display: flex;
   align-items: center;
+  box-shadow: 0 10px 26px rgba(16, 41, 33, 0.1);
 }
 .cover::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
-  background-size: 32px 32px;
-  mask-image: linear-gradient(90deg, transparent 22%, rgba(0, 0, 0, 0.9) 100%);
+  display: none;
 }
 .coverBody {
   position: relative;
-  padding: 24px 28px;
-  min-height: 176px;
+  padding: 26px 30px;
+  min-height: 184px;
   width: 100%;
-  background: transparent;
+  background: linear-gradient(90deg, rgba(16, 41, 33, 0.88) 0%, rgba(16, 41, 33, 0.56) 48%, rgba(16, 41, 33, 0.08) 100%);
   display: flex;
   flex-direction: column;
   justify-content: center;
   align-items: flex-start;
 }
 .cover h2 {
-  font-size: clamp(21px, 1.8vw, 27px);
-  color: #ffffff;
+  font-size: clamp(22px, 1.8vw, 28px);
+  color: #fffdf8;
   letter-spacing: -0.025em;
-  max-width: 78%;
+  max-width: 68%;
   overflow-wrap: anywhere;
   line-height: 1.3;
   margin: 8px 0 10px;
 }
 .live {
-  color: #d1fae5;
+  color: #f3d6a2;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -467,8 +460,8 @@ header button:hover {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #34d399;
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.22);
+  background: #e3b56f;
+  box-shadow: 0 0 0 3px rgba(227, 181, 111, 0.25);
 }
 .coverMeta {
   color: rgba(255, 255, 255, 0.78);
@@ -1529,42 +1522,102 @@ table.ledger td:last-child {
 
 /* ===== 登录首屏（品牌插画 + 角色卡） ===== */
 .login {
-  background: #f4f5f6;
+  background: #f6f6f3;
   padding: 28px;
 }
 .loginPanel {
-  width: min(940px, 100%);
-  grid-template-columns: 1.04fr 0.96fr;
-  border-radius: 16px;
-  border: 1px solid #e5e7eb;
-  box-shadow: 0 12px 40px rgba(17, 24, 39, 0.07);
+  width: min(980px, 100%);
+  grid-template-columns: 1.12fr 0.88fr;
+  border-radius: 20px;
+  border: 1px solid #e6e6e0;
+  box-shadow: 0 20px 56px rgba(16, 41, 33, 0.09);
 }
 .loginPic {
   position: relative;
-  min-height: 500px;
-  background-position: center;
+  min-height: 540px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 36px 38px 38px;
+  background:
+    url(/hero-botanical.svg) right bottom / cover no-repeat,
+    linear-gradient(155deg, #102921 0%, #173b30 58%, #0c2019 100%);
 }
 .loginPicShade {
   position: absolute;
   inset: 0;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
-  background-size: 36px 36px;
-  mask-image: radial-gradient(ellipse at 50% 45%, rgba(0, 0, 0, 0.9), transparent 80%);
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(16, 41, 33, 0.18) 0%, rgba(16, 41, 33, 0.56) 100%);
+}
+.loginEyebrow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: rgba(255, 253, 248, 0.72);
+}
+.loginEyebrow b {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(227, 181, 111, 0.4);
+  background: rgba(227, 181, 111, 0.12);
+  color: #f3d6a2;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.loginPillars {
+  position: relative;
+  display: grid;
+  gap: 18px;
+  margin: auto 0;
+  padding: 28px 0;
+}
+.loginPillar {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.loginPillar em {
+  font-style: normal;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: #e3b56f;
+  padding-top: 2px;
+  flex-shrink: 0;
+}
+.loginPillar strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  color: #fffdf8;
+  line-height: 1.4;
+}
+.loginPillar small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: rgba(255, 253, 248, 0.68);
 }
 .loginBrand {
-  position: absolute;
-  left: 38px;
-  bottom: 42px;
+  position: relative;
+  left: auto;
+  bottom: auto;
   display: flex;
   align-items: center;
   gap: 14px;
   color: #fff;
+  padding-top: 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
 .loginLock {
-  width: 50px;
-  height: 50px;
+  width: 48px;
+  height: 48px;
   border-radius: 13px;
   overflow: hidden;
   background: #0f5d46;
@@ -2777,11 +2830,11 @@ header button .spin {
   .shell aside {
     inset:auto 10px calc(10px + env(safe-area-inset-bottom));
     width:auto;height:68px;border-radius:40px;padding:5px 9px;
-    border:1px solid #fff;background:#f3faf8;
-    box-shadow:0 6px 23px rgba(14,55,47,.18),inset 0 1px 2px #fff,inset 0 -2px 3px #13634c30;
+    border:1px solid rgba(255,255,255,.92);background:rgba(255,255,255,.92);
+    box-shadow:0 10px 28px rgba(16,41,33,.13),0 2px 6px rgba(16,41,33,.06),inset 0 1px 1px #fff,inset 0 -1px 1px rgba(16,41,33,.06);
   }
-  .shell nav button {min-width:44px;height:54px;flex:1;padding:0;white-space:nowrap;border-radius:30px;gap:4px;color:#18382f}
-  .shell nav button.active {background:#a4e8d6b8;color:#004e3d}
+  .shell nav button {min-width:44px;height:54px;flex:1;padding:0;white-space:nowrap;border-radius:30px;gap:4px;color:#4a534f}
+  .shell nav button.active {background:linear-gradient(160deg,rgba(232,244,239,.94),rgba(205,232,222,.78) 62%,rgba(226,242,235,.9));color:#0c4f3b;box-shadow:inset 0 1px 1px rgba(255,255,255,.95),inset 0 -1px 2px rgba(15,93,70,.14)}
   .inner {padding-bottom:calc(104px + env(safe-area-inset-bottom))}
   .shell header {height:48px}
   .school span {display:inline}
@@ -2829,7 +2882,7 @@ header button .spin {
   .reviewList .tabs {gap:8px;padding-inline:10px;justify-content:space-between}
   .reviewList .tabs button {font-size:13px;gap:4px}
   @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
-    .shell aside {background:linear-gradient(165deg,#ffffffc9,#ebfff980,#e3f7f0ad);backdrop-filter:blur(12px) saturate(180%);-webkit-backdrop-filter:blur(12px) saturate(180%)}
+    .shell aside {background:linear-gradient(168deg,rgba(255,255,255,.84),rgba(246,249,247,.7),rgba(234,243,239,.74));backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%)}
   }
 }
 @media(max-width:540px){
@@ -3022,4 +3075,87 @@ header button .spin {
   .rsMain { flex-wrap: wrap; }
   .rsPending { margin-left: 4px; }
   .activityTable td .signupMini { white-space: normal; }
+}
+
+/* ===== Warm Botanical Editorial: KPI 概览条与分类图标徽章 ===== */
+.kpiStrip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.kpiCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgba(16, 41, 33, 0.025);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease;
+}
+.kpiCard:hover {
+  border-color: #c7d4ce;
+  box-shadow: 0 4px 14px rgba(16, 41, 33, 0.06);
+  transform: translateY(-1px);
+  color: inherit;
+}
+.kpiLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 550;
+  color: #6b7280;
+}
+.kpiLabel::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #9ca3af;
+}
+.kpiCard.pine .kpiLabel::before { background: #0f5d46; }
+.kpiCard.sage .kpiLabel::before { background: #2f7a5c; }
+.kpiCard.amber .kpiLabel::before { background: #d97706; }
+.kpiCard.gold .kpiLabel::before { background: #c6923a; }
+.kpiVal {
+  margin-top: 6px;
+  font-size: 26px;
+  font-weight: 720;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  color: #111827;
+  font-variant-numeric: tabular-nums;
+}
+.kpiCard.amber .kpiVal { color: #92400e; }
+.kpiCard.gold .kpiVal { color: #8c5e18; }
+.kpiSub {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: #8a8f96;
+}
+.catTile {
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(16, 41, 33, 0.06);
+}
+.catTile svg.lucide { width: 19px; height: 19px; stroke-width: 1.8; }
+.cat-pine { background: #eaf2ee; color: #0f5d46; }
+.cat-sage { background: #ebf3ec; color: #166534; }
+.cat-amber { background: #fbf1e2; color: #9a5b13; }
+.cat-slate { background: #eef1f4; color: #475569; }
+.cat-sky { background: #ebf2fb; color: #1d4ed8; }
+.cat-rose { background: #faecef; color: #9f1239; }
+.cat-indigo { background: #eef0fa; color: #3730a3; }
+@media (max-width: 900px) {
+  .loginPic { min-height: auto; padding: 20px 22px 18px; }
+  .loginPillars { display: none; }
+  .loginBrand { padding-top: 14px; border-top: 0; }
+}
+@media (max-width: 720px) {
+  .kpiStrip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .kpiCard { padding: 12px 14px; }
+  .kpiVal { font-size: 22px; }
 }

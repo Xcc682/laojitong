@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 260" fill="none">
+  <defs>
+    <radialGradient id="mGlow" cx="0.82" cy="0.22" r="0.58">
+      <stop offset="0%" stop-color="#E3B56F" stop-opacity="0.28"/>
+      <stop offset="48%" stop-color="#5EB596" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#102921" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mLeaf" x1="296" y1="74" x2="364" y2="250" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7F5EE" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#84C5AC" stop-opacity="0.03"/>
+    </linearGradient>
+    <linearGradient id="mLeaf2" x1="230" y1="128" x2="306" y2="250" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D9EBE3" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#4A8A73" stop-opacity="0.02"/>
+    </linearGradient>
+  </defs>
+  <rect width="420" height="260" fill="url(#mGlow)"/>
+  <circle cx="348" cy="64" r="118" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="1"/>
+  <circle cx="348" cy="64" r="80" stroke="#E3B56F" stroke-opacity="0.18" stroke-width="1"/>
+  <circle cx="352" cy="54" r="9" fill="#E3B56F" fill-opacity="0.65"/>
+  <circle cx="352" cy="54" r="18" fill="#E3B56F" fill-opacity="0.13"/>
+  <path d="M306 260C308 184 344 128 412 108C416 196 372 246 306 260Z" fill="url(#mLeaf)"/>
+  <path d="M306 260C300 198 258 158 214 156C214 216 254 252 306 260Z" fill="url(#mLeaf2)"/>
+</svg>

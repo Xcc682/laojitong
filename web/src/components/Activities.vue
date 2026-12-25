@@ -1,7 +1,34 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { Clock3, MapPin, ArrowRight, ChevronLeft, ChevronRight, Search, Check } from 'lucide-vue-next'
-import { data, now, page, status, time, fmt, signupText, pending, activity, title, coverOf } from '../store'
+import { Clock3, MapPin, ArrowRight, ChevronLeft, ChevronRight, Search, Check, BookOpen, Leaf, Sparkles, FolderArchive, Bike, Utensils, Users, Compass, CalendarDays } from 'lucide-vue-next'
+import { data, now, page, status, time, fmt, signupText, pending, activity, title, canAudit } from '../store'
+const catRules = [
+  [/图书|借阅|书架|阅览/, BookOpen, 'cat-amber'],
+  [/花圃|养护|绿化|植树|园艺/, Leaf, 'cat-pine'],
+  [/档案|整理|资料|室/, FolderArchive, 'cat-slate'],
+  [/单车|停车|车棚|自行车/, Bike, 'cat-sky'],
+  [/食堂|餐|厨|膳食/, Utensils, 'cat-rose'],
+  [/社区|清扫|清洁|环境|卫生|楼/, Sparkles, 'cat-sage'],
+  [/引导|秩序|文明|迎新|接待|志愿/, Users, 'cat-indigo'],
+  [/操场|跑道|运动|体育/, Compass, 'cat-pine'],
+]
+function catOf(a) {
+  const t = title(a) + ' ' + (a?.place || '')
+  for (const [re, icon, tone] of catRules) if (re.test(t)) return { icon, tone }
+  return { icon: CalendarDays, tone: 'cat-pine' }
+}
+const kpis = computed(() => {
+  const liveCount = all.value.filter(live).length
+  const openCount = all.value.filter((a) => status(a) === '报名中').length
+  const verifyCount = data.records.filter((r) => ['submitted', 'exception'].includes(r.status)).length
+  const auditCount = data.records.filter((r) => ['verified', 'ready'].includes(r.status)).length
+  return [
+    { label: '进行中', value: liveCount, sub: '现场签到/签退', tone: 'pine', click: () => { tab.value = '进行中' } },
+    { label: '报名中', value: openCount, sub: '可开放申请', tone: 'sage', click: () => { tab.value = '报名中' } },
+    { label: '待核实', value: verifyCount, sub: '异常与申请', tone: verifyCount ? 'amber' : 'neutral', click: () => emit('go', 'reviews') },
+    { label: '待认定', value: auditCount, sub: canAudit.value ? '待学院审核' : '已核实', tone: auditCount ? 'gold' : 'neutral', click: () => emit('go', canAudit.value ? 'audit' : 'reviews') },
+  ]
+})
 const emit = defineEmits(['open', 'go', 'edit', 'review'])
 const home = computed(() => page.value === 'home'),
   month = ref(now.value.startOf('month')),
@@ -74,6 +101,13 @@ watch(list, (v) => (pg.value = Math.min(pg.value, Math.max(1, Math.ceil(v.length
           <button class="action" @click="emit('edit', {})">新建活动 <ArrowRight /></button>
         </div>
       </section>
+      <section v-if="home" class="kpiStrip" aria-label="关键运行概览">
+        <button v-for="k in kpis" :key="k.label" class="kpiCard" :class="k.tone" @click="k.click">
+          <span class="kpiLabel">{{ k.label }}</span>
+          <strong class="kpiVal">{{ k.value }}</strong>
+          <small class="kpiSub">{{ k.sub }}</small>
+        </button>
+      </section>
       <section class="paper activityList">
         <div class="blockHeading">
           <h2>
@@ -120,7 +154,7 @@ watch(list, (v) => (pg.value = Math.min(pg.value, Math.max(1, Math.ceil(v.length
               >
                 <td>
                   <div class="rowName">
-                    <b class="pic"><img :src="coverOf(a)" alt="" loading="lazy" /></b>
+                    <b class="pic catTile" :class="catOf(a).tone"><component :is="catOf(a).icon" /></b>
                     <div>
                       <strong>{{ title(a) || '未命名活动' }}</strong
                       ><small

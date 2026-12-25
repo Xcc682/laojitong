@@ -91,6 +91,21 @@ const stateText = computed(() =>
 )
 const leaders = computed(() => db.activities.filter(a => a.leading))
 const capPct = (a) => Math.min(100, Math.round((100 * a.count) / Math.max(1, a.capacity)))
+const catRules = [
+  [/图书|借阅|书架|阅览/, 'paperplane', 'cat-amber'],
+  [/花圃|养护|绿化|植树|园艺/, 'star', 'cat-pine'],
+  [/档案|整理|资料|室/, 'folder-add', 'cat-slate'],
+  [/单车|停车|车棚|自行车/, 'navigate', 'cat-sky'],
+  [/食堂|餐|厨|膳食/, 'shop', 'cat-rose'],
+  [/社区|清扫|清洁|环境|卫生|楼/, 'home', 'cat-sage'],
+  [/引导|秩序|文明|迎新|接待|志愿/, 'staff', 'cat-indigo'],
+]
+const catToneColor = { 'cat-amber': '#9a5b13', 'cat-pine': '#0f5d46', 'cat-slate': '#475569', 'cat-sky': '#1d4ed8', 'cat-rose': '#9f1239', 'cat-sage': '#166534', 'cat-indigo': '#3730a3' }
+function catOf(a) {
+  const t = title(a) + ' ' + placeOf(a)
+  for (const [re, icon, cls] of catRules) if (re.test(t)) return { icon, cls, color: catToneColor[cls] }
+  return { icon: 'calendar', cls: 'cat-pine', color: '#0f5d46' }
+}
 const todo = (r) => ['returned', 'exception'].includes(r.status)
 const count = computed(() => db.records.filter(todo).length)
 const records = computed(() =>
@@ -266,12 +281,20 @@ function clearSearch() {
     </view>
 
     <view v-if="loaded && !mine" class="hero fade-up" role="button" tabindex="0" @tap="switchTo(true)">
+      <image class="heroArt" src="/static/hero-botanical.svg" mode="aspectFill" />
       <view class="heroBody">
-        <text class="heroTerm">{{ db.term?.name || db.term?.id || '本学期' }}</text>
-        <text class="heroLabel">已认定劳动时长</text>
-        <view class="heroNum">
-          <text class="num heroDigits">{{ me.minutes }}</text>
-          <text class="heroUnit">分钟</text>
+        <view class="heroMain">
+          <view class="heroCopy">
+            <text class="heroTerm">{{ db.term?.name || db.term?.id || '本学期' }}</text>
+            <text class="heroLabel">已认定劳动时长</text>
+            <view class="heroNum">
+              <text class="num heroDigits">{{ me.minutes }}</text>
+              <text class="heroUnit">分钟</text>
+            </view>
+          </view>
+          <view class="heroDial" :style="{ background: 'conic-gradient(#e3b56f ' + pct + '%, rgba(255,255,255,0.16) 0)' }">
+            <view class="heroDialCore num">{{ pct }}<text class="heroDialUnit">%</text></view>
+          </view>
         </view>
         <view class="meter">
           <view class="meterFill revealProgress" :style="{ width: pct + '%' }"></view>
@@ -350,8 +373,8 @@ function clearSearch() {
           role="button" tabindex="0" @tap="go('detail', a.id)"
         >
           <view class="actTop">
-            <view class="tile">
-              <image class="tileImg" :src="cover(a)" mode="aspectFill" />
+            <view class="tile catTile" :class="catOf(a).cls">
+              <UniIcons :type="catOf(a).icon" size="24" :color="catOf(a).color" />
             </view>
             <view class="grow">
               <view class="actHead">
@@ -426,7 +449,9 @@ function clearSearch() {
         role="button" tabindex="0" @tap="r.status === 'active' ? go('detail', r.activity_id) : go('record', r.id)"
       >
         <view class="recHead">
-          <image class="recThumb" :src="cover(activity(r.activity_id))" mode="aspectFill" />
+          <view class="recThumb catTile" :class="catOf(activity(r.activity_id)).cls">
+            <UniIcons :type="catOf(activity(r.activity_id)).icon" size="22" :color="catOf(activity(r.activity_id)).color" />
+          </view>
           <view class="grow">
             <view class="recTop">
               <text class="recTitle">{{ title(activity(r.activity_id)) }}</text>
@@ -538,24 +563,18 @@ function clearSearch() {
 .hero {
   position: relative;
   overflow: hidden;
-  padding: 18px 18px 16px;
-  border-radius: 18px;
+  padding: 18px 18px 15px;
+  border-radius: 20px;
   border: 1px solid #1e3e34;
-  background:
-    radial-gradient(280px 180px at 96% 6%, rgba(52, 211, 153, 0.16), transparent 62%),
-    linear-gradient(145deg, #102620 0%, #16362c 62%, #0e241e 100%);
-  box-shadow: 0 6px 20px rgba(17, 24, 39, 0.08);
+  background: linear-gradient(145deg, #102921 0%, #173b30 62%, #0e241d 100%);
+  box-shadow: 0 12px 28px rgba(16, 41, 33, 0.14);
 }
-.hero::before {
-  content: '';
+.heroArt {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-  background-size: 28px 28px;
-  mask-image: linear-gradient(110deg, transparent 20%, rgba(0, 0, 0, 0.85) 100%);
 }
 .heroBody {
   position: relative;
@@ -564,21 +583,61 @@ function clearSearch() {
   align-items: stretch;
   width: 100%;
 }
+.heroMain {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.heroCopy {
+  flex: 1;
+  min-width: 0;
+}
+.heroDial {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 5px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+.heroDialCore {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: #133128;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 740;
+  color: #fffdf8;
+}
+.heroDialUnit {
+  font-size: 10px;
+  color: rgba(255, 253, 248, 0.72);
+  margin: 2px 0 0 1px;
+}
 .heroTerm {
-  font-size: 11.5px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  color: rgba(255, 255, 255, 0.65);
+  display: block;
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: 0.04em;
+  color: #f0d7a7;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .heroLabel {
-  margin-top: 12px;
-  font-size: 12.5px;
+  display: block;
+  margin-top: 8px;
+  font-size: 12px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.78);
+  color: rgba(255, 253, 248, 0.76);
 }
 .heroNum {
   display: flex;
@@ -589,19 +648,19 @@ function clearSearch() {
 .heroDigits {
   font-size: 46px;
   font-weight: 760;
-  line-height: 1.15;
+  line-height: 1.12;
   letter-spacing: -1.5px;
-  color: #ffffff;
+  color: #fffdf8;
 }
 .heroUnit {
   font-size: 13px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(255, 253, 248, 0.72);
 }
 .meter {
   width: 100%;
   height: 5px;
-  margin-top: 12px;
+  margin-top: 13px;
   border-radius: 99px;
   background: rgba(255, 255, 255, 0.16);
   overflow: hidden;
@@ -609,7 +668,7 @@ function clearSearch() {
 .meterFill {
   height: 100%;
   border-radius: 99px;
-  background: #34d399;
+  background: linear-gradient(90deg, #e3b56f 0%, #f0cf93 100%);
   transition: width 0.5s cubic-bezier(0.22, 0.8, 0.3, 1);
 }
 .heroFoot {
@@ -617,7 +676,7 @@ function clearSearch() {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 11px;
   padding-top: 10px;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
@@ -625,16 +684,28 @@ function clearSearch() {
   margin-top: 0;
   font-size: 12.5px;
   font-weight: 600;
-  color: #d1fae5;
+  color: #fffdf8;
   line-height: 1.35;
 }
 .heroGoal {
   margin-top: 0;
   font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.65);
+  color: rgba(255, 253, 248, 0.68);
   line-height: 1.35;
   white-space: nowrap;
 }
+.catTile {
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(16, 41, 33, 0.06);
+}
+.cat-pine { background: #eaf2ee; }
+.cat-sage { background: #ebf3ec; }
+.cat-amber { background: #fbf1e2; }
+.cat-slate { background: #eef1f4; }
+.cat-sky { background: #ebf2fb; }
+.cat-rose { background: #faecef; }
+.cat-indigo { background: #eef0fa; }
 .todoRow {
   display: flex;
   align-items: center;

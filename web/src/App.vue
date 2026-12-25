@@ -118,6 +118,33 @@ function editSelected() {
     <div class="loginPanel">
       <div class="loginPic">
         <div class="loginPicShade"></div>
+        <div class="loginEyebrow">
+          <span>莆田学院 · 劳动教育管理平台</span>
+          <b>DEMO-1</b>
+        </div>
+        <div class="loginPillars">
+          <div class="loginPillar">
+            <em>01</em>
+            <div>
+              <strong>报名与带队审核闭环</strong>
+              <small>活动发布即指派多名学生带队，申请经本场审核后生效</small>
+            </div>
+          </div>
+          <div class="loginPillar">
+            <em>02</em>
+            <div>
+              <strong>多围栏定位与动态核验</strong>
+              <small>支持多地点独立半径、现场码与 15 秒轮换二维码</small>
+            </div>
+          </div>
+          <div class="loginPillar">
+            <em>03</em>
+            <div>
+              <strong>异常核实与学时认定留痕</strong>
+              <small>考勤快照、审批审计与学期统计口径全链路一致</small>
+            </div>
+          </div>
+        </div>
         <div class="loginBrand">
           <div class="loginLock"><img src="/mark.png" alt="劳纪通" /></div>
           <div>

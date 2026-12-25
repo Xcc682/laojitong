@@ -20,12 +20,15 @@ function changeMode() {
 <template>
   <view class="login">
     <view class="splashWrap">
-      <view class="splashShade"></view>
+      <image class="splashArt" src="/static/hero-botanical.svg" mode="aspectFill" />
       <view class="splashBrand">
-        <image class="brandMark" src="/static/mark.png" mode="aspectFit" />
-        <view class="brandText">
-          <text class="brandName">劳纪通</text>
-          <text class="brandSub">校园公益劳动数智协同平台</text>
+        <text class="splashEyebrow">莆田学院 · 劳动教育</text>
+        <view class="splashLogoRow">
+          <image class="brandMark" src="/static/mark.png" mode="aspectFit" />
+          <view class="brandText">
+            <text class="brandName">劳纪通</text>
+            <text class="brandSub">校园公益劳动数智协同平台</text>
+          </view>
         </view>
       </view>
     </view>
@@ -81,30 +84,41 @@ function changeMode() {
 }
 .splashWrap {
   position: relative;
-  height: clamp(140px, 24vh, 196px);
+  height: clamp(162px, 27vh, 218px);
   margin-top: auto;
-  border-radius: 18px 18px 0 0;
+  border-radius: 22px 22px 0 0;
   overflow: hidden;
-  background:
-    radial-gradient(280px 180px at 88% 15%, rgba(52, 211, 153, 0.18), transparent 62%),
-    linear-gradient(155deg, #0d221c 0%, #14332a 58%, #0c1f19 100%);
-  box-shadow: 0 8px 24px rgba(17, 24, 39, 0.08);
+  background: linear-gradient(145deg, #102921 0%, #173b30 62%, #0e241d 100%);
+  box-shadow: 0 12px 32px rgba(16, 41, 33, 0.14);
 }
-.splashShade {
+.splashArt {
   position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  bottom: 0;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
-  background-size: 32px 32px;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 .splashBrand {
   position: absolute;
-  left: 20px;
-  bottom: 42px;
+  left: 22px;
+  right: 22px;
+  bottom: 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.splashEyebrow {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(227, 181, 111, 0.35);
+  background: rgba(227, 181, 111, 0.1);
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: 0.06em;
+  color: #f3d6a2;
+}
+.splashLogoRow {
   display: flex;
   align-items: center;
   gap: 12px;

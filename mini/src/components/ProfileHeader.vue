@@ -26,7 +26,7 @@ const credit=computed(()=>Number(db.rule?.credit_hundredths || 0)/100)
         <view class="metric"><text class="summaryMinutes num">{{me.minutes}}</text><text> / {{target}} 分钟</text></view>
         <text class="remaining">{{remaining ? '还差 '+remaining+' 分钟达标' : '已达学期目标'}}</text>
       </view>
-      <view class="progressDial" :style="{background:'conic-gradient(#0f5d46 '+percent+'%, #eceef0 0)'}">
+      <view class="progressDial" :style="{background:'conic-gradient(#c6923a '+percent+'%, #ecece7 0)'}">
         <view class="dialFace num">{{percent}}<text class="dialUnit">%</text></view>
       </view>
     </view>
