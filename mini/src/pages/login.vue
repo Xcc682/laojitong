@@ -40,7 +40,6 @@ function changeMode() {
     <view class="loginCard card fade-up">
       <view class="row between">
         <text class="loginTitle">学生登录</text>
-        <text class="pill gray">模拟数据</text>
       </view>
       <view v-if="!custom" class="accounts">
         <view
@@ -73,7 +72,7 @@ function changeMode() {
     </view>
     <view class="loginNote">
       <UniIcons type="info" size="13" color="#98A29A" />
-      <text>DEMO-1 · 学期满 480 分钟认定 0.50 学分</text>
+      <text>学期满 480 分钟认定 0.50 学分</text>
     </view>
     <AppSheet />
   </view>

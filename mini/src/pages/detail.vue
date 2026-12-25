@@ -100,8 +100,8 @@ const checkin = computed(() => {
       miss: false,
     }
   if (x && !x.in_at && ['out', 'closed'].includes(act.status))
-    return { text: '未采集', sub: '缺签到 · 结场后可申请核对', miss: true }
-  return { text: `${fmt(act.start_at, 'M月D日 HH:mm')} 起`, sub: method.value === 'qr' ? '开场后 · 扫描现场动态二维码' : '开场后 · 输入 6 位现场码', miss: false }
+    return { text: '未签到', sub: '结场后可申请核对', miss: true }
+  return { text: `${fmt(act.start_at, 'M月D日 HH:mm')} 起`, sub: '', miss: false }
 })
 const checkout = computed(() => {
   const act = a.value,
@@ -115,10 +115,10 @@ const checkout = computed(() => {
       miss: false,
     }
   if (x && !x.out_at && act.status === 'closed')
-    return { text: '未采集', sub: '缺签退 · 结场后可申请核对', miss: true }
+    return { text: '未签退', sub: '结场后可申请核对', miss: true }
   return {
-    text: `切换签退后至 ${fmt(a.value.end_at && Date.parse(a.value.end_at) + 15 * 60000, 'M月D日 HH:mm')}`,
-    sub: `活动 ${fmt(act.end_at, 'HH:mm')} 结束，之后保留 15 分钟签退窗口`,
+    text: `${fmt(act.end_at, 'M月D日 HH:mm')} – ${fmt(a.value.end_at && Date.parse(a.value.end_at) + 15 * 60000, 'HH:mm')}`,
+    sub: '',
     miss: false,
   }
 })
@@ -358,9 +358,9 @@ function geoHelp() {
     icon: 'location',
     tone: 'pine',
     points: [
-      `本场使用${method.value === 'qr' ? '动态二维码，每 15 秒刷新，只能扫码' : ' 6 位现场码，只能手动输入'}。`,
-      scope + '签到和签退都会校验；定位只在核验时获取，不持续追踪。',
-      '超出范围或定位异常会被拦截，不处罚，可到现场重试；漏记可在结场后申请核对。',
+      `本场使用${method.value === 'qr' ? '动态二维码（15 秒刷新）' : ' 6 位现场码'}。`,
+      scope + '签到和签退均需在范围内。',
+      '漏签漏退可在结场后提交照片申请核对。',
     ],
     confirmText: '知道了',
     showCancel: false,
@@ -499,24 +499,23 @@ onPullDownRefresh(pullRefresh)
           <text class="pk">签到时间</text>
           <view class="pvWrap">
             <text class="pv num" :class="{ miss: checkin.miss }">{{ checkin.text }}</text>
-            <text class="ps">{{ checkin.sub }}</text>
+            <text v-if="checkin.sub" class="ps">{{ checkin.sub }}</text>
           </view>
         </view>
         <view class="pair">
           <text class="pk">签退时间</text>
           <view class="pvWrap">
             <text class="pv num" :class="{ miss: checkout.miss }">{{ checkout.text }}</text>
-            <text class="ps">{{ checkout.sub }}</text>
+            <text v-if="checkout.sub" class="ps">{{ checkout.sub }}</text>
           </view>
         </view>
         <view class="pair methodPair">
           <text class="pk">现场核验</text>
           <view class="pvWrap">
             <text class="pv">{{ method === 'qr' ? '动态二维码' : '6 位现场码' }}</text>
-            <text class="ps">{{ method === 'qr' ? '扫码完成，每 15 秒自动刷新' : '输入带队人展示的 6 位现场码' }}</text>
           </view>
         </view>
-        <view class="pair geoPair" role="button" tabindex="0" @tap="geoHelp">
+        <view class="pair geoPair" role="button" tabindex="0" @tap="fences.length ? go('fence-map', a.id) : geoHelp()">
           <text class="pk">核验地点</text>
           <view class="pvWrap">
             <view class="geoLineHead">
@@ -527,20 +526,14 @@ onPullDownRefresh(pullRefresh)
             <view v-if="fences.length > 1" class="fenceChips">
               <text v-for="f in fences" :key="f.id" class="fenceChip">{{ f.name }} · {{ f.radius_m }} 米内</text>
             </view>
-            <text class="ps">{{ fences.length > 1 ? '签到或签退在任一地点范围内即可，定位不持续追踪' : '签到或签退时定位，不持续追踪' }}</text>
           </view>
         </view>
         <view class="pair">
           <text class="pk">认定规则</text>
           <view class="pvWrap">
-            <text class="pv">学期满 {{ target }} 分钟认定 {{ (Number(db.rule?.credit_hundredths || 0) / 100).toFixed(2) }} 学分</text>
-            <text class="ps">DEMO-1 模拟规则 · 单学期最多一次</text>
+            <text class="pv">满 {{ target }} 分钟可认 {{ (Number(db.rule?.credit_hundredths || 0) / 100).toFixed(2) }} 学分</text>
           </view>
         </view>
-      </view>
-
-      <view class="detailFoot">
-        <text>活动编号 {{ a.id }} · 规则 DEMO-1 · 模拟数据</text>
       </view>
     </template>
     <view v-else-if="loaded" class="empty detailEmpty">

@@ -48,7 +48,7 @@ async function switchUser() {
           <view class="statSep" aria-hidden="true"></view>
           <view class="statCell">
             <text class="statVal num">{{ db.user.account }}</text>
-            <text class="statLbl">演示账号 · 模拟数据</text>
+            <text class="statLbl">当前状态</text>
           </view>
         </view>
       </view>
@@ -90,7 +90,7 @@ async function switchUser() {
 
       <view class="privacyFoot">
         <SvgIcon name="locked" size="13" color="#8c948e" />
-        <text class="privacyText">演示资料仅用于报名、带队与核验；定位仅在签到或签退时获取，不持续追踪。</text>
+        <text class="privacyText">仅在现场签到或签退时获取位置</text>
       </view>
 
       <view class="profileFoot">

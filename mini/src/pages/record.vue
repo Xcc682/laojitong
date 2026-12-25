@@ -69,20 +69,18 @@ const range = computed(() => {
 const tip = computed(() => {
   const x = r.value
   if (!x) return null
-  if (x.status === 'exception') return { tone: 'amber', text: reason.value + '，暂无法计算有效区间。可申请核对，由管理员按现场依据核实实际时段。' }
-  if (x.status === 'returned') return { tone: 'amber', text: '管理员退回补充：' + (x.reason || '请补充可核实的时段与线索') }
-  if (x.status === 'rejected') return { tone: 'red', text: '不予认定：' + (x.reason || '未提供可核实的出勤依据') }
-  if (x.status === 'submitted') return { tone: 'blue', text: '核对申请已提交，等待管理员核实实际时段与依据。' }
-  if (x.status === 'verified') return { tone: 'blue', text: '已核实并送审，等待认定。' }
-  if (x.status === 'ready') return { tone: 'blue', text: '考勤完整，等待认定。' }
-  if (x.status === 'active') return { tone: 'faint', text: '活动进行中，结束后统一核算有效时长。' }
+  if (x.status === 'exception') return { tone: 'amber', text: reason.value + '，可提交核对申请' }
+  if (x.status === 'returned') return { tone: 'amber', text: '退回补充：' + (x.reason || '请补充说明与现场照片') }
+  if (x.status === 'rejected') return { tone: 'red', text: '未认定：' + (x.reason || '缺少有效依据') }
+  if (x.status === 'submitted') return { tone: 'blue', text: '申请已提交，等待审核' }
+  if (x.status === 'verified') return { tone: 'blue', text: '已核实，等待入账' }
+  if (x.status === 'ready') return { tone: 'blue', text: '考勤完整，等待入账' }
+  if (x.status === 'active') return { tone: 'faint', text: '活动进行中' }
   return null
 })
-// 记录详情只展示事件发生时保存的围栏快照（fence_name/radius_m/distance_m）。
-// 旧事件没有快照：radius_m 按服务端回退口径显示，fence_name 缺失时不伪造地点名，仅用“场地”统称。
 const geoSnapMeta = computed(() => {
   const list = [r.value?.geo_in, r.value?.geo_out].filter((g) => g && g.status === 'ok')
-  return list.some((g) => String(g.fence_name || '').trim()) ? '按命中地点快照' : `围栏 ${Math.round(Number(r.value?.geo_radius_m) || 150)} 米`
+  return list.length ? '已定位' : ''
 })
 const geoText = (g) => {
   if (!g) return '未采集'
@@ -114,7 +112,13 @@ const rejWhat = (g) => {
   if (g.radius_m != null && Number.isFinite(Number(g.radius_m))) parts.push(`围栏 ${Math.round(Number(g.radius_m))} 米`)
   return parts.join(' · ')
 }
-const canApply = computed(() => ['exception', 'returned', 'approved', 'rejected'].includes(r.value?.status))
+// 已成功签到签退并认定的记录不再显示「申请核对」入口
+const canApply = computed(() => {
+  const x = r.value
+  if (!x) return false
+  if (x.status === 'approved' && x.in_at && x.out_at) return false
+  return ['exception', 'returned', 'rejected'].includes(x.status) || (x.status === 'approved' && (!x.in_at || !x.out_at))
+})
 const applyLabel = computed(() => (r.value?.status === 'returned' ? '补充说明' : '申请核对'))
 const evidenceUrls = computed(() => (Array.isArray(r.value?.evidence_images) ? r.value.evidence_images.filter(Boolean).map(resolveAssetUrl) : []))
 function previewEvidence(idx) {
@@ -128,6 +132,11 @@ const dotClass = (h) =>
       : /报名|签到|签退|核实|申请/.test(h.action)
         ? 'blue'
         : 'gray'
+const cleanNote = (s) =>
+  String(s || '')
+    .replace(/[（(]演示数据[）)]/g, '')
+    .replace(/[（(]规则\s*[^）)]*[）)]/g, '')
+    .trim()
 let pageRef
 onLoad((p) => (id.value = decodeURIComponent(p.id)))
 onShow(() => {
@@ -147,7 +156,6 @@ onPullDownRefresh(pullRefresh)
       <view class="card recHead fade-up">
         <view class="row between">
           <text class="pill" :class="tone(r.status)">{{ status[r.status] }}</text>
-          <text class="recId num">{{ r.id }}</text>
         </view>
         <view class="rHeadRow">
           <view class="grow">
@@ -197,12 +205,10 @@ onPullDownRefresh(pullRefresh)
           <view class="seg accepted revealProgress" :style="{ width: range.segments[1] }"></view>
           <view class="seg after" :style="{ width: range.segments[2] }"></view>
         </view>
-        <view class="legend">
+        <view class="legend" v-if="range.before || range.after">
           <view class="lg"><view class="dot blue"></view><text>计入 {{ range.min }} 分钟</text></view>
-          <text v-if="range.before" class="lg">提前到场 −{{ range.before }}</text>
+          <text v-if="range.before" class="lg">提前 −{{ range.before }}</text>
           <text v-if="range.after" class="lg">计划外 −{{ range.after }}</text>
-          <text v-if="range.partial" class="lg">不足整分钟 −{{ range.partial }} 秒</text>
-          <text v-if="!range.before && !range.after && !range.partial" class="lg">完整落在计划时段内</text>
         </view>
         <view class="divider"></view>
         <view class="planRow">
@@ -271,12 +277,11 @@ onPullDownRefresh(pullRefresh)
           <text class="k">处理意见</text>
           <text class="v">{{ r.reason }}</text>
         </view>
-        <view v-if="r.geo_rejection_count" class="geoRej">
+        <view v-if="r.geo_rejection_count && !hasGeoAttendance" class="geoRej">
           <view class="geoRejHead">
             <view class="geoRejIc">!</view>
             <view class="grow">
-              <text class="geoRejTitle">定位/设备校验未通过 {{ r.geo_rejection_count }} 次</text>
-              <text class="geoRejSub">{{ hasGeoAttendance ? '未通过的尝试，不影响已采集的考勤与时长' : '尚无有效考勤，可到现场重试或结场后申请核对' }}</text>
+              <text class="geoRejTitle">定位未通过 {{ r.geo_rejection_count }} 次</text>
             </view>
           </view>
           <view class="geoRejList">
@@ -306,14 +311,13 @@ onPullDownRefresh(pullRefresh)
                 <text class="tlTime num">{{ fmt(h.at, 'MM-DD HH:mm') }}</text>
               </view>
               <text class="tlActor">{{ h.actor }}</text>
-              <text v-if="h.note" class="tlNote">{{ h.note }}</text>
+              <text v-if="h.note && cleanNote(h.note)" class="tlNote">{{ cleanNote(h.note) }}</text>
             </view>
           </view>
         </view>
       </view>
 
-      <view class="recordFoot">
-        <text>{{ r.id }} · v{{ r.version }} · 规则 DEMO-1 · 模拟数据</text>
+      <view class="recordFoot" v-if="false">
       </view>
     </template>
     <view v-else-if="loaded" class="empty">

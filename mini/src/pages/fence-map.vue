@@ -57,9 +57,9 @@ const statusInfo = computed(() => {
     }
   }
   if (hit) {
-    return { ok: true, tone: 'ok', text: `已在「${hit.f.name}」签到范围内（距中心约 ${Math.round(hit.d)} 米）` }
+    return { ok: true, tone: 'ok', text: `已在「${hit.f.name}」范围内（距中心约 ${Math.round(hit.d)} 米）` }
   }
-  return { ok: false, tone: 'warn', text: `距最近范围「${best.f.name}」边界约 ${Math.max(1, Math.round(best.over))} 米` }
+  return { ok: false, tone: 'warn', text: `距「${best.f.name}」边界约 ${Math.max(1, Math.round(best.over))} 米` }
 })
 
 async function fetchFences() {
@@ -98,39 +98,38 @@ function focusFence(i) {
   // #endif
 }
 
+// 判断用户当前位置是否距离任一围栏 ≤3km（避免人在外地/模拟器时地图拉远到全国一片蓝）
+const userNearCampus = computed(() => {
+  if (!position.value || !fences.value.length) return false
+  return fences.value.some(f => distMeters(position.value.lat, position.value.lng, f.lat, f.lng) <= 3000)
+})
+const visualAccuracy = computed(() => Math.min(precision.value, 120))
+
 // #ifdef MP-WEIXIN
-const vm = getCurrentInstance()?.proxy
 const mpCenter = computed(() => {
   const f = gcjFences.value[activeIdx.value] || gcjFences.value[0]
   if (f) return { lat: f.glat, lng: f.glng }
   if (gcjPos.value) return { lat: gcjPos.value.lat, lng: gcjPos.value.lng }
-  return { lat: 25.44873, lng: 119.00392 }
+  return { lat: 25.5116, lng: 119.0485 }
 })
 const mpCircles = computed(() => {
   const list = gcjFences.value.map((f, i) => ({
     latitude: f.glat,
     longitude: f.glng,
     radius: f.radius_m,
-    color: i === activeIdx.value ? '#0f5d46cc' : '#0f5d4688',
-    fillColor: i === activeIdx.value ? '#0f5d4628' : '#0f5d4618',
-    strokeWidth: i === activeIdx.value ? 2 : 1.5,
+    color: i === activeIdx.value ? '#0f5d46dd' : '#0f5d4688',
+    fillColor: i === activeIdx.value ? '#0f5d462e' : '#0f5d4618',
+    strokeWidth: i === activeIdx.value ? 2.5 : 1.5,
   }))
-  if (gcjPos.value) {
+  // 仅当用户在校区附近且精度合理时绘制极淡精度圈，防止大半径蓝圈铺满全屏
+  if (gcjPos.value && userNearCampus.value && precision.value <= 200) {
     list.push({
       latitude: gcjPos.value.lat,
       longitude: gcjPos.value.lng,
-      radius: precision.value,
-      color: '#2563eb55',
-      fillColor: '#3b82f622',
+      radius: visualAccuracy.value,
+      color: '#2563eb44',
+      fillColor: '#3b82f614',
       strokeWidth: 1,
-    })
-    list.push({
-      latitude: gcjPos.value.lat,
-      longitude: gcjPos.value.lng,
-      radius: 6,
-      color: '#ffffff',
-      fillColor: '#2563eb',
-      strokeWidth: 2,
     })
   }
   return list
@@ -139,10 +138,12 @@ const mpMarkers = computed(() => gcjFences.value.map((f, i) => ({
   id: i + 1,
   latitude: f.glat,
   longitude: f.glng,
-  width: 1,
-  height: 1,
+  iconPath: '/static/pin-fence.png',
+  width: 28,
+  height: 28,
+  anchor: { x: 0.5, y: 0.92 },
   callout: {
-    content: `${f.name} · ${f.radius_m}米`,
+    content: `${f.name} · ${f.radius_m}m`,
     display: 'ALWAYS',
     borderRadius: 12,
     padding: 6,
@@ -152,8 +153,17 @@ const mpMarkers = computed(() => gcjFences.value.map((f, i) => ({
   },
 })))
 const mpIncludePoints = computed(() => {
-  const pts = gcjFences.value.map(f => ({ latitude: f.glat, longitude: f.glng }))
-  if (gcjPos.value) pts.push({ latitude: gcjPos.value.lat, longitude: gcjPos.value.lng })
+  const pts = []
+  for (const f of gcjFences.value) {
+    // 为圆圈四周留出真实边界点，避免单点时微信缩放失常
+    const dLat = Math.max(f.radius_m, 120) / 111000
+    const dLng = Math.max(f.radius_m, 120) / (111000 * Math.cos(toRad(f.glat)))
+    pts.push({ latitude: f.glat + dLat, longitude: f.glng + dLng })
+    pts.push({ latitude: f.glat - dLat, longitude: f.glng - dLng })
+  }
+  if (gcjPos.value && userNearCampus.value) {
+    pts.push({ latitude: gcjPos.value.lat, longitude: gcjPos.value.lng })
+  }
   return pts
 })
 // #endif
@@ -255,7 +265,7 @@ onShow(() => {
         :circles="mpCircles"
         :markers="mpMarkers"
         :include-points="mpIncludePoints"
-        :show-location="false"
+        :show-location="true"
       />
       <!-- #endif -->
       <!-- #ifdef H5 -->
@@ -269,7 +279,7 @@ onShow(() => {
         <view class="fmHead">
           <view class="grow">
             <text class="fmTitle">{{ titleText || '签到范围' }}</text>
-            <text class="fmSub">共 {{ fences.length }} 处有效范围 · 任一处内均可定位核验</text>
+            <text class="fmSub">共 {{ fences.length }} 处范围 · 绿圈内可打卡</text>
           </view>
           <button class="fmLocBtn" :disabled="locating" @tap="fetchLoc" aria-label="刷新定位">
             <UniIcons type="refreshempty" size="18" color="#0f5d46" />
@@ -307,7 +317,10 @@ onShow(() => {
 }
 .fmMap {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   width: 100%;
   height: 100%;
 }

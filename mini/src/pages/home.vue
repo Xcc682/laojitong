@@ -333,8 +333,8 @@ async function openRuleInfo() {
   const credit = (Number(db.rule?.credit_hundredths || 50) / 100).toFixed(2)
   await ask(
     '学时与认定规则',
-    `学期达标目标 ${target.value} 分钟，达标后可认定 ${credit} 学分。有效时长按计划时段内整分钟计算；漏签退申请核对须附 1–3 张现场照片，由带队核实并确认入账。`,
-    { confirmText: '我知道了', cancelText: '' },
+    `满 ${target.value} 分钟可认 ${credit} 学分；漏签退申请核对须附现场照片。`,
+    { confirmText: '知道了', cancelText: '' },
   )
 }
 function resetDates() {
@@ -588,7 +588,6 @@ function clearSearch() {
       </view>
       <view class="mineFootNote">
         <text class="mineFootBrand">劳纪通 · 莆田学院紫霄校区</text>
-        <text class="mineFootSub">定位核验与考勤记录仅用于劳动教育时长认定</text>
       </view>
     </template>
 

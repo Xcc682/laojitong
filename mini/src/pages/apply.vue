@@ -205,7 +205,7 @@ async function submit(){
           </template>
         </view>
       </view>
-      <text class="photoHint">请上传现场劳动、工具归还或合影照片作为核对依据（支持 JPG/PNG/WebP，单张 ≤5MB）</text>
+      <text class="photoHint">请上传 1–3 张现场照片（JPG / PNG / WebP，≤5MB）</text>
     </view>
    </template>
 
