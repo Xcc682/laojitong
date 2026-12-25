@@ -699,10 +699,15 @@ function geoGuide() {
             <button role="button" tabindex="0" v-if="code && !progress" class="textBtn headingAct" @tap="reset();focusInput()">清空</button>
           </view>
           <view class="digitsField">
-            <view v-for="i in 6" :key="i" class="codeCell num" :class="{cursor:focused && i===code.length+1, filled:code[i-1]}">{{code[i-1] || ''}}</view>
-            <input type="number" class="codeEntry" aria-label="六位现场码" inputmode="numeric" maxlength="6" :value="code" :focus="focused"
-              :disabled="!!progress" :cursor-spacing="148" :cursor="code.length" confirm-type="done" @focus="focused=true" @blur="focused=false"
-              @input="updateCode" @confirm="submitDirect('manual')"/>
+            <view v-for="i in 6" :key="i" class="codeCell num" :class="{cursor:focused && i===code.length+1, filled:code[i-1]}">
+              <text v-if="code[i-1]">{{code[i-1]}}</text>
+              <view v-else-if="focused && i===code.length+1" class="codeCaret" aria-hidden="true"></view>
+            </view>
+            <view class="codeEntryWrap">
+              <input type="number" class="codeEntry" aria-label="六位现场码" inputmode="numeric" maxlength="6" :value="code" :focus="focused"
+                :disabled="!!progress" :cursor-spacing="148" confirm-type="done" @focus="focused=true" @blur="focused=false"
+                @input="updateCode" @confirm="submitDirect('manual')"/>
+            </view>
           </view>
           <view class="checkLocation" :class="'geo-' + geoState.tone">
             <view class="geoCheckRow">
@@ -780,10 +785,15 @@ function geoGuide() {
         </view>
 
         <view class="digitsField">
-          <view v-for="i in 6" :key="i" class="codeCell num" :class="{cursor:focused && i===code.length+1, filled:code[i-1]}">{{code[i-1] || ''}}</view>
-          <input type="number" class="codeEntry" aria-label="六位现场码" inputmode="numeric" maxlength="6" :value="code" :focus="focused"
-            :disabled="!!progress" :cursor-spacing="148" :cursor="code.length" confirm-type="done" @focus="focused=true" @blur="focused=false"
-            @input="updateCode" @confirm="submit()"/>
+          <view v-for="i in 6" :key="i" class="codeCell num" :class="{cursor:focused && i===code.length+1, filled:code[i-1]}">
+            <text v-if="code[i-1]">{{code[i-1]}}</text>
+            <view v-else-if="focused && i===code.length+1" class="codeCaret" aria-hidden="true"></view>
+          </view>
+          <view class="codeEntryWrap">
+            <input type="number" class="codeEntry" aria-label="六位现场码" inputmode="numeric" maxlength="6" :value="code" :focus="focused"
+              :disabled="!!progress" :cursor-spacing="148" confirm-type="done" @focus="focused=true" @blur="focused=false"
+              @input="updateCode" @confirm="submit()"/>
+          </view>
         </view>
         <view class="checkLocation" :class="'geo-' + geoState.tone">
           <view class="geoCheckRow">
@@ -950,10 +960,25 @@ function geoGuide() {
 }
 .codeCell.filled {border-color:#5f8278;background:#fff}
 .codeCell.cursor {border-color:#0f5d46;background:#fff;box-shadow:0 0 0 3px rgba(11,138,104,.18)}
-.digitsField .codeEntry {
- position:absolute;inset:0;display:block;width:100%;height:100%;padding:0;opacity:.01;z-index:1;
- caret-color:transparent;color:transparent;border:none;background:transparent;
+.codeCaret {
+ width:2px;height:24px;border-radius:1px;background:#0f5d46;
+ animation:caretBlink 1s steps(1,end) infinite;
 }
+@keyframes caretBlink {0%,49%{opacity:1}50%,100%{opacity:0}}
+.codeEntryWrap {
+ position:absolute;inset:0;overflow:hidden;z-index:2;border-radius:14px;
+}
+.codeEntryWrap .codeEntry {
+ position:absolute;top:0;bottom:0;left:0;display:block;width:100%;height:100%;padding:0;margin:0;
+ opacity:0;caret-color:transparent;color:transparent;border:none;background:transparent;
+}
+/* #ifdef MP-WEIXIN */
+/* 微信小程序原生 input 不遵循 caret-color:transparent，右半边覆盖 6 格保首击拉起键盘，原生光标与文本移出左侧可视区并裁切 */
+.codeEntryWrap .codeEntry {
+ left:-100%;width:200%;height:100%;text-align:left;text-indent:-999em;
+ opacity:0;color:transparent;caret-color:transparent;background:transparent;
+}
+/* #endif */
 /* 合格态：定位状态 + 可签到地点列表（逐处名称与各自半径） */
 .checkLocation {
  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:20px;
@@ -1197,7 +1222,7 @@ function geoGuide() {
 @keyframes badgeIn {from{transform:scale(.78)}to{transform:scale(1)}}
 @keyframes inputArrive {from{opacity:.72}to{opacity:1}}
 @media (prefers-reduced-motion: reduce) {
- .checkLocation.geo-busy .geoStateDot,.receiptBadge,.codeCell.filled,.inputPanel,.emptyClock {animation:none}
+ .checkLocation.geo-busy .geoStateDot,.receiptBadge,.codeCell.filled,.inputPanel,.emptyClock,.codeCaret {animation:none}
  .pickCard, .scanAction, .geoBtnPrimary {transition:none}
 }
 </style>
