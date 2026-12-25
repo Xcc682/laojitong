@@ -4,9 +4,10 @@ import { askSheet, closeSheet } from './sheet'
 let base = '/api/v1'
 // #ifdef MP-WEIXIN
 // 局域网调试时电脑 WLAN 地址可能随 DHCP 变化：启动时并发探测候选地址的 /health，
-// 选用第一个可用的并记住。构建时可用 VITE_API_ORIGIN（主地址）与 VITE_API_ORIGINS（逗号分隔备用地址）。
+// 按候选优先级选用可用的并记住（先返回的备用地址需等待短暂窗口，避免本机演示服抢先）。构建时可用 VITE_API_ORIGIN（主地址）与 VITE_API_ORIGINS（逗号分隔备用地址）。
 const API_ORIGIN_KEY = 'ljt-api-origin'
 const API_BUILD_ORIGIN = (import.meta.env.VITE_API_ORIGIN || 'http://127.0.0.1:18080').replace(/\/+$/, '')
+const API_ORIGIN_GRACE_MS = 260
 function apiOriginCandidates() {
   const list = []
   const push = (o) => {
@@ -28,30 +29,40 @@ function resolveApiOrigin() {
     const list = apiOriginCandidates()
     let left = list.length
     let done = false
-    const finish = (origin) => {
+    let best = -1
+    let grace
+    const commit = () => {
       if (done) return
       done = true
       clearTimeout(timer)
-      if (origin) {
+      clearTimeout(grace)
+      if (best >= 0) {
+        const origin = list[best]
         try {
           uni.setStorageSync(API_ORIGIN_KEY, origin)
         } catch {}
         resolve(origin)
       } else resolve(API_BUILD_ORIGIN)
     }
-    const timer = setTimeout(() => finish(), 1800)
-    for (const origin of list) {
+    const onSuccess = (i) => {
+      if (best < 0 || i < best) best = i
+      if (!grace) grace = setTimeout(commit, API_ORIGIN_GRACE_MS)
+    }
+    const onSettle = () => {
+      if (--left === 0) commit()
+    }
+    const timer = setTimeout(commit, 1800)
+    for (let i = 0; i < list.length; i++) {
+      const origin = list[i]
       uni.request({
         url: origin + '/api/v1/health',
         method: 'GET',
         timeout: 1600,
         success: (res) => {
-          if (res.statusCode === 200 && res.data && res.data.ok) finish(origin)
-          else if (--left === 0) finish()
+          if (res.statusCode === 200 && res.data && res.data.ok) onSuccess(i)
+          else onSettle()
         },
-        fail: () => {
-          if (--left === 0) finish()
-        },
+        fail: onSettle,
       })
     }
   })
