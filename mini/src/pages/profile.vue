@@ -1,204 +1,400 @@
 <script setup>
 import { computed } from 'vue'
-import {onShow} from '@dcloudio/uni-app'
+import { onShow } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import Sprout from '../components/Sprout.vue'
 import SvgIcon from '../components/SvgIcon.vue'
-import {db, me, loaded, refresh, ask, logout, error, go, title, when, badge, avatarOf} from '../service'
+import { db, me, loaded, refresh, ask, logout, error, go, title, when, badge, avatarOf, cover, termLabel } from '../service'
 import AppSheet from '../components/AppSheet.vue'
 onShow(() => {
- refresh()
+  refresh()
 })
-// 我的报名申请：普通学生本人的报名状态（pending/rejected/left/expired/cancelled/已通过），不混入「我的活动」。
 const myApps = computed(() => {
- const rank = { pending: 0, active: 1, rejected: 2, left: 3, expired: 4, cancelled: 5 }
- return db.activities
-  .filter((a) => !a.leading && a.enrollment_state && rank[a.enrollment_state] !== undefined)
-  .sort((x, y) => rank[x.enrollment_state] - rank[y.enrollment_state] || String(x.start_at || '').localeCompare(String(y.start_at || '')))
+  const rank = { pending: 0, active: 1, rejected: 2, left: 3, expired: 4, cancelled: 5 }
+  return db.activities
+    .filter((a) => !a.leading && a.enrollment_state && rank[a.enrollment_state] !== undefined)
+    .sort((x, y) => rank[x.enrollment_state] - rank[y.enrollment_state] || String(x.start_at || '').localeCompare(String(y.start_at || '')))
 })
-const schoolInfo=computed(()=>[
- {label:'姓名',value:db.user?.name,icon:'person'},
- {label:'学院',value:db.user?.college_name,icon:'home'},
- {label:'班级',value:me.value.class_name,icon:'flag'}
+const profileRows = computed(() => [
+  { label: '姓名', value: db.user?.name, icon: 'person' },
+  { label: '学院', value: db.user?.college_name, icon: 'home' },
+  { label: '班级', value: me.value.class_name, icon: 'flag' },
+  { label: '登录账号', value: db.user?.account, icon: 'auth', num: true },
+  { label: '当前身份', value: '学生', icon: 'staff' },
 ])
-const accountInfo=computed(()=>[
- {label:'登录账号',value:db.user?.account,icon:'auth',num:true},
- {label:'当前身份',value:'学生',icon:'staff'}
-])
-async function switchUser(){
- if(await ask('退出当前账号？',db.user.name+' · '+db.user.account,{confirmText:'退出并切换',confirmKind:'danger'})) logout()
+async function switchUser() {
+  if (await ask('退出当前账号？', db.user.name + ' · ' + db.user.account, { confirmText: '退出并切换', confirmKind: 'danger' })) logout()
 }
 </script>
 <template>
- <view class="wrap profilePage">
-   <view v-if="error" class="alert" role="button" tabindex="0" @tap="refresh">{{error}} · 重试</view>
-   <Sprout v-if="!loaded && !db.user && !error" />
-   <template v-if="db.user">
-    <view class="profileHero fade-up">
-      <view class="heroGlow" aria-hidden="true"></view>
-      <view class="heroTop">
-        <image class="profileAvatar" :src="avatarOf(db.user)" mode="aspectFill" />
-        <view class="heroCopy">
-          <view class="heroNameRow">
-            <text class="profileName">{{db.user.name}}</text>
-            <text class="heroBadge">学生</text>
+  <view class="wrap profilePage">
+    <view v-if="error" class="alert" role="button" tabindex="0" @tap="refresh">{{ error }} · 重试</view>
+    <Sprout v-if="!loaded && !db.user && !error" />
+    <template v-if="db.user">
+      <view class="idStage fade-up">
+        <view class="avatarRing">
+          <image class="profileAvatar" :src="avatarOf(db.user)" mode="aspectFill" />
+        </view>
+        <text class="profileName">{{ db.user.name }}</text>
+        <view class="profileTagRow">
+          <text class="roleChip">学生</text>
+          <text class="profileSub">{{ db.user.college_name }} · {{ me.class_name }}</text>
+        </view>
+        <view class="statBar">
+          <view class="statCell">
+            <text class="statVal num">{{ me.minutes }} <text class="statUnit">分钟</text></text>
+            <text class="statLbl">{{ termLabel(db.term) }}</text>
           </view>
-          <text class="heroMeta">{{db.user.college_name}} · {{me.class_name}}</text>
-          <view class="heroAccount">
-            <UniIcons type="person" size="12" color="#4f5f5a"/>
-            <text class="num">{{db.user.account}}</text>
-            <text class="heroDot">·</text><text>演示账号</text>
+          <view class="statSep" aria-hidden="true"></view>
+          <view class="statCell">
+            <text class="statVal num">{{ db.user.account }}</text>
+            <text class="statLbl">演示账号 · 模拟数据</text>
           </view>
         </view>
       </view>
-      <view class="heroFoot">
-        <view class="heroFootItem"><text class="heroFootK">已认定时长</text><text class="heroFootV num">{{me.minutes}} 分钟</text></view>
-        <view class="heroFootSep"></view>
-        <view class="heroFootItem"><text class="heroFootK">数据口径</text><text class="heroFootV">模拟数据</text></view>
-      </view>
-    </view>
 
-    <view class="groupHead"><text class="groupLabel">学籍信息</text></view>
-    <view class="card infoList">
-      <view class="infoLine" v-for="item in schoolInfo" :key="item.label">
-        <view class="infoIcon"><SvgIcon :name="item.icon" size="16" color="#0f5d46"/></view>
-        <text class="infoKey">{{item.label}}</text>
-        <text class="infoVal" selectable>{{item.value || '—'}}</text>
-      </view>
-    </view>
-
-    <view class="groupHead" id="myApplications">
-      <text class="groupLabel">我的报名申请</text>
-      <text class="groupCount" v-if="myApps.length">{{ myApps.length }} 项</text>
-    </view>
-    <view class="card appList" v-if="myApps.length">
-      <view class="appLine" v-for="a in myApps" :key="a.id" role="button" tabindex="0" hover-class="appLineTap" :hover-start-time="0" @tap="go('detail', a.id)">
-        <view class="appIcon"><SvgIcon name="calendar" size="16" color="#0f5d46"/></view>
-        <view class="grow appCopy">
-          <text class="appTitle ellipsis">{{ title(a) }}</text>
-          <text class="appTime">{{ when(a) }}</text>
+      <text class="secLabel">学籍与账号</text>
+      <view class="card insetGroup fade-up">
+        <view class="rowItem" v-for="item in profileRows" :key="item.label">
+          <view class="rowIc"><SvgIcon :name="item.icon" size="16" color="#52645d" /></view>
+          <text class="rowKey">{{ item.label }}</text>
+          <text class="rowVal" :class="{ num: item.num }" selectable>{{ item.value || '—' }}</text>
         </view>
-        <text class="pill" :class="badge(a)[1]">{{ badge(a)[0] }}</text>
-        <UniIcons type="right" size="14" color="#77908a"/>
       </view>
-    </view>
-    <view class="card appEmpty" v-else>
-      <text class="appEmptyText">暂无报名申请，可在首页选择活动提交申请</text>
-    </view>
 
-    <view class="groupHead"><text class="groupLabel">账号与身份</text></view>
-    <view class="card infoList">
-      <view class="infoLine" v-for="item in accountInfo" :key="item.label">
-        <view class="infoIcon"><SvgIcon :name="item.icon" size="16" color="#0f5d46"/></view>
-        <text class="infoKey">{{item.label}}</text>
-        <text class="infoVal" :class="{num:item.num}" selectable>{{item.value || '—'}}</text>
+      <view class="secRow" id="myApplications">
+        <text class="secLabel">我的报名申请</text>
+        <text class="secCount" v-if="myApps.length">{{ myApps.length }} 项</text>
       </view>
-    </view>
-
-    <view class="privacyCard">
-      <view class="privacyIcon"><SvgIcon name="locked" size="15" color="#0f5d46"/></view>
-      <view class="grow">
-        <text class="privacyTitle">资料与隐私</text>
-        <text class="privacyText">演示资料仅用于报名、带队与核验；定位只在签到或签退时获取，不持续追踪。</text>
+      <view class="card insetGroup fade-up" v-if="myApps.length">
+        <view
+          class="appRow"
+          v-for="a in myApps"
+          :key="a.id"
+          role="button"
+          tabindex="0"
+          hover-class="rowTap"
+          :hover-start-time="0"
+          @tap="go('detail', a.id)"
+        >
+          <image class="appThumb" :src="cover(a)" mode="aspectFill" />
+          <view class="grow appCopy">
+            <text class="appTitle ellipsis">{{ title(a) }}</text>
+            <text class="appTime">{{ when(a) }}</text>
+          </view>
+          <text class="pill" :class="badge(a)[1]">{{ badge(a)[0] }}</text>
+          <UniIcons type="right" size="13" color="#9ca3af" />
+        </view>
       </view>
-    </view>
+      <view class="emptyNote" v-else>暂无报名申请，可在首页选择活动提交申请</view>
 
-    <view class="profileFoot">
-      <button role="button" tabindex="0" class="btn btn-ghost switchBtn" @tap="switchUser">
-        <UniIcons type="loop" size="17" color="#0f5d46"/><text>切换账号</text>
-      </button>
-    </view>
-   </template>
-   <AppSheet/>
- </view>
+      <view class="privacyFoot">
+        <SvgIcon name="locked" size="13" color="#8c948e" />
+        <text class="privacyText">演示资料仅用于报名、带队与核验；定位仅在签到或签退时获取，不持续追踪。</text>
+      </view>
+
+      <view class="profileFoot">
+        <button role="button" tabindex="0" class="logoutBtn" @tap="switchUser">
+          <text>切换账号</text>
+        </button>
+      </view>
+    </template>
+    <AppSheet />
+  </view>
 </template>
 <style>
 .profilePage.wrap {
- display:flex;flex-direction:column;
- min-height:calc(100vh - var(--window-top,0px));
- padding:10px 18px calc(20px + env(safe-area-inset-bottom));
- background:linear-gradient(180deg,#e3f4ee 0%,#f1f9f6 210px,var(--bg) 360px);
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - var(--window-top, 0px));
+  padding: 14px 18px calc(28px + env(safe-area-inset-bottom));
+  background: var(--bg);
 }
-.profileHero {
- position:relative;overflow:hidden;padding:20px 18px 0;border-radius:26px;
- background:#ffffff;border:1px solid #b9d6cc;
- box-shadow:0 2px 4px rgba(15,55,43,.04), 0 14px 32px rgba(15,55,43,.08);
+
+/* 开放式居中人物名片：去掉绿框和荧光圆斑，回归暖宣纸杂志感 */
+.idStage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 12px 6px 4px;
 }
-.heroGlow {
- position:absolute;right:-46px;top:-56px;width:190px;height:190px;border-radius:50%;
- background:radial-gradient(circle,rgba(32,178,139,.22) 0%,rgba(32,178,139,0) 68%);pointer-events:none;
+.avatarRing {
+  width: 84px;
+  height: 84px;
+  padding: 3px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, rgba(15, 93, 70, 0.22), rgba(184, 102, 80, 0.24));
+  box-shadow: 0 10px 26px rgba(16, 41, 33, 0.10);
+  animation: avatarPop 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.heroTop {position:relative;display:flex;align-items:center;gap:15px}
 .profileAvatar {
- display:block;width:70px;height:70px;flex:none;border-radius:50%;
- background:#eaece6;
- box-shadow:0 0 0 3px #ffffff, 0 0 0 5px #dce6e1, 0 10px 22px rgba(15,55,43,.14);
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 2.5px solid #ffffff;
+  background: #eaece6;
 }
-.heroCopy {flex:1;min-width:0}
-.heroNameRow {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.profileName {font-size:23px;font-weight:760;letter-spacing:-0.3px;line-height:1.3;color:var(--ink)}
-.heroBadge {
- flex:none;padding:3px 9px;border-radius:99px;background:#dff4ec;border:1px solid #a9d5c5;
- color:#07634e;font-size:11.5px;font-weight:700;line-height:1.45;
+@keyframes avatarPop {
+  from { opacity: 0.6; transform: scale(0.92); }
+  to { opacity: 1; transform: none; }
 }
-.heroMeta {display:block;margin-top:5px;font-size:13.5px;color:var(--muted);line-height:1.45}
-.heroAccount {display:flex;align-items:center;gap:5px;margin-top:6px;font-size:12.5px;color:var(--muted);line-height:1.4}
-.heroAccount .uni-icons {flex:none}
-.heroDot {opacity:.7}
-.heroFoot {position:relative;display:flex;align-items:stretch;margin-top:17px;border-top:1px solid #d5e5e0}
-.heroFootItem {flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 2px 13px}
-.heroFootSep {width:1px;margin:13px 0;background:#dce9e5}
-.heroFootK {font-size:11px;color:var(--muted);line-height:1.4}
-.heroFootV {font-size:13.5px;font-weight:700;color:var(--ink);line-height:1.35}
-.heroFootV.ok {color:#08705a}
+.profileName {
+  margin-top: 13px;
+  font-size: 24px;
+  font-weight: 760;
+  letter-spacing: -0.4px;
+  line-height: 1.25;
+  color: #102921;
+}
+.profileTagRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 6px;
+}
+.roleChip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(184, 102, 80, 0.10);
+  border: 1px solid rgba(184, 102, 80, 0.18);
+  color: #8f4734;
+  font-size: 11px;
+  font-weight: 660;
+  line-height: 1.4;
+}
+.profileSub {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.4;
+}
 
-.groupHead {display:flex;align-items:center;gap:7px;margin:20px 4px 8px}
-.groupHead::before {content:'';width:3px;height:12px;border-radius:99px;background:#0f5d46}
-.groupLabel {font-size:13px;font-weight:700;letter-spacing:.03em;color:#3c4a46;line-height:1.4}
-.infoList.card {padding:0 15px;border-radius:20px;border:1px solid #c3d8d1;box-shadow:0 1px 2px rgba(15,55,43,.04)}
-.infoLine {display:flex;align-items:center;gap:11px;min-height:55px;font-size:15px;line-height:1.45}
-.infoLine + .infoLine {border-top:1px solid #e0ebe7}
-.profilePage .infoIcon {
- width:32px;height:32px;flex:none;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:0;line-height:0;
- background:#edf5f2;border:1px solid #e6e6e0;
+.statBar {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  margin-top: 18px;
+  padding: 13px 10px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 10px rgba(16, 41, 33, 0.03);
 }
-.infoKey {flex:none;font-size:14px;color:var(--muted);min-width:58px}
-.infoVal {flex:1;min-width:0;text-align:right;color:var(--ink);font-weight:650;overflow-wrap:anywhere}
+.statCell {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.statSep {
+  width: 1px;
+  height: 28px;
+  background: var(--line);
+  flex: none;
+}
+.statVal {
+  font-size: 17px;
+  font-weight: 740;
+  color: #102921;
+  line-height: 1.25;
+}
+.statUnit {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.statLbl {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.35;
+  max-width: 92%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-.privacyCard {
- display:flex;align-items:flex-start;gap:10px;margin-top:16px;padding:13px 14px;
- border-radius:20px;background:#eaf6f2;border:1px solid #bfd9d0;
+/* 极简分组头（iOS Inset Grouped 风格，无绿竖条） */
+.secRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 22px 4px 8px;
 }
-.groupCount {margin-left:auto;font-size:12px;font-weight:600;color:var(--faint);line-height:1.4}
-.appList.card {padding:0 15px;border-radius:20px;border:1px solid #c3d8d1;box-shadow:0 1px 2px rgba(15,55,43,.04)}
-.appLine {display:flex;align-items:center;gap:10px;min-height:60px;padding:9px 0}
-.appLine + .appLine {border-top:1px solid #e0ebe7}
-.appLine:active,.appLineTap {opacity:.72}
-.profilePage .appIcon {
- width:32px;height:32px;flex:none;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:0;line-height:0;
- background:#edf5f2;border:1px solid #e6e6e0;
+.secRow .secLabel {
+  margin: 0;
 }
-.appCopy {display:flex;flex-direction:column;min-width:0}
-.appTitle {display:block;font-size:15px;font-weight:680;color:var(--ink);line-height:1.4}
-.appTime {display:block;margin-top:1px;font-size:11.5px;color:var(--muted);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.appLine .pill {flex:none}
-.appLine .uni-icons {flex:none}
-.appEmpty {margin-top:0;padding:15px;border-radius:20px;border:1px dashed #bcd6ce;background:#f8fbfa;box-shadow:none}
-.appEmptyText {font-size:13px;color:var(--muted);line-height:1.55}
-.privacyIcon {width:30px;height:30px;flex:none;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:0;line-height:0;background:#ffffff;border:1px solid #e6e6e0}
-.privacyTitle {display:block;font-size:13.5px;font-weight:720;color:#1d3330;line-height:1.4}
-.privacyText {display:block;margin-top:3px;font-size:12px;line-height:1.62;color:#42534e}
+.secLabel {
+  display: block;
+  margin: 22px 4px 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #6b7280;
+  line-height: 1.4;
+}
+.secCount {
+  font-size: 12px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
 
-.profileFoot {margin-top:auto;padding-top:22px}
-.profilePage .switchBtn {height:50px;gap:8px;border-radius:16px;font-size:15.5px;font-weight:660;color:var(--ink)}
-@media (max-width:355px){
- .profilePage.wrap {padding-left:14px;padding-right:14px}
- .profileAvatar {width:60px;height:60px;font-size:25px}
- .profileName {font-size:21px}
- .heroFootV {font-size:12.5px}
- .infoLine {min-height:51px;gap:8px}
- .profilePage .infoIcon {width:29px;height:29px;border-radius:10px}
- .infoKey {font-size:13px;min-width:52px}
- .infoVal {font-size:14px}
+.insetGroup.card {
+  padding: 0 16px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(16, 41, 33, 0.025);
+}
+.rowItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 50px;
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+.rowItem + .rowItem {
+  border-top: 1px solid #f0efe9;
+}
+.rowIc {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.rowKey {
+  flex: none;
+  font-size: 14px;
+  color: var(--muted);
+  min-width: 64px;
+}
+.rowVal {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  color: var(--ink);
+  font-weight: 620;
+  overflow-wrap: anywhere;
+}
+
+.appRow {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 0;
+  transition: opacity 0.14s ease;
+}
+.appRow + .appRow {
+  border-top: 1px solid #f0efe9;
+}
+.appRow:active,
+.rowTap {
+  opacity: 0.65;
+}
+.appThumb {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  flex: none;
+  background: #f1f0ea;
+  border: 1px solid #ecebe5;
+}
+.appCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.appTitle {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 640;
+  color: var(--ink);
+  line-height: 1.35;
+}
+.appTime {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.appRow .pill,
+.appRow .uni-icons {
+  flex: none;
+}
+.emptyNote {
+  padding: 16px;
+  border-radius: 14px;
+  background: #f1f0ea;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.5;
+}
+
+.privacyFoot {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 16px;
+  padding: 0 6px;
+}
+.privacyFoot .svgIc {
+  margin-top: 2px;
+}
+.privacyText {
+  flex: 1;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: #848c86;
+}
+
+.profileFoot {
+  margin-top: auto;
+  padding-top: 22px;
+}
+.logoutBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 48px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  color: #a63a30;
+  font-size: 15px;
+  font-weight: 650;
+  box-shadow: 0 1px 3px rgba(16, 41, 33, 0.03);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.16s ease;
+}
+.logoutBtn::after {
+  border: 0;
+}
+.logoutBtn:active {
+  background: #fdf2f1;
+  transform: scale(0.982);
+}
+
+@media (max-width: 355px) {
+  .profilePage.wrap { padding-left: 14px; padding-right: 14px; }
+  .avatarRing { width: 74px; height: 74px; }
+  .profileName { font-size: 21px; }
+  .rowItem { min-height: 46px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .avatarRing { animation: none; }
+  .logoutBtn, .appRow { transition: none; }
+  .logoutBtn:active { transform: none; }
 }
 </style>
