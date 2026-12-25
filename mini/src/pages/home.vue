@@ -350,41 +350,41 @@ function clearSearch() {
     <Sprout />
   </view>
   <view v-else-if="!quick" class="wrap home" :class="{ personal: mine }">
-    <view v-if="loaded && !mine" class="topRow fade-up">
-      <view class="inline">
-        <view class="meAvatar">{{ db.user?.name?.slice(0, 1) }}</view>
-        <view class="meCopy">
-          <text class="meName">{{ db.user?.name }}</text>
-          <text class="meMeta">{{ me.class_name || '学生' }} · 模拟数据</text>
-        </view>
+    <view v-if="loaded && !mine" class="homeMast fade-up">
+      <view class="mastBg" aria-hidden="true">
+        <image class="mastArt" src="/static/ptu-campus-hero.jpg" mode="aspectFill" />
+        <view class="mastScrim"></view>
+        <view class="mastFadeBottom"></view>
       </view>
-      <button role="button" tabindex="0" class="switchBtn" @tap="exit">
-        <UniIcons type="loop" size="13" color="#626267" /><text>切换账号</text>
-      </button>
-    </view>
-
-    <view v-if="loaded && !mine" class="hero fade-up" role="button" tabindex="0" @tap="switchTo(true)">
-      <image class="heroArt" src="/static/hero-botanical.svg" mode="aspectFill" />
-      <view class="heroBody">
-        <view class="heroMain">
-          <view class="heroCopy">
-            <text class="heroTerm">{{ db.term?.name || db.term?.id || '本学期' }}</text>
-            <text class="heroLabel">已认定劳动时长</text>
-            <view class="heroNum">
-              <text class="num heroDigits">{{ me.minutes }}</text>
-              <text class="heroUnit">分钟</text>
-            </view>
-          </view>
-          <view class="heroDial" :style="{ background: 'conic-gradient(#e3b56f ' + pct + '%, rgba(255,255,255,0.16) 0)' }">
-            <view class="heroDialCore num">{{ pct }}<text class="heroDialUnit">%</text></view>
+      <view class="topRow">
+        <view class="inline">
+          <view class="meAvatar">{{ db.user?.name?.slice(0, 1) }}</view>
+          <view class="meCopy">
+            <text class="meName">{{ db.user?.name }}</text>
+            <text class="meMeta">{{ me.class_name || '学生' }} · 模拟数据</text>
           </view>
         </view>
-        <view class="meter">
-          <view class="meterFill revealProgress" :style="{ width: pct + '%' }"></view>
+        <button role="button" tabindex="0" class="switchBtn" @tap="exit">
+          <UniIcons type="loop" size="13" color="#4b5563" /><text>切换账号</text>
+        </button>
+      </view>
+
+      <view class="heroOpen" role="button" tabindex="0" @tap="switchTo(true)">
+        <text class="heroTerm">{{ db.term?.name || db.term?.id || '本学期' }}</text>
+        <text class="heroLabel">已认定劳动时长</text>
+        <view class="heroNum">
+          <text class="num heroDigits">{{ me.minutes }}</text>
+          <text class="heroUnit">分钟</text>
+        </view>
+        <view class="heroMeterRow">
+          <view class="meter">
+            <view class="meterFill revealProgress" :style="{ width: pct + '%' }"></view>
+          </view>
+          <text class="heroPct num">{{ pct }}%</text>
         </view>
         <view class="heroFoot">
           <text class="heroState">{{ stateText }}</text>
-          <text class="heroGoal">目标 {{ target }} 分钟 · 查看记录 ›</text>
+          <text class="heroGoalPill">查看记录 ›</text>
         </view>
       </view>
     </view>
@@ -582,12 +582,63 @@ function clearSearch() {
 }
 .home .tapHighlight {background:#f4f5f6;border-color:#d1d5db}
 .homeLoader { padding:0;display:flex;align-items:center;justify-content:center }
+.homeMast {
+  position: relative;
+  margin: -12px -18px 0;
+  padding: 14px 18px 22px;
+  overflow: hidden;
+  background: var(--bg);
+}
+.mastBg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  animation: mastReveal 0.72s cubic-bezier(0.22, 0.76, 0.26, 1) both;
+}
+.mastArt {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 1;
+}
+.mastScrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    92deg,
+    rgba(246, 246, 243, 0.90) 0%,
+    rgba(246, 246, 243, 0.62) 28%,
+    rgba(246, 246, 243, 0.10) 54%,
+    rgba(246, 246, 243, 0) 100%
+  );
+}
+.mastFadeBottom {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(246, 246, 243, 0.34) 0%,
+    rgba(246, 246, 243, 0) 18%,
+    rgba(246, 246, 243, 0) 68%,
+    rgba(246, 246, 243, 0.72) 88%,
+    #f6f6f3 100%
+  );
+}
+@keyframes mastReveal {
+  from { opacity: 0; transform: translateY(6px) scale(1.015); }
+  to { opacity: 1; transform: none; }
+}
 .topRow {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 2px 2px 12px;
+  padding: 0 0 18px;
 }
 .meAvatar {
   display: flex;
@@ -597,25 +648,27 @@ function clearSearch() {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: #111827;
-  color: #ffffff;
+  background: linear-gradient(155deg, #1b6e56 0%, #0f4c3a 100%);
+  color: #fffdf8;
   font-size: 15px;
-  font-weight: 650;
+  font-weight: 660;
   flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(15, 76, 58, 0.18);
 }
 .meCopy {
   display: flex;
   flex-direction: column;
-  line-height: 1.35;
+  line-height: 1.32;
 }
 .meName {
   font-size: 16.5px;
   font-weight: 720;
   letter-spacing: -0.2px;
+  color: #102921;
 }
 .meMeta {
   font-size: 11.5px;
-  color: var(--muted);
+  color: #52635c;
 }
 .home .switchBtn::after { border: 0; }
 .home .switchBtn {
@@ -625,12 +678,14 @@ function clearSearch() {
   align-items: center;
   overflow: visible;
   gap: 5px;
-  height: 34px;
+  height: 32px;
   padding: 0 11px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  background: #fff;
-  color: var(--muted);
+  border-radius: 999px;
+  border: 1px solid rgba(16, 41, 33, 0.1);
+  background: rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: #374151;
   font-size: 12px;
   font-weight: 600;
 }
@@ -639,76 +694,28 @@ function clearSearch() {
   position: absolute;
   left: 0;
   right: 0;
-  top: -5px;
-  bottom: -5px;
+  top: -6px;
+  bottom: -6px;
 }
-.hero {
+.heroOpen {
   position: relative;
-  overflow: hidden;
-  padding: 18px 18px 15px;
-  border-radius: 20px;
-  border: 1px solid #1e3e34;
-  background: linear-gradient(145deg, #102921 0%, #173b30 62%, #0e241d 100%);
-  box-shadow: 0 12px 28px rgba(16, 41, 33, 0.14);
-}
-.heroArt {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-.heroBody {
-  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  width: 100%;
-}
-.heroMain {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-}
-.heroCopy {
-  flex: 1;
-  min-width: 0;
-}
-.heroDial {
-  width: 68px;
-  height: 68px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  padding: 5px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
-}
-.heroDialCore {
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  background: #133128;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  font-weight: 740;
-  color: #fffdf8;
-}
-.heroDialUnit {
-  font-size: 10px;
-  color: rgba(255, 253, 248, 0.72);
-  margin: 2px 0 0 1px;
+  align-items: flex-start;
+  padding: 4px 0 6px;
+  max-width: 100%;
 }
 .heroTerm {
-  display: block;
+  display: inline-flex;
+  align-items: center;
   font-size: 11px;
-  font-weight: 550;
-  letter-spacing: 0.04em;
-  color: #f0d7a7;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: #0f5d46;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 93, 70, 0.08);
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -716,65 +723,91 @@ function clearSearch() {
 }
 .heroLabel {
   display: block;
-  margin-top: 8px;
-  font-size: 12px;
-  font-weight: 500;
-  color: rgba(255, 253, 248, 0.76);
+  margin-top: 12px;
+  font-size: 12.5px;
+  font-weight: 520;
+  color: #4c5f58;
 }
 .heroNum {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: 5px;
   margin-top: 0;
 }
 .heroDigits {
-  font-size: 46px;
-  font-weight: 760;
-  line-height: 1.12;
-  letter-spacing: -1.5px;
-  color: #fffdf8;
+  font-size: 52px;
+  font-weight: 780;
+  line-height: 1.06;
+  letter-spacing: -2px;
+  color: #102921;
 }
 .heroUnit {
-  font-size: 13px;
-  font-weight: 500;
-  color: rgba(255, 253, 248, 0.72);
+  font-size: 14px;
+  font-weight: 560;
+  color: #4c5f58;
+}
+.heroMeterRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  width: 100%;
+  max-width: 152px;
+}
+@media (max-width: 355px) {
+  .heroMeterRow { max-width: 140px; }
 }
 .meter {
-  width: 100%;
+  flex: 1;
   height: 5px;
-  margin-top: 13px;
+  margin-top: 0;
   border-radius: 99px;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(16, 41, 33, 0.11);
   overflow: hidden;
 }
 .meterFill {
   height: 100%;
   border-radius: 99px;
-  background: linear-gradient(90deg, #e3b56f 0%, #f0cf93 100%);
+  background: linear-gradient(90deg, #0f5d46 0%, #c89146 100%);
   transition: width 0.5s cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+.heroPct {
+  font-size: 12px;
+  font-weight: 720;
+  color: #0f5d46;
+  line-height: 1;
+  flex-shrink: 0;
 }
 .heroFoot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   margin-top: 11px;
-  padding-top: 10px;
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  width: 100%;
 }
 .heroState {
   margin-top: 0;
   font-size: 12.5px;
-  font-weight: 600;
-  color: #fffdf8;
+  font-weight: 560;
+  color: #2f433b;
   line-height: 1.35;
 }
-.heroGoal {
-  margin-top: 0;
+.heroGoalPill {
+  display: inline-flex;
+  align-items: center;
   font-size: 11.5px;
-  color: rgba(255, 253, 248, 0.68);
-  line-height: 1.35;
+  font-weight: 650;
+  color: #0f5d46;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(15, 93, 70, 0.14);
+  line-height: 1.25;
   white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mastBg { animation: none; }
 }
 .catTile {
   display: grid;
@@ -792,11 +825,11 @@ function clearSearch() {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 12px;
-  padding: 12px 14px;
-  border-radius: 18px;
-  background: var(--amber-soft);
-  border: 1px solid #e5c99f;
+  margin-top: 2px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: rgba(254, 246, 232, 0.92);
+  border: 1px solid #ebd5b0;
 }
 .todoIc {
   display: flex;
