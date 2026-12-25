@@ -691,7 +691,7 @@ onPullDownRefresh(pullRefresh)
   box-shadow: 0 1px 2px rgba(16, 41, 33, 0.03);
 }
 .infoHead { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; }
-.detailWrap .infoIcon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: #edf5f2; flex: none; }
+.detailWrap .infoIcon { display: flex; align-items: center; justify-content: center; font-size: 0; line-height: 0; width: 30px; height: 30px; border-radius: 9px; background: #edf5f2; flex: none; }
 .detailWrap .infoIcon.amber { background: #fef5e7; }
 .infoTitle { font-size: 16px; font-weight: 700; letter-spacing: -0.2px; line-height: 1.35; color: var(--ink); }
 .infoBody { display: block; font-size: 14.5px; line-height: 1.72; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }

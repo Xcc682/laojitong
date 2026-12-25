@@ -600,7 +600,7 @@ img.projBg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit
 .projector .projCount { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 18px; font-size: 15px; font-weight: 650; color: #3f524c; line-height: 1.45; text-align: center; }
 .projCount i { width: 7px; height: 7px; flex: none; border-radius: 50%; background: #0b9a75; box-shadow: 0 0 0 4px rgba(11, 154, 117, 0.15); }
 .projector .projLoading { font-size: 18px; color: #4f5e59; margin: 0; }
-.projClose { position: absolute; top: 20px; right: 22px; z-index: 5; width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.26); background: rgba(255, 255, 255, 0.14); color: #ffffff; font-size: 24px; line-height: 1; cursor: pointer; }
+.projClose { position: absolute; top: 20px; right: 22px; z-index: 5; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.26); background: rgba(255, 255, 255, 0.14); color: #ffffff; font-size: 24px; line-height: 1; cursor: pointer; }
 .projClose:hover { background: rgba(255, 255, 255, 0.24); }
 .projLayout {overflow-y:auto;overscroll-behavior:contain;align-items:safe center}
 .projCard {min-width:0}

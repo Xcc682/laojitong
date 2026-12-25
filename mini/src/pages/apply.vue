@@ -192,7 +192,7 @@ async function submit(){
 .pickerCard picker + picker .timeRow {border-top:1px solid #e0ebe7}
 .timeRow {display:flex;align-items:center;justify-content:space-between;min-height:58px;gap:10px}
 .timeKey {display:flex;align-items:center;gap:10px;min-width:0}
-.timeIcon {width:32px;height:32px;border-radius:11px;background:#d8efe8;border:1px solid #b7d4cb;display:grid;place-items:center;flex:none}
+.timeIcon {width:32px;height:32px;border-radius:10px;background:#edf5f2;border:1px solid #e6e6e0;display:flex;align-items:center;justify-content:center;font-size:0;line-height:0;flex:none}
 .timeCopy {display:flex;flex-direction:column}
 .timeLabel {font-size:15.5px;font-weight:650;color:var(--ink);line-height:1.35}
 .timeSub {font-size:11.5px;color:var(--faint);line-height:1.4;margin-top:1px}

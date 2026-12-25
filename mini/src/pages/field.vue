@@ -378,7 +378,7 @@ async function change(){
 .fieldDone {display:flex;align-items:center;justify-content:center;gap:6px;height:46px;border-radius:15px;background:#eef7f4;border:1px solid #b9d6cc;color:#1f4c3f;font-size:13px;font-weight:650;line-height:1.4}
 
 .waitHero {display:flex;flex-direction:column;align-items:center;text-align:center;padding:18px 0 4px}
-.waitIcon {width:62px;height:62px;border-radius:20px;display:grid;place-items:center;background:#d8efe8;border:1px solid #b3d2c8;margin-bottom:12px}
+.waitIcon {width:62px;height:62px;border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:0;line-height:0;background:#edf5f2;border:1px solid #e6e6e0;margin-bottom:12px}
 .waitTitle {display:block;font-size:20px;font-weight:750;line-height:1.35;color:var(--ink)}
 .waitSub {display:block;margin-top:5px;font-size:13px;line-height:1.5;color:var(--muted)}
 .fieldEmpty {position:relative;z-index:2;margin:auto;padding-top:0;color:rgba(255,255,255,.82)}

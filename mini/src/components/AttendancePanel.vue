@@ -889,7 +889,7 @@ function geoGuide() {
 .geoNotice.tone-lock .geoNTitle {color:#8f2c25}
 .geoNBadge {padding:2px 7px;border-radius:7px;background:rgba(156,86,7,.13);color:#8a4b05;font-size:11px;font-weight:720;line-height:1.45;white-space:nowrap}
 .geoNotice.tone-lock .geoNBadge {background:rgba(176,58,50,.12);color:#8f2c25}
-.geoNClose {padding:0;background:none;flex-shrink:0;min-width:44px;min-height:44px;margin:-9px -8px -9px 0;display:grid;place-items:center;font-size:13px;font-weight:650;color:var(--muted)}
+.geoNClose {padding:0;background:none;flex-shrink:0;min-width:44px;min-height:44px;margin:-9px -8px -9px 0;display:flex;align-items:center;justify-content:center;line-height:1;font-size:13px;font-weight:650;color:var(--muted)}
 .geoNMsg {display:block;margin-top:8px;font-size:13.5px;font-weight:600;color:var(--ink);line-height:1.55;overflow-wrap:anywhere}
 .geoNDetail {display:block;margin-top:4px;font-size:12px;color:var(--ink-2);line-height:1.55;overflow-wrap:anywhere}
 .geoNTip {display:block;margin-top:6px;padding-top:7px;border-top:1px dashed rgba(156,86,7,.22);font-size:11.5px;color:#8a5a20;line-height:1.55;overflow-wrap:anywhere}

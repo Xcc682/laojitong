@@ -159,8 +159,8 @@ async function switchUser(){
 .infoLine {display:flex;align-items:center;gap:11px;min-height:55px;font-size:15px;line-height:1.45}
 .infoLine + .infoLine {border-top:1px solid #e0ebe7}
 .profilePage .infoIcon {
- width:32px;height:32px;flex:none;border-radius:11px;display:grid;place-items:center;
- background:#dff2eb;border:1px solid #b7d4ca;
+ width:32px;height:32px;flex:none;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:0;line-height:0;
+ background:#edf5f2;border:1px solid #e6e6e0;
 }
 .infoKey {flex:none;font-size:14px;color:var(--muted);min-width:58px}
 .infoVal {flex:1;min-width:0;text-align:right;color:var(--ink);font-weight:650;overflow-wrap:anywhere}
@@ -175,8 +175,8 @@ async function switchUser(){
 .appLine + .appLine {border-top:1px solid #e0ebe7}
 .appLine:active,.appLineTap {opacity:.72}
 .profilePage .appIcon {
- width:32px;height:32px;flex:none;border-radius:11px;display:grid;place-items:center;
- background:#dff2eb;border:1px solid #b7d4ca;
+ width:32px;height:32px;flex:none;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:0;line-height:0;
+ background:#edf5f2;border:1px solid #e6e6e0;
 }
 .appCopy {display:flex;flex-direction:column;min-width:0}
 .appTitle {display:block;font-size:15px;font-weight:680;color:var(--ink);line-height:1.4}
@@ -185,7 +185,7 @@ async function switchUser(){
 .appLine .uni-icons {flex:none}
 .appEmpty {margin-top:0;padding:15px;border-radius:20px;border:1px dashed #bcd6ce;background:#f8fbfa;box-shadow:none}
 .appEmptyText {font-size:13px;color:var(--muted);line-height:1.55}
-.privacyIcon {width:30px;height:30px;flex:none;border-radius:10px;display:grid;place-items:center;background:#ffffff;border:1px solid #b7d4ca}
+.privacyIcon {width:30px;height:30px;flex:none;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:0;line-height:0;background:#ffffff;border:1px solid #e6e6e0}
 .privacyTitle {display:block;font-size:13.5px;font-weight:720;color:#1d3330;line-height:1.4}
 .privacyText {display:block;margin-top:3px;font-size:12px;line-height:1.62;color:#42534e}
 

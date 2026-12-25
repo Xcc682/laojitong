@@ -275,8 +275,10 @@ h2 small {
 }
 .identity b,
 .todoLine b {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
   border-radius: 50%;
   background: #f3f4f6;
   color: #374151;
@@ -707,6 +709,10 @@ tbody tr:hover {
   font-size: 14px;
 }
 .month button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
   width: 28px;
   height: 28px;
   border-radius: 6px;
@@ -729,6 +735,10 @@ tbody tr:hover {
   line-height: 28px;
 }
 .dates button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
   width: 30px;
   height: 30px;
   position: relative;

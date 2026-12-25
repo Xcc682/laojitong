@@ -493,8 +493,10 @@ function clearSearch() {
   padding: 2px 2px 12px;
 }
 .meAvatar {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
   width: 36px;
   height: 36px;
   border-radius: 50%;
@@ -700,8 +702,11 @@ function clearSearch() {
   border: 1px solid #e5c99f;
 }
 .todoIc {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0;
+  line-height: 0;
   width: 34px;
   height: 34px;
   border-radius: 12px;
@@ -815,8 +820,10 @@ function clearSearch() {
 .chip, .segmented .seg {
   position:relative;
   flex:1;
-  display:grid;
-  place-items:center;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  line-height:1;
   min-height:36px;
   border-radius:8px;
   font-size:13px;

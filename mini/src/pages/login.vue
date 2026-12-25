@@ -188,8 +188,10 @@ function changeMode() {
   box-shadow: 0 0 0 1px var(--blue);
 }
 .avatar {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
   width: 38px;
   height: 38px;
   flex-shrink: 0;
@@ -217,8 +219,11 @@ function changeMode() {
   line-height: 1.45;
 }
 .radio {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0;
+  line-height: 0;
   width: 22px;
   height: 22px;
   flex-shrink: 0;
