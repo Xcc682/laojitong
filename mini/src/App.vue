@@ -373,6 +373,14 @@ textarea {
 .placeholder {
   color: #64706d;
 }
+/* 全局修正 iconfont 在 iOS 微信里垂直偏心问题 */
+.uni-icons {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  line-height: 1 !important;
+  vertical-align: middle !important;
+}
 /* 内容首帧可见，动效结束后释放 transform，保留卡片按压反馈。 */
 .fade-up { animation: fadeUp .22s cubic-bezier(.22,.76,.26,1); }
 @keyframes fadeUp {

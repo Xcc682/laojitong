@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import {onShow} from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import Sprout from '../components/Sprout.vue'
+import SvgIcon from '../components/SvgIcon.vue'
 import {db, me, loaded, refresh, ask, logout, error, go, title, when, badge} from '../service'
 import AppSheet from '../components/AppSheet.vue'
 onShow(() => {
@@ -60,7 +61,7 @@ async function switchUser(){
     <view class="groupHead"><text class="groupLabel">学籍信息</text></view>
     <view class="card infoList">
       <view class="infoLine" v-for="item in schoolInfo" :key="item.label">
-        <view class="infoIcon"><UniIcons :type="item.icon" size="17" color="#0f5d46"/></view>
+        <view class="infoIcon"><SvgIcon :name="item.icon" size="16" color="#0f5d46"/></view>
         <text class="infoKey">{{item.label}}</text>
         <text class="infoVal" selectable>{{item.value || '—'}}</text>
       </view>
@@ -72,7 +73,7 @@ async function switchUser(){
     </view>
     <view class="card appList" v-if="myApps.length">
       <view class="appLine" v-for="a in myApps" :key="a.id" role="button" tabindex="0" hover-class="appLineTap" :hover-start-time="0" @tap="go('detail', a.id)">
-        <view class="appIcon"><UniIcons type="calendar" size="17" color="#0f5d46"/></view>
+        <view class="appIcon"><SvgIcon name="calendar" size="16" color="#0f5d46"/></view>
         <view class="grow appCopy">
           <text class="appTitle ellipsis">{{ title(a) }}</text>
           <text class="appTime">{{ when(a) }}</text>
@@ -88,14 +89,14 @@ async function switchUser(){
     <view class="groupHead"><text class="groupLabel">账号与身份</text></view>
     <view class="card infoList">
       <view class="infoLine" v-for="item in accountInfo" :key="item.label">
-        <view class="infoIcon"><UniIcons :type="item.icon" size="17" color="#0f5d46"/></view>
+        <view class="infoIcon"><SvgIcon :name="item.icon" size="16" color="#0f5d46"/></view>
         <text class="infoKey">{{item.label}}</text>
         <text class="infoVal" :class="{num:item.num}" selectable>{{item.value || '—'}}</text>
       </view>
     </view>
 
     <view class="privacyCard">
-      <view class="privacyIcon"><UniIcons type="locked" size="16" color="#0f5d46"/></view>
+      <view class="privacyIcon"><SvgIcon name="locked" size="15" color="#0f5d46"/></view>
       <view class="grow">
         <text class="privacyTitle">资料与隐私</text>
         <text class="privacyText">演示资料仅用于报名、带队与核验；定位只在签到或签退时获取，不持续追踪。</text>

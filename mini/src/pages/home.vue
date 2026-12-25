@@ -9,6 +9,7 @@ import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import AppSheet from '../components/AppSheet.vue'
 import FloatingTabs from '../components/FloatingTabs.vue'
 import ProfileHeader from '../components/ProfileHeader.vue'
+import SvgIcon from '../components/SvgIcon.vue'
 import {
   db,
   me,
@@ -77,12 +78,7 @@ const list = computed(() =>
     ),
 )
 const target = computed(() => Number(db.rule?.target_minutes || 480))
-// 我的报名申请：仅本人普通报名（不混入只放带队活动的「我的活动」），与个人主页同一口径。
-const myApplications = computed(() => db.activities.filter((a) => !a.leading && a.enrollment_state))
-const myPending = computed(() => myApplications.value.filter((a) => a.enrollment_state === 'pending').length)
-const myAppsHint = computed(() =>
-  myPending.value ? myPending.value + ' 条待审' : myApplications.value.length ? myApplications.value.length + ' 项' : '暂无',
-)
+// 我的报名申请：仅本人普通报名（不混入只放带队活动的「我的活动」）。
 const pct = computed(() => Math.min(100, Math.round((me.value.minutes / target.value) * 100)))
 const stateText = computed(() =>
   me.value.minutes >= target.value
@@ -99,21 +95,117 @@ function openLeaderReviews() {
 const capPct = (a) => Math.min(100, Math.round((100 * a.count) / Math.max(1, a.capacity)))
 const todo = (r) => ['returned', 'exception'].includes(r.status)
 const count = computed(() => db.records.filter(todo).length)
-const records = computed(() =>
-  db.records
-    .filter((r) => [true, todo(r), r.status === 'active', r.status === 'approved'][tab.value])
-    .sort(
-      (a, b) =>
-        Number(todo(b)) - Number(todo(a)) ||
-        String(b.activity_start_at || activity(b.activity_id).start_at).localeCompare(
-          String(a.activity_start_at || activity(a.activity_id).start_at),
-        ),
-    ),
-)
-const cancelledList = computed(() =>
-  tab.value === 0
-    ? db.activities.filter((x) => x.status === 'cancelled' && x.enrollment_state === 'cancelled')
-    : [],
+// 统一「活动与学时」账单列表：把报名申请（待审/未通过/已撤回）与正式活动/劳动记录合到一处，右侧一眼看清结果。
+const ledgerItems = computed(() => {
+  const byAct = new Map(db.records.map((r) => [r.activity_id, r]))
+  const out = []
+  for (const r of db.records) {
+    const a = activity(r.activity_id)
+    const isTodo = todo(r)
+    let badgeMain = '', badgeSub = '', badgeTone = 'gray', cat = 'all'
+    if (r.status === 'approved') {
+      badgeMain = '+' + (r.minutes || 0) + ' 分钟'
+      badgeSub = '已认定'
+      badgeTone = 'pine'
+      cat = 'approved'
+    } else if (isTodo) {
+      badgeMain = !r.in_at ? '缺签到' : !r.out_at ? '缺签退' : r.status === 'returned' ? '需修改' : '异常'
+      badgeSub = '去核对 ›'
+      badgeTone = !r.in_at ? 'red' : 'amber'
+      cat = 'todo'
+    } else if (r.status === 'submitted' || r.status === 'verified' || r.status === 'ready') {
+      badgeMain = status[r.status] || '审核中'
+      badgeSub = r.suggested ? '建议 ' + r.suggested + ' 分钟' : '查看详情 ›'
+      badgeTone = 'amber'
+      cat = 'pending'
+    } else if (a.status === 'in') {
+      badgeMain = r.in_at ? '已签到' : '去签到'
+      badgeSub = r.in_at ? '进行中' : '现场打卡 ›'
+      badgeTone = 'pine'
+      cat = 'enrolled'
+    } else if (a.status === 'out') {
+      badgeMain = r.out_at ? '已签退' : '去签退'
+      badgeSub = r.out_at ? '待核实' : '现场打卡 ›'
+      badgeTone = 'pine'
+      cat = 'enrolled'
+    } else {
+      badgeMain = '已报名'
+      badgeSub = a.status === 'published' ? '待开始' : (status[r.status] || '')
+      badgeTone = 'pine'
+      cat = 'enrolled'
+    }
+    out.push({
+      key: 'r-' + r.id,
+      sortAt: String(r.activity_start_at || a.start_at || ''),
+      activity: a,
+      record: r,
+      cat,
+      isTodo,
+      badgeMain,
+      badgeSub,
+      badgeTone,
+      onTap: () => (r.status === 'active' ? go('detail', r.activity_id) : go('record', r.id)),
+    })
+  }
+  for (const a of db.activities) {
+    if (a.leading || byAct.has(a.id) || !a.enrollment_state) continue
+    let badgeMain = '', badgeSub = '', badgeTone = 'gray', cat = 'all'
+    if (a.enrollment_state === 'pending') {
+      badgeMain = '审核中'
+      badgeSub = '待带队审核'
+      badgeTone = 'amber'
+      cat = 'pending'
+    } else if (a.enrollment_state === 'rejected') {
+      badgeMain = '未通过'
+      badgeSub = '查看详情 ›'
+      badgeTone = 'red'
+      cat = 'done'
+    } else if (a.enrollment_state === 'expired') {
+      badgeMain = '已失效'
+      badgeSub = '开场未通过'
+      badgeTone = 'gray'
+      cat = 'done'
+    } else if (a.enrollment_state === 'cancelled' || a.status === 'cancelled') {
+      badgeMain = '已撤销'
+      badgeSub = a.reason || '活动取消'
+      badgeTone = 'gray'
+      cat = 'done'
+    } else if (a.enrollment_state === 'left') {
+      badgeMain = a.enrollment_action === 'cancel' ? '已取消' : '已撤回'
+      badgeSub = '查看活动'
+      badgeTone = 'gray'
+      cat = 'done'
+    } else {
+      continue
+    }
+    out.push({
+      key: 'a-' + a.id,
+      sortAt: String(a.start_at || ''),
+      activity: a,
+      record: null,
+      cat,
+      isTodo: false,
+      badgeMain,
+      badgeSub,
+      badgeTone,
+      onTap: () => go('detail', a.id),
+    })
+  }
+  return out.sort((x, y) => Number(y.isTodo) - Number(x.isTodo) || y.sortAt.localeCompare(x.sortAt))
+})
+const statTodo = computed(() => ledgerItems.value.filter((x) => x.cat === 'todo').length)
+const statPending = computed(() => ledgerItems.value.filter((x) => x.cat === 'pending').length)
+const statEnrolled = computed(() => ledgerItems.value.filter((x) => x.cat === 'enrolled').length)
+const statApproved = computed(() => ledgerItems.value.filter((x) => x.cat === 'approved').length)
+const mineTabs = ['全部', '待处理', '待审核', '已报名', '已认定']
+const filteredLedger = computed(() =>
+  ledgerItems.value.filter((item) => {
+    if (tab.value === 0) return true
+    if (tab.value === 1) return item.cat === 'todo'
+    if (tab.value === 2) return item.cat === 'pending'
+    if (tab.value === 3) return item.cat === 'enrolled'
+    return item.cat === 'approved'
+  }),
 )
 function switchTo(v) {
   mine.value = v
@@ -401,38 +493,49 @@ function clearSearch() {
 
     <template v-else-if="loaded">
       <ProfileHeader :target="target" :pending="count" @pending="showPending" />
+      <view class="statusStrip card fade-up" aria-label="我的活动状态概览">
+        <view class="statusSlot" role="button" tabindex="0" @tap="tab = 1">
+          <text class="statusNum num" :class="{ danger: statTodo > 0 }">{{ statTodo }}</text>
+          <text class="statusLbl">待处理</text>
+        </view>
+        <view class="statusSlot" role="button" tabindex="0" @tap="tab = 2">
+          <text class="statusNum num" :class="{ hot: statPending > 0 }">{{ statPending }}</text>
+          <text class="statusLbl">待审核</text>
+        </view>
+        <view class="statusSlot" role="button" tabindex="0" @tap="tab = 3">
+          <text class="statusNum num" :class="{ pine: statEnrolled > 0 }">{{ statEnrolled }}</text>
+          <text class="statusLbl">已报名</text>
+        </view>
+        <view class="statusSlot" role="button" tabindex="0" @tap="tab = 4">
+          <text class="statusNum num">{{ statApproved }}</text>
+          <text class="statusLbl">已认定</text>
+        </view>
+      </view>
       <view v-if="leaders.length" class="card item myActivities fade-up" role="button" tabindex="0"
         hover-class="tapHighlight" :hover-start-time="0" @tap="go('my-activities')">
-        <view class="myCalendar"><UniIcons type="calendar" size="19" color="#0f5d46" /></view>
+        <view class="myCalendar"><SvgIcon name="calendar" size="18" color="#0f5d46" /></view>
         <text class="grow">我的活动</text>
         <text class="myTotal">{{ leaders.length }} 场</text>
         <UniIcons type="right" size="16" color="#697972" />
       </view>
       <view v-if="leaderReviewTargets.length" class="card item myEntry fade-up" role="button" tabindex="0"
         hover-class="tapHighlight" :hover-start-time="0" @tap="openLeaderReviews">
-        <view class="myCalendar"><UniIcons type="checkbox" size="19" color="#0f5d46" /></view>
+        <view class="myCalendar"><SvgIcon name="review" size="18" color="#0f5d46" /></view>
         <text class="grow">报名审核</text>
         <text v-if="leaderPendingCount" class="reviewDotBadge num">{{ leaderPendingCount }} 待审</text>
         <text v-else class="myTotal">{{ leaderReviewTargets.length }} 场待开始</text>
         <UniIcons type="right" size="16" color="#697972" />
       </view>
-      <view class="card item myEntry fade-up" role="button" tabindex="0"
-        hover-class="tapHighlight" :hover-start-time="0" @tap="go('profile')">
-        <view class="myCalendar"><UniIcons type="compose" size="18" color="#0f5d46" /></view>
-        <text class="grow">我的报名申请</text>
-        <text class="myTotal">{{ myAppsHint }}</text>
-        <UniIcons type="right" size="16" color="#697972" />
-      </view>
       <view class="heading">
-        <text class="title">劳动记录</text>
-        <text class="count">{{ records.length }} 条</text>
+        <text class="title">活动与学时</text>
+        <text class="count">{{ filteredLedger.length }} 项</text>
       </view>
-      <view class="segmented">
+      <view class="segmented ledgerSeg">
         <view class="segmentTrack" aria-hidden="true">
-          <view class="segmentLens" :style="{ transform: 'translateX(' + tab * 100 + '%)' }"></view>
+          <view class="segmentLens ledgerLens" :style="{ transform: 'translateX(' + tab * 100 + '%)' }"></view>
         </view>
         <view
-          v-for="(v, i) in ['全部', '待处理', '已报名', '已认定']"
+          v-for="(v, i) in mineTabs"
           :key="v"
           class="seg" :aria-pressed="tab === i"
           :class="{ on: tab === i }"
@@ -441,44 +544,24 @@ function clearSearch() {
         >
       </view>
       <view
-        v-for="r in records"
-        :key="r.id"
-        class="card item rec fade-up" hover-class="tapHighlight" :hover-start-time="0" :hover-stay-time="120"
-        :class="{ todo: todo(r) }"
-        role="button" tabindex="0" @tap="r.status === 'active' ? go('detail', r.activity_id) : go('record', r.id)"
+        v-for="item in filteredLedger"
+        :key="item.key"
+        class="card item ledgerRow fade-up" hover-class="tapHighlight" :hover-start-time="0" :hover-stay-time="120"
+        :class="{ todo: item.isTodo }"
+        role="button" tabindex="0" @tap="item.onTap"
       >
-        <view class="recHead">
-          <image class="recThumb" :src="cover(activity(r.activity_id))" mode="aspectFill" />
-          <view class="grow">
-            <view class="recTop">
-              <text class="recTitle">{{ title(activity(r.activity_id)) }}</text>
-              <text class="pill" :class="tone(r.status)">{{ status[r.status] }}</text>
-            </view>
-            <view class="metaLine">
-              <UniIcons type="calendar" size="14" color="#59595E" /><text class="metaText">{{ when(activity(r.activity_id)) }}</text>
-            </view>
-            <view class="recFoot">
-              <view class="inline">
-                <text class="recMin num">{{ r.minutes }}</text
-                ><text class="recUnit">分钟已计入</text>
-                <text v-if="r.suggested && r.status !== 'approved'" class="recSug">· 建议 {{ r.suggested }} 分钟</text>
-              </view>
-              <text class="recGo">{{
-                todo(r) ? '去核对' : r.status === 'active' ? '进入活动' : '查看详情'
-              }} ›</text>
-            </view>
-          </view>
+        <image class="ledgerThumb" :src="cover(item.activity)" mode="aspectFill" />
+        <view class="grow ledgerBody">
+          <text class="ledgerTitle">{{ title(item.activity) }}</text>
+          <text class="ledgerMeta">{{ when(item.activity) }}</text>
+        </view>
+        <view class="ledgerRight" :class="'lt-' + item.badgeTone">
+          <text class="ledgerMain num">{{ item.badgeMain }}</text>
+          <text v-if="item.badgeSub" class="ledgerSub">{{ item.badgeSub }}</text>
         </view>
       </view>
-      <view v-for="a in cancelledList" :key="a.id" class="card item rec cancelled">
-        <view class="recTop">
-          <text class="recTitle">{{ title(a) }}</text>
-          <text class="pill" :class="badge(a)[1]">{{ badge(a)[0] }}</text>
-        </view>
-        <text v-if="a.reason" class="sub">{{ a.reason }}</text>
-      </view>
-      <view v-if="!records.length && !cancelledList.length" class="empty">
-        <view class="em-icon"><UniIcons type="calendar" size="25" color="#59595E" /></view>
+      <view v-if="!filteredLedger.length" class="empty">
+        <view class="em-icon"><SvgIcon name="calendar" size="24" color="#6b7280" /></view>
         <text class="em-title">这里还没有记录</text>
         <button role="button" tabindex="0" class="textBtn" @tap="tab ? tab = 0 : switchTo(false)">{{ tab ? "查看全部记录" : "查看校园活动" }}</button>
       </view>
@@ -1133,4 +1216,28 @@ function clearSearch() {
 .myCalendar {display:flex;align-items:center;justify-content:center;width:32px;height:32px;background:#f4f5f6;border-radius:9px}
 .myTotal {font-size:14px;font-weight:500;color:var(--muted)}
 .reviewDotBadge {display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;background:#fef5e7;border:1px solid #f5dfc0;color:#92400e;font-size:12px;font-weight:650;line-height:1}
+.statusStrip {display:grid;grid-template-columns:repeat(4,1fr);margin-top:12px;padding:14px 6px;border-radius:16px;gap:4px}
+.statusSlot {display:flex;flex-direction:column;align-items:center;gap:4px;padding:2px 0}
+.statusSlot:active {opacity:.7}
+.statusNum {font-size:21px;font-weight:750;line-height:1.15;color:var(--ink)}
+.statusNum.hot {color:#92400e}
+.statusNum.pine {color:#0f5d46}
+.statusNum.danger {color:#991b1b}
+.statusLbl {font-size:12px;color:var(--muted);font-weight:500}
+.ledgerSeg .ledgerLens {width:20%}
+.ledgerSeg .seg {font-size:12.5px}
+.ledgerRow {display:flex;align-items:center;gap:12px;padding:13px 14px;margin-bottom:10px;border-radius:14px}
+.card.ledgerRow + .card.ledgerRow {margin-top:0}
+.ledgerRow.todo {background:#fffdf7;border-color:#f2e2c6}
+.ledgerThumb {width:48px;height:48px;border-radius:10px;border:1px solid #ecece7;flex-shrink:0;background:#f4f5f6}
+.ledgerBody {min-width:0;display:flex;flex-direction:column;gap:4px}
+.ledgerTitle {font-size:15px;font-weight:660;color:var(--ink);line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ledgerMeta {font-size:12px;color:var(--muted);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ledgerRight {flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:right}
+.ledgerMain {font-size:15px;font-weight:740;line-height:1.25;white-space:nowrap}
+.ledgerSub {font-size:11.5px;color:var(--muted);line-height:1.3;white-space:nowrap}
+.lt-pine .ledgerMain {color:#0f5d46}
+.lt-amber .ledgerMain {color:#92400e}
+.lt-red .ledgerMain {color:#991b1b}
+.lt-gray .ledgerMain {color:#6b7280;font-weight:600}
 </style>

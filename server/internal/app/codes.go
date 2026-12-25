@@ -286,6 +286,96 @@ func (a *App) attendance(w *writeCtx) (any, error) {
 	if err := w.bind(&in); err != nil {
 		return nil, err
 	}
+	return a.attendanceFor(w, id, in)
+}
+
+// attendanceSubmit：POST /attendance/submit {code,method,lat,lng,accuracy}
+// 无需客户端提前选定活动：按二维码载荷或 6 位现场码直接匹配本人已报名的进行中场次，复用同一校验逻辑。
+func (a *App) attendanceSubmit(w *writeCtx) (any, error) {
+	if w.user.Role != RoleStudent {
+		return nil, errForbidden("仅学生本人可签到或签退")
+	}
+	var in attendanceInput
+	if err := w.bind(&in); err != nil {
+		return nil, err
+	}
+	in.Code = strings.TrimSpace(in.Code)
+	in.Method = strings.TrimSpace(in.Method)
+	if in.Code == "" {
+		return nil, errValidation("code", "请提供现场核验凭证（6 位现场码或现场二维码）")
+	}
+	if in.Method == "scan" || strings.HasPrefix(in.Code, qrPayloadPrefix+"|") {
+		p, ok := parseQRPayload(in.Code)
+		if !ok {
+			return nil, errValidation("code", "未能识别该二维码，请扫描现场动态二维码")
+		}
+		in.Method = "scan"
+		in.Kind = p.Kind
+		return a.attendanceFor(w, p.ActivityID, in)
+	}
+	if !isDigits6(in.Code) {
+		return nil, errValidation("code", "请输入 6 位数字签到码/签退码")
+	}
+	in.Method = "manual"
+	ctx := w.ctx()
+	if err := a.finalizeDue(ctx, w.tx, w.now); err != nil {
+		return nil, err
+	}
+	rows, err := w.tx.Query(ctx, `SELECT a.id, a.status,
+		NOT EXISTS (SELECT 1 FROM attendance_events ev WHERE ev.enrollment_id=e.id AND ev.kind=a.status) AS needs_punch
+		FROM activities a
+		JOIN enrollments e ON e.activity_id=a.id AND e.student_id=$1 AND e.state='active'
+		WHERE a.college_id=$2 AND a.status IN ('in','out') AND COALESCE(a.attendance_mode,'code')='code'`,
+		w.user.ID, w.user.CollegeID)
+	if err != nil {
+		return nil, err
+	}
+	type cand struct {
+		id, status string
+		needsPunch bool
+	}
+	var cands []cand
+	for rows.Next() {
+		var c cand
+		if err := rows.Scan(&c.id, &c.status, &c.needsPunch); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		cands = append(cands, c)
+	}
+	rows.Close()
+	if a.RDB == nil {
+		return nil, errCodeService()
+	}
+	var pending []cand
+	for _, c := range cands {
+		if c.needsPunch {
+			pending = append(pending, c)
+		}
+		raw, rerr := a.RDB.Get(ctx, a.roundKey(c.id, c.status)).Result()
+		if rerr != nil {
+			continue
+		}
+		var rnd roundState
+		if json.Unmarshal([]byte(raw), &rnd) != nil || rnd.Mode == "qr" || rnd.Code == "" {
+			continue
+		}
+		if w.now.After(rnd.ExpiresAt) {
+			continue
+		}
+		if subtle.ConstantTimeCompare([]byte(rnd.Code), []byte(in.Code)) == 1 {
+			in.Kind = c.status
+			return a.attendanceFor(w, c.id, in)
+		}
+	}
+	if len(pending) == 1 {
+		in.Kind = pending[0].status
+		return a.attendanceFor(w, pending[0].id, in)
+	}
+	return nil, errValidation("code", "未找到匹配的现场码，请确认已报名本场活动且签到码未过期")
+}
+
+func (a *App) attendanceFor(w *writeCtx, id string, in attendanceInput) (any, error) {
 	in.Kind = strings.TrimSpace(in.Kind)
 	in.Code = strings.TrimSpace(in.Code)
 	in.Method = strings.TrimSpace(in.Method)

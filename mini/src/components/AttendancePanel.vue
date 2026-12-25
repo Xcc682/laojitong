@@ -6,6 +6,7 @@ import AttendanceMap from '../components/AttendanceMap.vue'
 import FloatingTabs from '../components/FloatingTabs.vue'
 import AppSheet from '../components/AppSheet.vue'
 import Sprout from '../components/Sprout.vue'
+import SvgIcon from '../components/SvgIcon.vue'
 import {askSheet} from '../sheet'
 import {go,activity,db,record,fmt,placeOf,when,refresh,request,locate,busy,error,toast,parseScanPayload,cover,fencesOf,legacyGeoRadius} from '../service'
 import {locateNotice,serverNotice} from '../attendanceNotices'
@@ -18,6 +19,7 @@ const props=defineProps({query:{type:Object,required:true},active:Boolean,embedd
 const emit=defineEmits(['leave'])
 const dockOrigin=ref()
 const fromNav=ref(false),ready=ref(false),locked=ref(''),selected=ref(''),code=ref(''),focused=ref(false)
+const quickMode=ref('code')
 const progress=ref(''),issue=ref(''),geoNotice=ref(null),receipt=ref(null),camera=ref(false)
 let visible=false, timer, reader, first=true, mode, attempt=0
 // 定位预览与提交共用一次 fix：仅同一账号、同一活动、同一阶段且 10 秒内的定位可被手动提交复用。
@@ -72,7 +74,7 @@ function positionOnce(opts={}){
  return task.promise
 }
 function previewLocation(force=false){
- if(!visible || !eligible.value || progress.value || receipt.value || pending.value || geoNotice.value)return
+ if(!visible || (!eligible.value && !directMode.value) || progress.value || receipt.value || pending.value || geoNotice.value)return
  if(force!==true && (locating.value || fixUsable(contextNow())))return
  positionOnce({fresh:force===true}).catch(()=>{})
 }
@@ -89,8 +91,9 @@ const a=computed(()=>activity(locked.value || selected.value))
 const kind=computed(()=>stage(a.value))
 const verb=computed(()=>kind.value==='out'?'签退':'签到')
 const pending=ref(null)
+const directMode=computed(()=>fromNav.value && !locked.value && !receipt.value && !pending.value)
 const eligible=computed(()=>!!kind.value && !receipt.value && !pending.value)
-const verifyMode=computed(()=>a.value.attendance_mode==='qr'?'qr':'code')
+const verifyMode=computed(()=>directMode.value ? (quickMode.value==='qr'?'qr':'code') : (a.value.attendance_mode==='qr'?'qr':'code'))
 // 学生端 fences 只含 {id,name,radius_m}，不含精确坐标；列表逐处展示可签到地点与各自半径。
 const fences=computed(()=>fencesOf(a.value))
 const legacyRadius=computed(()=>legacyGeoRadius(a.value))
@@ -121,8 +124,8 @@ const receiptGeoSub=computed(()=>{
  return parts.join(' · ')
 })
 const pendingTitle=computed(()=>activity(pending.value?.id)?.title||'')
-// 只在本场可签到/签退或已出回执时展示地图；选择与空状态使用整页布局，避免上下失衡。
-const showMap=computed(()=>ready.value && !camera.value && (receipt.value ? !!position.value : eligible.value))
+// 只在直接签卡模式、本场可签到/签退或已出回执时展示地图；选择与空状态使用整页布局，避免上下失衡。
+const showMap=computed(()=>ready.value && !camera.value && (receipt.value ? !!position.value : (directMode.value || eligible.value)))
 const waiting=computed(()=>fromNav.value ? [] : db.activities.filter(x=>{
  if(!x.joined || (locked.value && locked.value!==x.id))return false
  if(x.status==='published')return true
@@ -179,9 +182,18 @@ function switchTarget(){
  geoNotice.value=null
  focused.value=false
 }
+function switchQuickMode(next){
+ if(quickMode.value===next || progress.value)return
+ quickMode.value=next
+ code.value=''
+ issue.value=''
+ geoNotice.value=null
+ focused.value=false
+ if(next==='code')focusInput()
+}
 function focusInput(){
  focused.value=false
- nextTick(()=>{if(eligible.value && verifyMode.value==='code' && !camera.value && visible)focused.value=true})
+ nextTick(()=>{if((directMode.value || eligible.value) && verifyMode.value==='code' && !camera.value && visible)focused.value=true})
 }
 function updateCode(e){
  code.value=String(e.detail.value).replace(/\D/g,'').slice(0,6)
@@ -295,12 +307,12 @@ async function load(){
    return processScan(payload)
  }
  if(!first){
-   if(eligible.value && !position.value && !problem.value && !locating.value)previewLocation()
+   if((directMode.value || eligible.value) && !position.value && !problem.value && !locating.value)previewLocation()
    return
  }
  first=false
  if(mode==='scan' && verifyMode.value==='qr')return startScan()
- if(eligible.value) {
+ if(directMode.value || eligible.value) {
    previewLocation()
    if(verifyMode.value==='code' && !fromNav.value)focusInput()
  }
@@ -333,7 +345,7 @@ onBeforeUnmount(stop)
 function onVisibilityChange(){
  if(typeof document==='undefined'||!visible)return
  if(document.hidden)invalidateFix(!receipt.value)
- else if(eligible.value && !receipt.value && !pending.value && !geoNotice.value && !position.value && !problem.value)previewLocation()
+ else if((directMode.value || eligible.value) && !receipt.value && !pending.value && !geoNotice.value && !position.value && !problem.value)previewLocation()
 }
 document.addEventListener('visibilitychange',onVisibilityChange)
 onBeforeUnmount(()=>document.removeEventListener('visibilitychange',onVisibilityChange))
@@ -350,7 +362,8 @@ function stopScan(){
 }
 async function startScan(){
  dockOrigin.value=undefined
- if(progress.value || camera.value || !eligible.value || verifyMode.value!=='qr')return
+ const canScan=directMode.value ? quickMode.value==='qr' : (eligible.value && verifyMode.value==='qr')
+ if(progress.value || camera.value || !canScan)return
  issue.value=''
  geoNotice.value=null
  focused.value=false
@@ -359,11 +372,11 @@ async function startScan(){
  uni.scanCode({
   onlyFromCamera:true,scanType:['qrCode'],
   success:res=>processScan(parseScanPayload(res.result)),
-  fail:err=>{if(!/cancel/i.test(err?.errMsg||''))issue.value=verifyMode.value==='qr'?'无法打开相机，请检查相机权限后重试':'无法打开相机，请允许相机权限或输入现场码'}
+  fail:err=>{if(!/cancel/i.test(err?.errMsg||''))issue.value='无法打开相机，请检查相机权限后重试'}
  })
  // #endif
  // #ifdef H5
- if(eligible.value && !position.value && !problem.value)previewLocation()
+ if((directMode.value || eligible.value) && !position.value && !problem.value)previewLocation()
  camera.value=true
  await nextTick()
  const ctl=new AbortController()
@@ -377,7 +390,7 @@ async function startScan(){
  }catch(e){
    if(ctl.signal.aborted)return
    stopScan()
-   issue.value=e.message?.includes('HTTPS')?e.message:(verifyMode.value==='qr'?'相机不可用，请检查相机权限后重试，或联系带队人核对':'相机不可用，请检查相机权限后重试')
+   issue.value=e.message?.includes('HTTPS')?e.message:'相机不可用，请检查相机权限后重试'
  }
  // #endif
 }
@@ -385,6 +398,10 @@ async function processScan(payload){
  if(!visible && payload){queuedScan=payload;return}
  if(!payload)return issue.value='请扫描现场动态二维码'
  if(progress.value)return
+ if(directMode.value){
+   submitDirect('scan', payload.payload)
+   return
+ }
  if(!await refresh() || !visible || pending.value || receipt.value)return
  const target=locked.value || selected.value
  const x=activity(payload.activityId)
@@ -395,6 +412,82 @@ async function processScan(payload){
  selected.value=x.id
  code.value=payload.payload
  submit('scan')
+}
+async function submitDirect(method='manual', rawPayload=''){
+ const value=method==='scan' ? String(rawPayload||'').trim() : code.value
+ const credentialOK=method==='scan' ? /^ljt\|qr\|2\|/.test(value) : /^\d{6}$/.test(value)
+ if(!visible || busy.value || progress.value || !directMode.value || !credentialOK)return
+ const owner=db.user?.id
+ const sequence=++attempt
+ const ctx=contextNow()
+ const mustRelocate=method==='scan'
+ geoNotice.value=null
+ issue.value=''
+ focused.value=false
+ uni.hideKeyboard?.()
+ progress.value='定位中…'
+ try{
+   let pos
+   try{
+     if(!mustRelocate && fixUsable(ctx)){
+       pos=fix.pos
+     }else{
+       const got=await positionOnce({fresh:mustRelocate})
+       if(got.owner!==ctx.owner || got.activityId!==ctx.activityId || got.phase!==ctx.phase)
+         throw Object.assign(Error('定位已更新，请重试'),{code:'STALE'})
+       pos=got.pos
+     }
+     fix=null
+   }catch(e){
+     if(sequence===attempt && owner===db.user?.id){
+       if(e?.code==='STALE')issue.value='定位已更新，请重试'
+       else geoNotice.value=locateNotice(e)
+     }
+     return
+   }
+   if(sequence!==attempt || owner!==db.user?.id)return
+   progress.value='正在核验…'
+   let result, failure
+   try{
+     result=await request('/attendance/submit',{code:value,method,...pos})
+   }catch(e){failure=e}
+   if(owner!==db.user?.id || sequence!==attempt)return
+   if(result?.ok){
+     const fresh=await refresh(true)
+     const matchedAct=activity(result.activity_id)
+     const phase=result.kind==='out'?'out':'in'
+     const label=phase==='out'?'签退':'签到'
+     const row=fresh && matchedAct?.id ? record(matchedAct.id) : null
+     const stamp=phase==='in'?row?.in_at:row?.out_at
+     receipt.value={
+       activity:matchedAct?.id?matchedAct:{id:result.activity_id,title:'已匹配活动'},
+       label,
+       stamp:stamp || result.server_at,
+       geo:result.geo || (phase==='in'?row?.geo_in:row?.geo_out),
+       kind:phase,
+       synced:!!stamp,
+     }
+     code.value=''
+     return
+   }
+   const uncertain=failure?.code==='NETWORK' || (failure?.status>=500 && !failure?.code)
+   if(uncertain){
+     issue.value='网络波动，请稍后到「活动与学时」确认记录状态'
+     return
+   }
+   if(/^(GEO_|DEVICE_)/.test(failure?.code) || failure?.status===429){
+     const parsedKind=method==='scan' && /\|out\|/.test(value) ? 'out' : 'in'
+     geoNotice.value=serverNotice(failure,parsedKind)
+   }else{
+     issue.value=failure?.message || (method==='scan'?'二维码已失效，请重新扫码':'未找到匹配的现场码，请确认后重试')
+     if(method==='manual'){
+       code.value=''
+       if(visible && quickMode.value==='code')focusInput()
+     }
+   }
+ }finally{
+   progress.value=''
+ }
 }
 async function submit(method='manual'){
  const credentialOK=verifyMode.value==='qr' ? (method==='scan' && /^ljt\|qr\|2\|/.test(code.value)) : /^\d{6}$/.test(code.value)
@@ -485,7 +578,7 @@ function dismissGeo(){
  geoNotice.value=null
  issue.value=''
  invalidateFix(true)
- if(eligible.value)previewLocation(true)
+ if(directMode.value || eligible.value)previewLocation(true)
 }
 // 对应核验方式的重试入口：二维码重新扫码；现场码清空后重新输码（均不会自动提交纯现场码）。
 function retryEntry(){
@@ -496,16 +589,16 @@ function retryEntry(){
  if(verifyMode.value==='qr')return startScan()
  code.value=''
  focused.value=false
- if(eligible.value){previewLocation(true);focusInput()}
+ if(directMode.value || eligible.value){previewLocation(true);focusInput()}
 }
 // 授权恢复后的模式化重试（仅由用户授权动作触发；不用于越界拦截的自动重试）。
 function retryByMode(){
  if(!visible || progress.value || locating.value || busy.value)return
  geoNotice.value=null
  if(verifyMode.value==='qr')return startScan()
- if(/^\d{6}$/.test(code.value))return submit()
+ if(/^\d{6}$/.test(code.value))return directMode.value ? submitDirect('manual') : submit()
  issue.value=''
- if(eligible.value)focusInput()
+ if(directMode.value || eligible.value)focusInput()
 }
 function openSetting() {
   // #ifdef MP-WEIXIN
@@ -538,9 +631,9 @@ function geoGuide() {
 
 </script>
 <template>
- <view class="wrap attendancePage" :class="{withDock:fromNav && !camera, withMap:showMap, plainPage:!showMap, inputMode:(eligible || !!pending && !receipt) && !camera}">
+ <view class="wrap attendancePage" :class="{withDock:fromNav && !camera, withMap:showMap, plainPage:!showMap, inputMode:(directMode || eligible || !!pending && !receipt) && !camera}">
   <view v-if="showMap" class="mapLayer">
-   <AttendanceMap :overlay="eligible" :position="position" :locating="locating" :problem="problem"
+   <AttendanceMap :overlay="directMode || eligible" :position="position" :locating="locating" :problem="problem"
     :frozen="!!receipt || !!progress || !!geoNotice" @relocate="relocatePreview"/>
   </view>
   <view v-if="ready || error" class="visitSheet" :class="{receiptSheet:!!receipt, plainSheet:!showMap}">
@@ -585,7 +678,100 @@ function geoGuide() {
       <button role="button" tabindex="0" class="btn btn-ghost" @tap="stopScan">取消扫码</button>
     </view>
     <template v-else>
-      <template v-if="eligible">
+      <template v-if="directMode">
+       <view v-if="!geoNotice" class="inputPanel directPanel">
+        <view class="modeSeg" role="tablist" aria-label="签到核验方式">
+          <view class="modeSegTrack" aria-hidden="true">
+            <view class="modeSegLens" :style="{ transform: 'translateX(' + (quickMode==='qr'?100:0) + '%)' }"></view>
+          </view>
+          <view class="modeSegBtn" :class="{on:quickMode==='code'}" role="tab" :aria-selected="quickMode==='code'" tabindex="0" @tap="switchQuickMode('code')">
+            <SvgIcon name="code" size="16" :color="quickMode==='code'?'#0f5d46':'#6b7280'" />
+            <text>输码</text>
+          </view>
+          <view class="modeSegBtn" :class="{on:quickMode==='qr'}" role="tab" :aria-selected="quickMode==='qr'" tabindex="0" @tap="switchQuickMode('qr')">
+            <SvgIcon name="scan" size="16" :color="quickMode==='qr'?'#0f5d46':'#6b7280'" />
+            <text>扫码</text>
+          </view>
+        </view>
+        <template v-if="quickMode==='code'">
+          <view class="codeHeading">
+            <text class="codeTitle">输入签到 / 签退码</text>
+            <button role="button" tabindex="0" v-if="code && !progress" class="textBtn headingAct" @tap="reset();focusInput()">清空</button>
+          </view>
+          <view class="digitsField">
+            <view v-for="i in 6" :key="i" class="codeCell num" :class="{cursor:focused && i===code.length+1, filled:code[i-1]}">{{code[i-1] || ''}}</view>
+            <input type="number" class="codeEntry" aria-label="六位现场码" inputmode="numeric" maxlength="6" :value="code" :focus="focused"
+              :disabled="!!progress" :cursor-spacing="148" :cursor="code.length" confirm-type="done" @focus="focused=true" @blur="focused=false"
+              @input="updateCode" @confirm="submitDirect('manual')"/>
+          </view>
+          <view class="checkLocation" :class="'geo-' + geoState.tone">
+            <view class="geoCheckRow">
+              <view class="geoStateDot"></view>
+              <text class="geoCheckText">{{geoState.text}} · 自动匹配已报名活动</text>
+            </view>
+          </view>
+          <view v-if="issue" class="alert inputAlert" role="alert">{{issue}}</view>
+          <button role="button" :tabindex="(code.length!==6 || !!progress || busy) ? -1 : 0" :aria-disabled="!!(code.length!==6 || !!progress || busy)" class="btn btn-primary submitAttendance" :disabled="code.length!==6 || !!progress || busy" @tap="submitDirect('manual')">
+            <Sprout v-if="progress" small/>{{progress || '确认提交'}}
+          </button>
+        </template>
+        <template v-else>
+          <view class="codeHeading">
+            <text class="codeTitle">扫描现场二维码</text>
+          </view>
+          <view class="qrHero"><SvgIcon name="scan" size="36" color="#0f5d46"/></view>
+          <view class="checkLocation" :class="'geo-' + geoState.tone">
+            <view class="geoCheckRow">
+              <view class="geoStateDot"></view>
+              <text class="geoCheckText">{{geoState.text}} · 扫码后自动识别活动</text>
+            </view>
+          </view>
+          <view v-if="issue" class="alert inputAlert" role="alert">{{issue}}</view>
+          <button role="button" :tabindex="(!!progress || busy) ? -1 : 0" :aria-disabled="!!(!!progress || busy)" class="btn btn-primary submitAttendance" :disabled="!!progress || busy" @tap="startScan">
+            <Sprout v-if="progress" small/><SvgIcon v-else name="scan" size="18" color="#ffffff"/>{{progress || '打开相机扫码'}}
+          </button>
+        </template>
+       </view>
+       <view v-if="geoNotice" class="geoFloat geoNotice fade-up" :class="'tone-' + geoNotice.tone">
+        <view class="geoNHead">
+          <view class="geoNIcon">!</view>
+          <view class="grow">
+            <view class="geoNTitleRow">
+              <text class="geoNTitle">{{ geoNotice.title }}</text>
+              <text v-if="geoNotice.badge" class="geoNBadge num">{{ geoNotice.badge }}</text>
+            </view>
+          </view>
+          <button role="button" tabindex="0" class="geoNClose" @tap="dismissGeo">返回</button>
+        </view>
+        <text class="geoNMsg">{{ geoNotice.msg }}</text>
+        <text v-if="geoNotice.detail" class="geoNDetail">{{ geoNotice.detail }}</text>
+        <text v-if="geoNotice.tip" class="geoNTip">{{ geoNotice.tip }}</text>
+        <view class="geoNActs">
+          <button role="button"
+            v-if="geoNotice.retry"
+            class="geoBtnPrimary"
+            :tabindex="(locating || !!progress || busy) ? -1 : 0"
+            :aria-disabled="!!(locating || progress || busy)"
+            @tap="relocateForRetry"
+            ><Sprout v-if="locating && !progress && !busy" small/>{{ (locating && !progress && !busy) ? '定位中…' : '重新定位' }}</button
+          >
+          <button role="button" tabindex="0"
+            v-if="geoNotice.retry && geoNotice.modeRetry"
+            class="geoBtnGhost"
+            @tap="retryEntry"
+            >{{ quickMode==='qr' ? '扫码重试' : '输码重试' }}</button
+          >
+          <!-- #ifdef MP-WEIXIN -->
+          <button role="button" tabindex="0" v-if="geoNotice.settings" class="geoBtnGhost" @tap="openSetting">去设置授权</button>
+          <!-- #endif -->
+          <button role="button" tabindex="0" class="geoBtnGhost" :class="{ solo: !geoNotice.retry && !geoNotice.settings }" @tap="geoGuide"
+            >人工核对说明</button
+          >
+        </view>
+       </view>
+      </template>
+
+      <template v-else-if="eligible">
        <view v-if="!geoNotice && verifyMode==='code'" class="inputPanel">
         <view class="codeHeading">
           <text class="codeTitle">输入{{verb}}码</text>
@@ -935,6 +1121,22 @@ function geoGuide() {
  box-shadow:0 24px 60px rgba(9,45,36,.24), 0 2px 8px rgba(9,45,36,.1), inset 0 1px 0 #ffffff;
 }
 .attendancePage.inputMode .visitSheet .sheetGrab {display:none}
+.modeSeg {
+ display:flex;position:relative;padding:3px;margin:0 0 14px;border-radius:12px;background:#eceee9;
+}
+.modeSegTrack {position:absolute;left:3px;right:3px;top:3px;bottom:3px;pointer-events:none}
+.modeSegLens {
+ height:100%;width:50%;border-radius:9px;background:#fff;
+ box-shadow:0 1px 3px rgba(17,24,39,.09), 0 0 0 .5px rgba(17,24,39,.04);
+ transition:transform 220ms cubic-bezier(.24,.76,.24,1);
+}
+.modeSegBtn {
+ position:relative;flex:1;display:flex;align-items:center;justify-content:center;gap:6px;
+ height:36px;border-radius:9px;font-size:13.5px;font-weight:550;color:#4b5563;line-height:1;
+}
+.modeSegBtn.on {color:#0f5d46;font-weight:680}
+.directPanel .codeHeading {min-height:36px;margin:0 0 10px}
+.directPanel .submitAttendance {gap:7px}
 .attendancePage.inputMode .codeHeading {min-height:44px;margin:0 0 12px}
 .attendancePage.inputMode .headingAct {min-height:44px}
 .attendancePage.inputMode .codeTitle {font-size:21px}

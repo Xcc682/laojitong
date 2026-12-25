@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import { onLoad, onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
+import SvgIcon from '../components/SvgIcon.vue'
 import Sprout from '../components/Sprout.vue'
 import AppSheet from '../components/AppSheet.vue'
 import { askSheet } from '../sheet'
@@ -467,7 +468,7 @@ onPullDownRefresh(pullRefresh)
 
       <view class="infoBlock taskBlock fade-up">
         <view class="infoHead">
-          <view class="infoIcon"><UniIcons type="list" size="17" color="#0f5d46" /></view>
+          <view class="infoIcon"><SvgIcon name="list" size="17" color="#0f5d46" /></view>
           <text class="infoTitle">劳动任务</text>
         </view>
         <text class="infoBody">{{ a.task }}</text>
@@ -475,7 +476,7 @@ onPullDownRefresh(pullRefresh)
 
       <view class="infoBlock standardBlock fade-up">
         <view class="infoHead">
-          <view class="infoIcon"><UniIcons type="checkbox-filled" size="17" color="#0f5d46" /></view>
+          <view class="infoIcon"><SvgIcon name="check" size="17" color="#0f5d46" /></view>
           <text class="infoTitle">完成标准</text>
         </view>
         <text class="infoBody">{{ a.standard }}</text>
@@ -483,7 +484,7 @@ onPullDownRefresh(pullRefresh)
 
       <view v-if="a.notes" class="infoBlock notesBlock fade-up">
         <view class="infoHead">
-          <view class="infoIcon amber"><UniIcons type="info" size="17" color="#94522A" /></view>
+          <view class="infoIcon amber"><SvgIcon name="info" size="17" color="#92400e" /></view>
           <text class="infoTitle">补充安排</text>
         </view>
         <text class="infoBody">{{ a.notes }}</text>
@@ -491,7 +492,7 @@ onPullDownRefresh(pullRefresh)
 
       <view v-if="a.status !== 'cancelled'" class="infoBlock timeCard fade-up">
         <view class="infoHead">
-          <view class="infoIcon"><UniIcons type="calendar" size="17" color="#0f5d46" /></view>
+          <view class="infoIcon"><SvgIcon name="calendar" size="17" color="#0f5d46" /></view>
           <text class="infoTitle">考勤与认定</text>
         </view>
         <view class="pair">

@@ -54,6 +54,7 @@ func (a *App) Router() *gin.Engine {
 	auth.POST("/activities/:id/applications/:eid", a.write(true, a.reviewEnrollment))
 	auth.PUT("/activities/:id/enrollment", a.write(true, a.enrollment))
 	auth.POST("/activities/:id/rounds", a.write(true, a.createRound))
+	auth.POST("/attendance/submit", a.write(true, a.attendanceSubmit))
 	auth.POST("/activities/:id/attendance", a.write(true, a.attendance))
 	auth.POST("/activities/:id/completion", a.write(true, a.completion))
 
