@@ -212,7 +212,7 @@ async function change(){
       <UniIcons type="right" size="13" :color="pendingApps>0?'#94522A':'#08644d'"/>
      </view>
      <view v-if="tooEarly" class="waitHero">
-      <view class="waitIcon"><UniIcons type="calendar" size="26" color="#087a5e"/></view>
+      <view class="waitIcon"><UniIcons type="calendar" size="26" color="#0f5d46"/></view>
       <text class="waitTitle">等待开放签到</text>
       <text class="waitSub">开场前 15 分钟可开启</text>
      </view>
@@ -227,7 +227,7 @@ async function change(){
 
     <!-- 场地范围列表：逐处展示地点名称与各自半径，替代旧的单一半径文案 -->
     <view class="fcHint fcHintList">
-     <UniIcons type="location" size="13" color="#087a5e"/>
+     <UniIcons type="location" size="13" color="#0f5d46"/>
      <view class="grow">
       <text class="fcHintLead">{{fenceLead}}</text>
       <view v-if="fences.length" class="fcFenceList">
@@ -237,7 +237,7 @@ async function change(){
     </view>
 
     <button role="button" :tabindex="(busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at))) ? -1 : 0" :aria-disabled="!!(busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at)))" v-if="a.status!=='out'" class="btn btn-primary fieldBtn" :loading="busy" :disabled="busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at))" @tap="change">{{a.status==='in'?'切换签退':'开场签到'}}</button>
-    <view v-else class="fieldDone"><UniIcons type="checkbox-filled" size="15" color="#087a5e"/><text>结束后自动结场</text></view>
+    <view v-else class="fieldDone"><UniIcons type="checkbox-filled" size="15" color="#0f5d46"/><text>结束后自动结场</text></view>
    </view>
   </template>
   <view v-else-if="loaded" class="empty fieldEmpty">
@@ -288,7 +288,7 @@ async function change(){
 .pendingBanner:active,.pendingBannerTap {background:#f2ddc8}
 .pendingBanner.calm {background:#e7f6f1;border-color:#a9d3c6;color:#08644d}
 .pendingBanner.calm:active,.pendingBanner.calm.pendingBannerTap {background:#d3ede4}
-.pendingBanner.calm .pendingGo {color:#066e58}
+.pendingBanner.calm .pendingGo {color:#0f5d46}
 .pendingText {min-width:0}
 .pendingGo {flex:none;font-weight:720;color:#8a4c05}
 .openMask {
@@ -334,12 +334,12 @@ async function change(){
 .codeStage {display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px 0 2px;text-align:center}
 .qrFrame {
  width:min(232px,68vw);margin:0 auto 10px;padding:10px;border-radius:20px;background:#ffffff;
- border:1.5px solid #8fb7ab;box-shadow:0 10px 24px rgba(15,70,54,.1), 0 2px 4px rgba(15,70,54,.06);
+ border:1.5px solid #d1d5db;box-shadow:0 10px 24px rgba(15,70,54,.1), 0 2px 4px rgba(15,70,54,.06);
 }
 .qr {display:block;width:100%;height:auto;aspect-ratio:1;margin:0 auto}
 .codeDisplay {
  box-sizing:border-box;width:min(244px,72vw);margin:4px auto 10px;padding:20px 8px 18px;border-radius:20px;
- background:#f6faf8;border:1.5px solid #8fb7ab;box-shadow:inset 0 1px 0 #ffffff;
+ background:#f9fafb;border:1.5px solid #d1d5db;box-shadow:inset 0 1px 0 #ffffff;
 }
 .digits.num {display:block;font-size:42px;font-weight:780;letter-spacing:9px;line-height:1.15;color:var(--ink);padding-left:9px;white-space:nowrap}
 .stageCaption {display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:12.5px;font-weight:650;color:#3f524c;line-height:1.4}
@@ -351,7 +351,7 @@ async function change(){
 /* 高密度信息条：剩余时间 + 已签/总数 + 未签 */
 .liveStrip {
  display:flex;align-items:center;justify-content:space-between;gap:4px;
- margin-top:13px;padding:9px 10px;border-radius:15px;background:#f4faf8;border:1px solid #c3dcd4;
+ margin-top:13px;padding:9px 10px;border-radius:15px;background:#f9fafb;border:1px solid #e5e7eb;
 }
 .liveStrip .stripStat {flex-direction:column;align-items:center;gap:3px;flex:1}
 .liveStrip.mellow {background:#fbf5ec;border-color:#e5cfa9;margin-top:16px}
@@ -366,7 +366,7 @@ async function change(){
 .stripTotal {font-size:11.5px;font-weight:600;color:var(--muted);line-height:1.2}
 .liveStrip + .fieldBtn {margin-top:14px}
 .liveBar {height:4px;margin:9px 2px 0;border-radius:99px;background:#f1e2ca;overflow:hidden}
-.liveBarFill {height:100%;border-radius:99px;background:linear-gradient(90deg,#0b8a68,#1cb890);transition:width .45s cubic-bezier(.22,.8,.3,1)}
+.liveBarFill {height:100%;border-radius:99px;background:linear-gradient(90deg,#0f5d46,#1cb890);transition:width .45s cubic-bezier(.22,.8,.3,1)}
 
 .fcHint {display:flex;align-items:flex-start;justify-content:center;gap:5px;margin:11px 0 13px;padding:0 2px;font-size:12px;line-height:1.5;color:var(--muted);text-align:center}
 .fcHint .uni-icons {flex:none;margin-top:2px}

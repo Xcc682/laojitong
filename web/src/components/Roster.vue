@@ -496,15 +496,15 @@ async function complete(done) {
   transition: border-color .16s ease, background .16s ease, box-shadow .16s ease;
 }
 .fsMode:hover { border-color: #94b4aa; background: #f8fbfa; }
-.fsMode.on { border-color: #0b8a68; background: #eef8f4; box-shadow: 0 0 0 3px rgba(11,138,104,.12); }
-.fsModeIc { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 11px; background: #e2f4ee; color: #087a5e; }
-.fsMode.on .fsModeIc { background: #0b8a68; color: #fff; }
+.fsMode.on { border-color: #0f5d46; background: #f4f7f5; box-shadow: 0 0 0 3px rgba(15,93,70,.08); }
+.fsModeIc { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 11px; background: #f0f3f2; color: #0f5d46; }
+.fsMode.on .fsModeIc { background: #0f5d46; color: #fff; }
 .fsModeCopy { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
 .fsModeCopy strong { font-size: 14px; font-weight: 700; line-height: 1.35; }
 .fsModeCopy small { font-size: 12px; line-height: 1.5; color: #5b6764; }
 .fsRadio { width: 18px; height: 18px; flex: none; margin-top: 2px; border-radius: 50%; border: 1.5px solid #9fb5ae; background: #fff; position: relative; }
-.fsMode.on .fsRadio { border-color: #0b8a68; }
-.fsMode.on .fsRadio::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: #0b8a68; }
+.fsMode.on .fsRadio { border-color: #0f5d46; }
+.fsMode.on .fsRadio::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: #0f5d46; }
 .fsRadiusRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
 .fsRadiusLabel { font-size: 13px; font-weight: 600; color: #313c38; }
 .fsMuted { font-size: 12px; color: #5c6a66; line-height: 1.5; }
@@ -534,7 +534,7 @@ async function complete(done) {
   flex: none;
   margin: 0;
   padding: 18px 52px 14px;
-  border-bottom: 1px solid #e1ebe7;
+  border-bottom: 1px solid #e5e7eb;
   text-align: center;
 }
 .fieldSettingsDialog .el-dialog__title {
@@ -560,7 +560,7 @@ async function complete(done) {
 .fieldSettingsDialog .el-dialog__footer {
   flex: none;
   padding: 12px 22px 14px;
-  border-top: 1px solid #e1ebe7;
+  border-top: 1px solid #e5e7eb;
   background: #ffffff;
 }
 .fieldSettingsDialog .geoMapBox { height: 210px; }
@@ -663,7 +663,7 @@ img.projBg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit
  .rsChip i {display:none}
  .rsChip b,.rsMain b {font-size:17px;line-height:1.2}
  .rsMain small {font-size:11px}
- .rsChip.ok b {color:#066e58}
+ .rsChip.ok b {color:#0f5d46}
  .rsChip.info b {color:#1d648b}
 }
 </style>

@@ -39,7 +39,7 @@ function leaveDialog(){
 onDeactivated(leaveDialog)
 onBeforeUnmount(leaveDialog)
 // #endif
-const iconColor = (tone) => ({ pine: '#066e58', amber: '#94522A', red: '#A94438' })[tone] || '#066e58'
+const iconColor = (tone) => ({ pine: '#0f5d46', amber: '#94522A', red: '#A94438' })[tone] || '#0f5d46'
 </script>
 
 <template>
@@ -103,12 +103,10 @@ const iconColor = (tone) => ({ pine: '#066e58', amber: '#94522A', red: '#A94438'
   overflow-y:auto;overscroll-behavior:contain;
   box-sizing: border-box;
   padding: 9px 20px calc(18px + env(safe-area-inset-bottom));
-  border-radius: 28px 28px 0 0;
-  background: #f9fbfa;
-  box-shadow:
-    0 -22px 60px rgba(15, 26, 21, 0.24),
-    0 1px 0 rgba(255, 255, 255, 0.85) inset;
-  animation: sheetUp 0.3s cubic-bezier(0.22, 0.9, 0.3, 1);
+  border-radius: 20px 20px 0 0;
+  background: #ffffff;
+  box-shadow: 0 -12px 40px rgba(17, 24, 39, 0.14);
+  animation: sheetUp 0.26s cubic-bezier(0.22, 0.9, 0.3, 1);
 }
 .sheetGrab {
   width: 38px;
@@ -118,17 +116,14 @@ const iconColor = (tone) => ({ pine: '#066e58', amber: '#94522A', red: '#A94438'
   background: #d2ddda;
 }
 .sheetIcon {
-  width: 58px;
-  height: 58px;
-  margin: 0 auto 13px;
-  border-radius: 20px;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 12px;
+  border-radius: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #dff9f1;
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.85) inset,
-    0 10px 20px rgba(30, 75, 59, 0.13);
+  background: #edf5f2;
 }
 .tone-amber .sheetIcon {
   background: #f7eadf;

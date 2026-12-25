@@ -173,7 +173,7 @@ onPullDownRefresh(pullRefresh)
         <UniIcons
           :type="tip.tone === 'blue' ? 'info' : tip.tone === 'amber' ? 'info' : tip.tone === 'red' ? 'info' : 'info'"
           size="16"
-          :color="tip.tone === 'amber' ? '#94522A' : tip.tone === 'red' ? '#A94438' : tip.tone === 'blue' ? '#066e58' : '#6A756D'"
+          :color="tip.tone === 'amber' ? '#94522A' : tip.tone === 'red' ? '#A94438' : tip.tone === 'blue' ? '#0f5d46' : '#6A756D'"
         />
         <text class="grow">{{ tip.text }}</text>
       </view>
@@ -343,7 +343,7 @@ onPullDownRefresh(pullRefresh)
   height: 62px;
   flex-shrink: 0;
   border-radius: 16px;
-  background: #e9f1ef;
+  background: #f4f5f6;
 }
 .rTitle {
   display: block;
@@ -402,7 +402,7 @@ onPullDownRefresh(pullRefresh)
   height: 6px;
   margin-top: 12px;
   border-radius: 99px;
-  background: #e9f1ef;
+  background: #f4f5f6;
   overflow: hidden;
 }
 .barFill {
@@ -731,11 +731,11 @@ onPullDownRefresh(pullRefresh)
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
-  background: #dff9f1;
-  color: #066e58;
+  background: #edf5f2;
+  color: #0f5d46;
 }
 .geoRejKind.out {
-  background: #e1f9f1;
+  background: #edf5f2;
   color: #2B7A57;
 }
 .geoRejWhat {
@@ -757,7 +757,7 @@ onPullDownRefresh(pullRefresh)
   padding: 2px 0;
   font-size: 11.5px;
   font-weight: 650;
-  color: #066e58;
+  color: #0f5d46;
 }
 .geoRejFoot {
   display: block;

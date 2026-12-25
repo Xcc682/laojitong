@@ -26,7 +26,7 @@ const credit=computed(()=>Number(db.rule?.credit_hundredths || 0)/100)
         <view class="metric"><text class="summaryMinutes num">{{me.minutes}}</text><text> / {{target}} 分钟</text></view>
         <text class="remaining">{{remaining ? '还差 '+remaining+' 分钟达标' : '已达学期目标'}}</text>
       </view>
-      <view class="progressDial" :style="{background:'conic-gradient(#0e9874 '+percent+'%, #e6f3ef 0)'}">
+      <view class="progressDial" :style="{background:'conic-gradient(#0f5d46 '+percent+'%, #eceef0 0)'}">
         <view class="dialFace num">{{percent}}<text class="dialUnit">%</text></view>
       </view>
     </view>
@@ -45,27 +45,27 @@ const credit=computed(()=>Number(db.rule?.credit_hundredths || 0)/100)
 <style>
 .idRow,.idLink,.nameLine,.statRow,.metric,.creditRow,.pendingLink{display:flex;align-items:center}
 .idRow{gap:14px;padding:9px 2px 22px}
-.idAvatar{display:flex;align-items:center;justify-content:center;width:62px;height:62px;flex-shrink:0;border-radius:50%;background:#d9f2ea;color:#08735a;font-size:25px;font-weight:680;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 0 0 2px #ffffff}
+.idAvatar{display:flex;align-items:center;justify-content:center;width:54px;height:54px;flex-shrink:0;border-radius:50%;background:#111827;color:#ffffff;font-size:22px;font-weight:650}
 .nameLine{gap:8px;flex-wrap:wrap}
-.idName{font-weight:660;font-size:23px;line-height:1.4}
+.idName{font-weight:680;font-size:21px;line-height:1.35}
 .idMeta,.idLink{color:var(--muted);font-size:13px}
-.idMeta{display:block;margin-top:3px}
+.idMeta{display:block;margin-top:2px}
 .idLink{gap:3px}
 .idRow:active,.pendingLink:active{opacity:.7}
-.termSummary.card{padding:18px 20px 0;box-shadow:0 5px 15px rgba(47,36,20,.05)}
-.termText{color:#51655f;font-weight:550;font-size:13px}
-.statRow{margin:17px 0 19px;gap:8px}
-.summaryCaption,.metric{font-size:14px;color:var(--muted)}
-.metric{align-items:baseline;gap:6px}
-.summaryMinutes{font-size:42px;line-height:1.27;letter-spacing:-1.3px;color:var(--ink);font-weight:700}
-.remaining{font-size:14px;color:#186046;font-weight:550}
+.termSummary.card{padding:18px 18px 0;box-shadow:0 1px 2px rgba(17,24,39,.03)}
+.termText{color:#6b7280;font-weight:500;font-size:12.5px}
+.statRow{margin:14px 0 16px;gap:8px}
+.summaryCaption,.metric{font-size:13.5px;color:var(--muted)}
+.metric{align-items:baseline;gap:5px}
+.summaryMinutes{font-size:40px;line-height:1.22;letter-spacing:-1.2px;color:var(--ink);font-weight:750}
+.remaining{font-size:13px;color:#0f5d46;font-weight:600}
 .progressDial,.dialFace{display:flex;align-items:center;justify-content:center;border-radius:50%;flex-shrink:0}
-.progressDial{height:96px;width:96px;background:#e6f3ef}
-.dialFace{background:var(--paper);width:78px;height:78px;font-size:25px;font-weight:700;color:#08705a}
-.dialUnit{font-size:14px;margin:6px 0 0 1px}
-.creditRow{border-top:1px solid var(--line);justify-content:space-between;min-height:50px;font-size:14px;gap:7px}
+.progressDial{height:84px;width:84px;background:#eceef0}
+.dialFace{background:var(--paper);width:70px;height:70px;font-size:21px;font-weight:700;color:#111827}
+.dialUnit{font-size:12.5px;margin:5px 0 0 1px;color:#6b7280}
+.creditRow{border-top:1px solid var(--line);justify-content:space-between;min-height:46px;font-size:13.5px;gap:7px}
 .creditValue{color:var(--muted);text-align:right}
-.pendingLink{margin-top:12px;min-height:52px;border-radius:16px;padding:12px 14px;gap:6px;background:#f8e9d9;font-size:14px;color:#874118}
+.pendingLink{margin-top:10px;min-height:48px;border-radius:12px;padding:11px 14px;gap:6px;background:#fef5e7;border:1px solid #f5dfc0;font-size:13.5px;color:#92400e}
 @media(max-width:355px){.idRow{gap:9px}.idAvatar{width:49px;height:49px}.idMeta,.idLink{font-size:12px}.termSummary.card{padding:16px 15px 0}.progressDial{width:78px;height:78px}.dialFace{width:64px;height:64px;font-size:21px}.summaryMinutes{font-size:35px}}
 .progressDial{animation:dialIn .32s cubic-bezier(.22,.76,.26,1)}
 @keyframes dialIn {from{transform:scale(.91)}to{transform:none}}

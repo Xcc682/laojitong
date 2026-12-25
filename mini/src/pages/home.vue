@@ -266,8 +266,6 @@ function clearSearch() {
     </view>
 
     <view v-if="loaded && !mine" class="hero fade-up" role="button" tabindex="0" @tap="switchTo(true)">
-      <image class="heroArt" src="/static/campus.jpg" mode="aspectFill" />
-      <view class="heroFade"></view>
       <view class="heroBody">
         <text class="heroTerm">{{ db.term?.name || db.term?.id || '本学期' }}</text>
         <text class="heroLabel">已认定劳动时长</text>
@@ -278,8 +276,10 @@ function clearSearch() {
         <view class="meter">
           <view class="meterFill revealProgress" :style="{ width: pct + '%' }"></view>
         </view>
-        <text class="heroState">{{ stateText }}</text>
-        <text class="heroGoal">学期目标 {{ target }} 分钟 · 查看记录 ›</text>
+        <view class="heroFoot">
+          <text class="heroState">{{ stateText }}</text>
+          <text class="heroGoal">目标 {{ target }} 分钟 · 查看记录 ›</text>
+        </view>
       </view>
     </view>
 
@@ -318,7 +318,7 @@ function clearSearch() {
       <view class="pickers">
         <picker mode="date" :value="date" @change="pickDate">
           <view class="selectPill" :class="{ on: date }"
-            ><UniIcons type="calendar" size="13" :color="date ? '#066e58' : '#626267'" /><text>{{
+            ><UniIcons type="calendar" size="13" :color="date ? '#0f5d46' : '#626267'" /><text>{{
               date || '活动日期'
             }}</text
             ><UniIcons type="down" size="11" color="#98A29A"
@@ -329,7 +329,7 @@ function clearSearch() {
           @change="pickArea"
         >
           <view class="selectPill" :class="{ on: area }"
-            ><UniIcons type="location" size="13" :color="area ? '#066e58' : '#626267'" /><text>{{
+            ><UniIcons type="location" size="13" :color="area ? '#0f5d46' : '#626267'" /><text>{{
               area || '全部校区'
             }}</text
             ><UniIcons type="down" size="11" color="#98A29A"
@@ -372,7 +372,7 @@ function clearSearch() {
               <view class="capBar"><view class="capFill" :style="{ width: capPct(a) + '%' }"></view></view>
             </view>
             <view class="footMeta">
-              <view class="geoHint"><UniIcons type="location" size="10" color="#066e58" /><text>定位核验</text></view>
+              <view class="geoHint"><UniIcons type="location" size="10" color="#6b7280" /><text>定位核验</text></view>
               <text class="dur">最长 {{ minutes(a) }} 分钟</text>
             </view>
           </view>
@@ -389,14 +389,14 @@ function clearSearch() {
       <ProfileHeader :target="target" :pending="count" @pending="showPending" />
       <view v-if="leaders.length" class="card item myActivities fade-up" role="button" tabindex="0"
         hover-class="tapHighlight" :hover-start-time="0" @tap="go('my-activities')">
-        <view class="myCalendar"><UniIcons type="calendar" size="21" color="#056c55" /></view>
+        <view class="myCalendar"><UniIcons type="calendar" size="19" color="#0f5d46" /></view>
         <text class="grow">我的活动</text>
         <text class="myTotal">{{ leaders.length }} 场</text>
         <UniIcons type="right" size="16" color="#697972" />
       </view>
       <view class="card item myEntry fade-up" role="button" tabindex="0"
         hover-class="tapHighlight" :hover-start-time="0" @tap="go('profile')">
-        <view class="myCalendar"><UniIcons type="compose" size="19" color="#056c55" /></view>
+        <view class="myCalendar"><UniIcons type="compose" size="18" color="#0f5d46" /></view>
         <text class="grow">我的报名申请</text>
         <text class="myTotal">{{ myAppsHint }}</text>
         <UniIcons type="right" size="16" color="#697972" />
@@ -475,25 +475,25 @@ function clearSearch() {
 .home {
   padding-bottom: calc(96px + env(safe-area-inset-bottom));
 }
-.home .tapHighlight {background:#e1f6ef;border-color:#75bda7}
+.home .tapHighlight {background:#f4f5f6;border-color:#d1d5db}
 .homeLoader { padding:0;display:flex;align-items:center;justify-content:center }
 .topRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 4px 2px 14px;
+  padding: 2px 2px 12px;
 }
 .meAvatar {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 14px;
-  background: #d9f2ea;
-  color: #08735a;
-  font-size: 17px;
-  font-weight: 740;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #111827;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 650;
   flex-shrink: 0;
 }
 .meCopy {
@@ -538,98 +538,102 @@ function clearSearch() {
 .hero {
   position: relative;
   overflow: hidden;
-  min-height: 206px;
-  padding: 16px 16px 15px;
-  border-radius: 26px;
-  border: 1px solid #dbece6;
-  background: linear-gradient(135deg, #e3faf2 0%, #e9fbf5 52%, #e7fbf4 100%);
-  box-shadow: 0 16px 36px rgba(21, 63, 52, 0.11);
+  padding: 18px 18px 16px;
+  border-radius: 18px;
+  border: 1px solid #1e3e34;
+  background:
+    radial-gradient(280px 180px at 96% 6%, rgba(52, 211, 153, 0.16), transparent 62%),
+    linear-gradient(145deg, #102620 0%, #16362c 62%, #0e241e 100%);
+  box-shadow: 0 6px 20px rgba(17, 24, 39, 0.08);
 }
-.heroArt {
+.hero::before {
+  content: '';
   position: absolute;
-  top: 0;
-  right: 0;
-  width: 160%;
-  height: 100%;
-}
-.heroFade {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(90deg, #e6faf3 0%, #e6faf3 38%, rgba(230, 250, 243, 0.9) 49%, rgba(230, 250, 243, 0) 72%);
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: linear-gradient(110deg, transparent 20%, rgba(0, 0, 0, 0.85) 100%);
 }
 .heroBody {
   position: relative;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  width: 60%;
-  min-width: 196px;
+  align-items: stretch;
+  width: 100%;
 }
 .heroTerm {
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.05em;
-  color: #42675e;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.65);
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .heroLabel {
-  margin-top: 16px;
+  margin-top: 12px;
   font-size: 12.5px;
-  font-weight: 600;
-  color: #48615b;
-  letter-spacing: 0.02em;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.78);
 }
 .heroNum {
   display: flex;
   align-items: baseline;
-  gap: 5px;
-  margin-top: -2px;
+  gap: 6px;
+  margin-top: 0;
 }
 .heroDigits {
-  font-size: 54px;
-  font-weight: 800;
+  font-size: 46px;
+  font-weight: 760;
   line-height: 1.15;
-  letter-spacing: -1.8px;
-  color: var(--ink);
+  letter-spacing: -1.5px;
+  color: #ffffff;
 }
 .heroUnit {
   font-size: 13px;
-  font-weight: 620;
-  color: #48615b;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.72);
 }
 .meter {
   width: 100%;
-  height: 8px;
-  margin-top: 8px;
+  height: 5px;
+  margin-top: 12px;
   border-radius: 99px;
-  background: rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.16);
   overflow: hidden;
-  box-shadow: inset 0 0 0 1px rgba(27, 38, 33, 0.07);
 }
 .meterFill {
   height: 100%;
   border-radius: 99px;
-  background: var(--control);
+  background: #34d399;
   transition: width 0.5s cubic-bezier(0.22, 0.8, 0.3, 1);
 }
+.heroFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
 .heroState {
-  margin-top: 10px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--blue);
+  margin-top: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #d1fae5;
   line-height: 1.35;
 }
 .heroGoal {
-  margin-top: 2px;
-  font-size: 11px;
-  color: var(--muted);
-  line-height: 1.4;
+  margin-top: 0;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.65);
+  line-height: 1.35;
+  white-space: nowrap;
 }
 .todoRow {
   display: flex;
@@ -673,22 +677,22 @@ function clearSearch() {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 46px;
-  padding: 0 13px;
-  border-radius: 15px;
-  border: 1.5px solid var(--field-border);
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid #d1d5db;
   background: #fff;
 }
 .search input {
   flex: 1;
   min-width: 0;
-  height: 44px;
+  height: 40px;
   padding: 0;
   border: none;
   background: transparent;
   font-size: 14px;
 }
-.search:focus-within {border-color:var(--control);box-shadow:0 0 0 3px rgba(6,116,88,.14)}
+.search:focus-within {border-color:var(--control);box-shadow:0 0 0 3px rgba(15,93,70,.1)}
 .search input:focus-within {box-shadow:none}
 /* 搜索中：保留结果区高度，先给出明确的进行中反馈，再淡入结果。 */
 .searchState {
@@ -702,10 +706,10 @@ function clearSearch() {
   color: var(--muted);
 }
 .searchSpinner {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  border: 2.5px solid #d5e8e2;
+  border: 2px solid #e5e7eb;
   border-top-color: var(--control);
   animation: searchSpin .72s linear infinite;
 }
@@ -737,10 +741,10 @@ function clearSearch() {
   display:flex;
   position:relative;
   padding:3px;
-  border-radius:16px;
-  background:#e6efec;
+  border-radius:10px;
+  background:#e9ebee;
 }
-.chips { margin:12px 0 8px }
+.chips { margin:10px 0 8px }
 .segmentTrack {
   position:absolute;
   left:3px; right:3px; top:3px; bottom:3px;
@@ -750,23 +754,23 @@ function clearSearch() {
   height:100%;
   width:25%;
   background:#fff;
-  border-radius:13px;
-  box-shadow:0 1px 4px rgba(16,56,47,.13),0 0 0 1px rgba(16,56,47,.035);
-  transition:transform 260ms cubic-bezier(.24,.76,.24,1);
+  border-radius:8px;
+  box-shadow:0 1px 3px rgba(17,24,39,.09),0 0 0 .5px rgba(17,24,39,.04);
+  transition:transform 240ms cubic-bezier(.24,.76,.24,1);
 }
 .chip, .segmented .seg {
   position:relative;
   flex:1;
   display:grid;
   place-items:center;
-  min-height:44px;
-  border-radius:13px;
-  font-size:13.5px;
-  color:#465c56;
-  font-weight:550;
-  transition:color .15s ease;
+  min-height:36px;
+  border-radius:8px;
+  font-size:13px;
+  color:#4b5563;
+  font-weight:500;
+  transition:color .14s ease;
 }
-.chip.on, .segmented .seg.on { color:#00624c; font-weight:700 }
+.chip.on, .segmented .seg.on { color:#111827; font-weight:650 }
 .pickers {
   display: flex;
   align-items: center;
@@ -778,13 +782,14 @@ function clearSearch() {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 34px;
-  padding: 0 11px;
-  border-radius: 12px;
-  background: #e9f2ef;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
   color: var(--ink-2);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .selectPill::before {
   content: '';
@@ -809,31 +814,33 @@ function clearSearch() {
   color: var(--muted);
 }
 .act {
-  padding: 15px 15px 12px;
-  margin-bottom: 11px;
-  border-radius: 20px;
+  padding: 14px 14px 12px;
+  margin-bottom: 10px;
+  border-radius: 14px;
 }
 .card.act + .card.act {
   margin-top: 0;
 }
 .actTop {
   display: flex;
-  gap: 12px;
+  gap: 11px;
   align-items: flex-start;
 }
 .tile {
   position: relative;
-  width: 64px;
-  height: 64px;
+  width: 56px;
+  height: 56px;
   flex-shrink: 0;
-  border-radius: 17px;
+  border-radius: 10px;
+  border: 1px solid #eceef0;
   overflow: hidden;
-  background: #e9f1ef;
+  background: #f4f5f6;
 }
 .tileImg {
   display: block;
   width: 100%;
   height: 100%;
+  filter: saturate(0.84);
 }
 .actHead {
   display: flex;
@@ -887,14 +894,14 @@ function clearSearch() {
 .geoHint {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   height: 22px;
   padding: 0 7px;
-  border-radius: 999px;
-  background: #d7f1e9;
-  color: #076b54;
+  border-radius: 6px;
+  background: #f4f5f6;
+  color: #4b5563;
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 500;
   line-height: 1;
   white-space: nowrap;
 }
@@ -906,15 +913,15 @@ function clearSearch() {
 }
 .capText {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 550;
   color: var(--ink-2);
   white-space: nowrap;
 }
 .capBar {
-  width: 56px;
-  height: 5px;
+  width: 52px;
+  height: 4px;
   border-radius: 99px;
-  background: #d9e8e3;
+  background: #ebedf0;
   overflow: hidden;
 }
 .capFill {
@@ -929,20 +936,22 @@ function clearSearch() {
 }
 .rec {
   padding: 13px 14px 11px;
-  margin-bottom: 11px;
-  border-radius: 20px;
+  margin-bottom: 10px;
+  border-radius: 14px;
 }
 .home .recHead {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: 11px;
 }
 .recThumb {
-  width: 60px;
-  height: 60px;
+  width: 54px;
+  height: 54px;
   flex-shrink: 0;
-  border-radius: 16px;
-  background: #e9f1ef;
+  border-radius: 10px;
+  border: 1px solid #eceef0;
+  background: #f4f5f6;
+  filter: saturate(0.84);
 }
 .card.rec + .card.rec {
   margin-top: 0;
@@ -1000,7 +1009,7 @@ function clearSearch() {
   color: #94522A;
 }
 .rec.cancelled {
-  background: #f5f8f7;
+  background: #f4f5f6;
   box-shadow: none;
 }
 .card.act,
@@ -1046,6 +1055,6 @@ function clearSearch() {
 .personal .rec .recGo {white-space:nowrap;}
 .myActivities {display:flex;align-items:center;gap:10px;margin-top:14px;padding:13px 15px;font-size:16px;font-weight:650}
 .myEntry {display:flex;align-items:center;gap:10px;margin-top:12px;padding:13px 15px;font-size:16px;font-weight:650}
-.myCalendar {display:flex;align-items:center;justify-content:center;width:34px;height:34px;background:#e0f6ef;border-radius:11px}
+.myCalendar {display:flex;align-items:center;justify-content:center;width:32px;height:32px;background:#f4f5f6;border-radius:9px}
 .myTotal {font-size:14px;font-weight:500;color:var(--muted)}
 </style>

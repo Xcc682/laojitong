@@ -637,15 +637,15 @@ defineExpose({ validate, payload: buildPayload, applyServerError, focusFirstErro
   padding: 8px 8px 8px 10px; border: 1.5px solid #d7e3de; border-radius: 12px; background: #fff;
   cursor: pointer; text-align: left; transition: border-color 0.16s, background 0.16s, box-shadow 0.16s;
 }
-.feItem:hover { border-color: #9ebcb2; background: #f8fbfa; }
-.feItem.on { border-color: #0b8a68; background: #eef8f4; box-shadow: 0 0 0 2px rgba(11, 138, 104, 0.12); }
+.feItem:hover { border-color: #9ca3af; background: #f8fbfa; }
+.feItem.on { border-color: #0f5d46; background: #f4f7f5; box-shadow: 0 0 0 2px rgba(15, 93, 70, 0.08); }
 .feItem.bad { border-color: #d98b86; }
 .feItem:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .feNum {
   flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%;
   background: #eef3f0; color: #41544d; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
 }
-.feItem.on .feNum { background: #0b8a68; color: #fff; }
+.feItem.on .feNum { background: #0f5d46; color: #fff; }
 .feItemBody { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
 .feItemBody strong { font-size: 13px; font-weight: 650; color: var(--ink); line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feItemBody small { font-size: 11.5px; color: var(--grey); line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -659,8 +659,8 @@ defineExpose({ validate, payload: buildPayload, applyServerError, focusFirstErro
   display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border-radius: 999px;
   border: 1px solid #d4e0da; background: #fff; color: var(--ink-2); font-size: 12px; font-weight: 600; white-space: nowrap;
 }
-.feQuickBtn:hover:not(:disabled) { background: #eef8f4; border-color: #9ebcb2; color: #087a5e; }
-.feQuickBtn.locate { border-color: #b9d4c8; color: #087a5e; }
+.feQuickBtn:hover:not(:disabled) { background: #f4f7f5; border-color: #9ca3af; color: #0f5d46; }
+.feQuickBtn.locate { border-color: #d1d5db; color: #0f5d46; }
 .feQuickBtn:disabled { opacity: 0.65; cursor: default; }
 .feCard { padding: 12px 12px 2px; border-radius: 14px; border: 1px solid #d5e2dc; background: #f8fbfa; }
 .feCardHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -683,8 +683,8 @@ defineExpose({ validate, payload: buildPayload, applyServerError, focusFirstErro
   height: 26px; min-width: 34px; padding: 0 7px; border-radius: 8px; border: 1px solid #d6e1dc; background: #fff;
   color: #40534c; font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums;
 }
-.feRadiusChip:hover { border-color: #9ebcb2; color: #087a5e; }
-.feRadiusChip.on { background: #0b8a68; border-color: #0b8a68; color: #fff; }
+.feRadiusChip:hover { border-color: #9ca3af; color: #0f5d46; }
+.feRadiusChip.on { background: #0f5d46; border-color: #0f5d46; color: #fff; }
 .feAllowed { font-size: 11px; color: var(--grey); line-height: 1.5; }
 .feAllowed b { color: var(--ink); font-weight: 700; }
 @media (max-width: 440px) {

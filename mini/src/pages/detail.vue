@@ -402,7 +402,7 @@ onPullDownRefresh(pullRefresh)
         <view class="orgLine">{{ a.college_name || '学院' }} · {{ a.owner_name || '管理员' }} 发布</view>
         <view class="facts">
           <view class="factRow" aria-label="活动时间">
-            <UniIcons type="calendar" size="19" color="#087a5e" />
+            <UniIcons type="calendar" size="19" color="#0f5d46" />
             <view class="dateGroup grow num">
               <text>{{ fmt(a.start_at, 'M月D日') }} {{ weekday }}</text>
               <text>{{ fmt(a.start_at, 'HH:mm') }}–{{ fmt(a.end_at, 'HH:mm') }}</text>
@@ -417,17 +417,17 @@ onPullDownRefresh(pullRefresh)
             </view>
           </view>
           <view class="factRow" aria-label="活动地点">
-            <UniIcons type="location" size="19" color="#087a5e" />
+            <UniIcons type="location" size="19" color="#0f5d46" />
             <text class="grow" selectable>{{ placeOf(a) }}</text>
           </view>
           <view class="factRow" aria-label="可签到地点" v-if="fences.length">
-            <UniIcons type="flag" size="19" color="#087a5e" />
+            <UniIcons type="flag" size="19" color="#0f5d46" />
             <view class="grow fenceFacts">
               <text v-for="f in fences" :key="f.id" class="fenceFact">{{ f.name }} · {{ f.radius_m }} 米内</text>
             </view>
           </view>
           <view class="factRow" aria-label="报名名额">
-            <UniIcons type="staff" size="19" color="#087a5e" />
+            <UniIcons type="staff" size="19" color="#0f5d46" />
             <text class="grow">已通过 {{ a.count }} / {{ a.capacity }} 人</text>
             <text class="factHint slots">{{ view.seatLeft > 0 ? '剩余 ' + view.seatLeft + ' 席' : '名额已满' }}</text>
           </view>
@@ -467,7 +467,7 @@ onPullDownRefresh(pullRefresh)
 
       <view class="infoBlock taskBlock fade-up">
         <view class="infoHead">
-          <view class="infoIcon"><UniIcons type="list" size="17" color="#087a5e" /></view>
+          <view class="infoIcon"><UniIcons type="list" size="17" color="#0f5d46" /></view>
           <text class="infoTitle">劳动任务</text>
         </view>
         <text class="infoBody">{{ a.task }}</text>
@@ -475,7 +475,7 @@ onPullDownRefresh(pullRefresh)
 
       <view class="infoBlock standardBlock fade-up">
         <view class="infoHead">
-          <view class="infoIcon"><UniIcons type="checkbox-filled" size="17" color="#087a5e" /></view>
+          <view class="infoIcon"><UniIcons type="checkbox-filled" size="17" color="#0f5d46" /></view>
           <text class="infoTitle">完成标准</text>
         </view>
         <text class="infoBody">{{ a.standard }}</text>
@@ -491,7 +491,7 @@ onPullDownRefresh(pullRefresh)
 
       <view v-if="a.status !== 'cancelled'" class="infoBlock timeCard fade-up">
         <view class="infoHead">
-          <view class="infoIcon"><UniIcons type="calendar" size="17" color="#087a5e" /></view>
+          <view class="infoIcon"><UniIcons type="calendar" size="17" color="#0f5d46" /></view>
           <text class="infoTitle">考勤与认定</text>
         </view>
         <view class="pair">
@@ -581,7 +581,7 @@ onPullDownRefresh(pullRefresh)
           </button>
         </template>
         <view v-else class="bar-note">
-          <UniIcons :type="noteWarn ? 'info' : 'checkbox-filled'" size="17" :color="noteWarn ? '#94522A' : '#087a5e'" />
+          <UniIcons :type="noteWarn ? 'info' : 'checkbox-filled'" size="17" :color="noteWarn ? '#94522A' : '#0f5d46'" />
           <text>{{ barNote }}</text>
         </view>
       </view>
@@ -628,12 +628,12 @@ onPullDownRefresh(pullRefresh)
 .fenceFacts { display: flex; flex-direction: column; gap: 2px; }
 .fenceFact { display: block; font-size: 14.5px; font-weight: 620; line-height: 1.5; color: var(--ink); }
 .deadlineClock {
-  box-sizing: border-box; flex: none; width: 16px; height: 16px; border: 1.5px solid #087a5e;
+  box-sizing: border-box; flex: none; width: 16px; height: 16px; border: 1.5px solid #0f5d46;
   border-radius: 50%; margin: 3px 1.5px; position: relative;
 }
 .deadlineClock::before {
   content: ''; position: absolute; left: 45%; top: 15%; width: 3px; height: 5px;
-  border-left: 1.5px solid #087a5e; border-bottom: 1.5px solid #087a5e;
+  border-left: 1.5px solid #0f5d46; border-bottom: 1.5px solid #0f5d46;
 }
 .dateGroup { display: flex; flex-wrap: wrap; column-gap: 9px; font-weight: 620; }
 .factHint { white-space: nowrap; color: var(--muted); font-size: 13px; }
@@ -651,15 +651,15 @@ onPullDownRefresh(pullRefresh)
 .step:not(:first-child)::before {
   content: ''; position: absolute; top: 11px; right: 50%; width: 100%; height: 2px; background: #d8e8e2;
 }
-.step.line-on::before { background: #0b8a68; }
+.step.line-on::before { background: #0f5d46; }
 .stepDot {
   position: relative; z-index: 1; display: grid; place-items: center; width: 24px; height: 24px;
   border-radius: 50%; border: 2px solid #b6ccc5; background: #ffffff;
 }
-.step.done .stepDot { border-color: #0b8a68; background: #0b8a68; }
-.step.now .stepDot { border-color: #0b8a68; background: #ffffff; box-shadow: 0 0 0 4px rgba(11, 138, 104, 0.1); }
+.step.done .stepDot { border-color: #0f5d46; background: #0f5d46; }
+.step.now .stepDot { border-color: #0f5d46; background: #ffffff; box-shadow: 0 0 0 4px rgba(11, 138, 104, 0.1); }
 .step.miss .stepDot { border-color: #e0b676; background: var(--amber-soft); }
-.stepNow { width: 8px; height: 8px; border-radius: 50%; background: #0b8a68; }
+.stepNow { width: 8px; height: 8px; border-radius: 50%; background: #0f5d46; }
 .stepLabel { font-size: 12px; font-weight: 600; color: var(--muted); }
 .step.done .stepLabel, .step.now .stepLabel { color: var(--ink); font-weight: 700; }
 .step.miss .stepLabel { color: var(--amber); }
@@ -696,7 +696,7 @@ onPullDownRefresh(pullRefresh)
   border: 1.5px solid rgba(8, 122, 94, 0.42); animation: geoPing 2.4s ease-out infinite; pointer-events: none;
 }
 @keyframes geoPing { 0% { transform: scale(1); opacity: 0.7; } 75%, 100% { transform: scale(1.75); opacity: 0; } }
-.geoAimDot { width: 6px; height: 6px; border-radius: 50%; background: #0b8a68; box-shadow: 0 0 0 3px rgba(8, 122, 94, 0.14); }
+.geoAimDot { width: 6px; height: 6px; border-radius: 50%; background: #0f5d46; box-shadow: 0 0 0 3px rgba(8, 122, 94, 0.14); }
 .fenceChips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .fenceChip {
   display: inline-block; padding: 2px 8px; border-radius: 999px; background: #e9f5f1;

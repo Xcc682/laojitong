@@ -60,7 +60,7 @@ async function switchUser(){
     <view class="groupHead"><text class="groupLabel">学籍信息</text></view>
     <view class="card infoList">
       <view class="infoLine" v-for="item in schoolInfo" :key="item.label">
-        <view class="infoIcon"><UniIcons :type="item.icon" size="17" color="#087a5e"/></view>
+        <view class="infoIcon"><UniIcons :type="item.icon" size="17" color="#0f5d46"/></view>
         <text class="infoKey">{{item.label}}</text>
         <text class="infoVal" selectable>{{item.value || '—'}}</text>
       </view>
@@ -72,7 +72,7 @@ async function switchUser(){
     </view>
     <view class="card appList" v-if="myApps.length">
       <view class="appLine" v-for="a in myApps" :key="a.id" role="button" tabindex="0" hover-class="appLineTap" :hover-start-time="0" @tap="go('detail', a.id)">
-        <view class="appIcon"><UniIcons type="calendar" size="17" color="#087a5e"/></view>
+        <view class="appIcon"><UniIcons type="calendar" size="17" color="#0f5d46"/></view>
         <view class="grow appCopy">
           <text class="appTitle ellipsis">{{ title(a) }}</text>
           <text class="appTime">{{ when(a) }}</text>
@@ -88,14 +88,14 @@ async function switchUser(){
     <view class="groupHead"><text class="groupLabel">账号与身份</text></view>
     <view class="card infoList">
       <view class="infoLine" v-for="item in accountInfo" :key="item.label">
-        <view class="infoIcon"><UniIcons :type="item.icon" size="17" color="#087a5e"/></view>
+        <view class="infoIcon"><UniIcons :type="item.icon" size="17" color="#0f5d46"/></view>
         <text class="infoKey">{{item.label}}</text>
         <text class="infoVal" :class="{num:item.num}" selectable>{{item.value || '—'}}</text>
       </view>
     </view>
 
     <view class="privacyCard">
-      <view class="privacyIcon"><UniIcons type="locked" size="16" color="#087a5e"/></view>
+      <view class="privacyIcon"><UniIcons type="locked" size="16" color="#0f5d46"/></view>
       <view class="grow">
         <text class="privacyTitle">资料与隐私</text>
         <text class="privacyText">演示资料仅用于报名、带队与核验；定位只在签到或签退时获取，不持续追踪。</text>
@@ -104,7 +104,7 @@ async function switchUser(){
 
     <view class="profileFoot">
       <button role="button" tabindex="0" class="btn btn-ghost switchBtn" @tap="switchUser">
-        <UniIcons type="loop" size="17" color="#08735a"/><text>切换账号</text>
+        <UniIcons type="loop" size="17" color="#0f5d46"/><text>切换账号</text>
       </button>
     </view>
    </template>
@@ -130,7 +130,7 @@ async function switchUser(){
 .heroTop {position:relative;display:flex;align-items:center;gap:15px}
 .profileAvatar {
  display:flex;align-items:center;justify-content:center;width:70px;height:70px;flex:none;border-radius:50%;
- background:linear-gradient(155deg,#28b690 0%,#0b8a68 72%);
+ background:linear-gradient(155deg,#28b690 0%,#0f5d46 72%);
  color:#ffffff;font-size:29px;font-weight:720;line-height:1;
  box-shadow:0 0 0 3px #ffffff, 0 0 0 5px #bfe0d5, 0 10px 22px rgba(10,105,80,.22);
 }
@@ -153,7 +153,7 @@ async function switchUser(){
 .heroFootV.ok {color:#08705a}
 
 .groupHead {display:flex;align-items:center;gap:7px;margin:20px 4px 8px}
-.groupHead::before {content:'';width:3px;height:12px;border-radius:99px;background:#0b8a68}
+.groupHead::before {content:'';width:3px;height:12px;border-radius:99px;background:#0f5d46}
 .groupLabel {font-size:13px;font-weight:700;letter-spacing:.03em;color:#3c4a46;line-height:1.4}
 .infoList.card {padding:0 15px;border-radius:20px;border:1px solid #c3d8d1;box-shadow:0 1px 2px rgba(15,55,43,.04)}
 .infoLine {display:flex;align-items:center;gap:11px;min-height:55px;font-size:15px;line-height:1.45}

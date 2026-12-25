@@ -20,7 +20,6 @@ function changeMode() {
 <template>
   <view class="login">
     <view class="splashWrap">
-      <image class="splash" src="/static/campus.jpg" mode="aspectFill" />
       <view class="splashShade"></view>
       <view class="splashBrand">
         <image class="brandMark" src="/static/mark.png" mode="aspectFit" />
@@ -82,19 +81,14 @@ function changeMode() {
 }
 .splashWrap {
   position: relative;
-  height:clamp(145px,28vh,248px);
+  height: clamp(140px, 24vh, 196px);
   margin-top: auto;
-  border-radius: 26px;
+  border-radius: 18px 18px 0 0;
   overflow: hidden;
-  background: #eaf7f2;
-  box-shadow: 0 16px 40px rgba(21, 63, 52, 0.16);
-}
-.splash {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 100%;
+  background:
+    radial-gradient(280px 180px at 88% 15%, rgba(52, 211, 153, 0.18), transparent 62%),
+    linear-gradient(155deg, #0d221c 0%, #14332a 58%, #0c1f19 100%);
+  box-shadow: 0 8px 24px rgba(17, 24, 39, 0.08);
 }
 .splashShade {
   position: absolute;
@@ -102,15 +96,18 @@ function changeMode() {
   right: 0;
   top: 0;
   bottom: 0;
-  background: linear-gradient(180deg, rgba(15, 27, 21, 0.02) 30%, rgba(13, 26, 20, 0.66) 100%);
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 32px 32px;
 }
 .splashBrand {
   position: absolute;
-  left: 18px;
-  bottom: 36px;
+  left: 20px;
+  bottom: 42px;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 12px;
 }
 .brandMark {
   width: 44px;
@@ -136,15 +133,15 @@ function changeMode() {
   letter-spacing: 0.04em;
 }
 .loginCard {
-  margin-top: -26px;
+  margin-top: -18px;
   z-index: 2;
   padding: 20px 18px 14px;
-  border-radius: 26px;
+  border-radius: 18px;
 }
 .loginTitle {
-  font-size: 21px;
-  font-weight: 760;
-  letter-spacing: -0.4px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
 }
 .loginHint {
   display: block;
@@ -154,40 +151,39 @@ function changeMode() {
   display: flex;
   flex-direction: column;
   gap: 9px;
+  margin-top: 14px;
   margin-bottom: 16px;
 }
 .account {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 66px;
-  padding: 11px 13px;
+  min-height: 62px;
+  padding: 10px 13px;
   border: 1px solid var(--line);
-  border-radius: 18px;
-  background: #f5f8f7;
+  border-radius: 12px;
+  background: #f9fafb;
   transition:
-    border-color 0.18s ease,
-    background 0.18s ease,
-    box-shadow 0.18s ease;
+    border-color 0.16s ease,
+    background 0.16s ease,
+    box-shadow 0.16s ease;
 }
 .account.chosen {
   border-color: var(--blue);
   background: #ffffff;
-  box-shadow:
-    0 0 0 3px rgba(30, 75, 59, 0.09),
-    0 8px 18px rgba(30, 75, 59, 0.08);
+  box-shadow: 0 0 0 1px var(--blue);
 }
 .avatar {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   flex-shrink: 0;
-  border-radius: 14px;
-  background: #dff9f1;
+  border-radius: 10px;
+  background: #edf5f2;
   color: var(--blue);
-  font-size: 16px;
-  font-weight: 720;
+  font-size: 15px;
+  font-weight: 680;
 }
 .account.chosen .avatar {
   background: var(--blue);

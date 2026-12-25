@@ -209,7 +209,7 @@ onPullDownRefresh(() =>
       <button role="button" tabindex="0" class="btn btn-primary stateBtn" @tap="goBack">返回</button>
     </view>
     <view v-else-if="stopped" class="card stateCard fade-up">
-      <view class="stateIcon"><UniIcons type="info" size="26" color="#087a5e" /></view>
+      <view class="stateIcon"><UniIcons type="info" size="26" color="#0f5d46" /></view>
       <text class="stateTitle">报名审核已停止</text>
       <text class="stateDesc">{{ stopText || '活动已开场或已结束，不能再处理报名申请。' }}</text>
       <button role="button" tabindex="0" class="btn btn-primary stateBtn" @tap="goBack">返回</button>
@@ -322,7 +322,7 @@ onPullDownRefresh(() =>
 .appTop { display: flex; align-items: center; gap: 11px; }
 .appAvatar {
   width: 42px; height: 42px; flex: none; display: flex; align-items: center; justify-content: center;
-  border-radius: 14px; background: #d9f2ea; color: #08735a; font-size: 17px; font-weight: 720;
+  border-radius: 14px; background: #f0f3f2; color: #0f5d46; font-size: 17px; font-weight: 720;
 }
 .appNameRow { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; }
 .appName { font-size: 16.5px; font-weight: 720; line-height: 1.35; letter-spacing: -0.2px; color: var(--ink); }

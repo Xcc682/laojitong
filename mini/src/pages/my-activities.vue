@@ -60,12 +60,12 @@ onPullDownRefresh(pullRefresh)
           <text class="grow assignedStat" v-else-if="a.status === 'out'">{{ (a.departed || 0) + '/' + (a.arrived || 0) + ' 人签退' }}</text>
           <text class="grow assignedStat" v-else>已通过 {{ a.count }} / {{ a.capacity }}</text>
           <text class="assignedLink">{{ group.active ? '现场管理' : '活动详情' }}</text>
-          <UniIcons type="right" size="14" color="#066e58" />
+          <UniIcons type="right" size="14" color="#0f5d46" />
         </view>
         <view v-if="a.status === 'published'" class="reviewRow">
           <button role="button" tabindex="0" class="reviewBtn" hover-class="reviewBtnTap" :hover-start-time="0"
             @tap.stop="openReview(a)">
-            <UniIcons type="notification" size="14" color="#066e58" />
+            <UniIcons type="notification" size="14" color="#0f5d46" />
             <text>报名审核</text>
             <text v-if="a.pending_count" class="reviewBadge num">{{ a.pending_count }}</text>
           </button>
@@ -86,18 +86,18 @@ onPullDownRefresh(pullRefresh)
 .assignedMeta {gap:5px;margin-top:5px;font-size:12px;color:#52645e}
 .assignedFoot {border-top:1px solid #e5eeeb;margin-top:13px;padding-top:12px;font-size:12px;color:var(--muted);gap:5px}
 .assignedStat {min-width:0;font-size:12.5px;color:var(--ink-2);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.assignedLink {color:#066e58;font-weight:600;font-size:14px;flex:none}
+.assignedLink {color:#0f5d46;font-weight:600;font-size:14px;flex:none}
 .assignedFoot .uni-icons {flex:none}
 .reviewRow {display:flex;justify-content:flex-end;margin-top:9px}
 .reviewBtn {
   display:inline-flex;align-items:center;gap:5px;margin:0;height:36px;padding:0 13px;border-radius:12px;
-  background:#e7f6f1;border:1px solid #a9d3c6;color:#056c55;font-size:13px;font-weight:680;line-height:1;
+  background:#e7f6f1;border:1px solid #a9d3c6;color:#0f5d46;font-size:13px;font-weight:680;line-height:1;
   box-shadow:0 1px 3px rgba(15,55,43,.05);transition:background .16s ease,transform .14s ease;
 }
 .reviewBtn:active,.reviewBtnTap {background:#d3ede4}
 .reviewBadge {
   display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;
-  border-radius:99px;background:#066e58;color:#ffffff;font-size:11px;font-weight:700;line-height:1;
+  border-radius:99px;background:#0f5d46;color:#ffffff;font-size:11px;font-weight:700;line-height:1;
 }
 @media(max-width:350px){.assignedCover {width:54px}.assignedCard {padding:11px}.assignedMain {gap:9px}.assignedStat {font-size:12px}}
 @media(prefers-reduced-motion:reduce){.reviewBtn {transition:none}}

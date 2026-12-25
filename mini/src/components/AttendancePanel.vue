@@ -573,7 +573,7 @@ function geoGuide() {
     </view>
   </template>
   <view v-else-if="pending" class="pendingResult fade-up" role="status">
-    <UniIcons type="info" size="34" color="#087a5e"/>
+    <UniIcons type="info" size="34" color="#0f5d46"/>
     <text class="codeTitle">{{pending.kind==='out'?'签退':'签到'}}结果待确认</text>
     <text v-if="pendingTitle" class="pendingTitle">{{pendingTitle}}</text>
     <text class="pendingHint">联网后自动核对</text>
@@ -618,7 +618,7 @@ function geoGuide() {
           <text class="codeTitle">扫码{{verb}}</text>
           <button role="button" tabindex="0" v-if="options.length>1 && !progress" class="textBtn headingAct" @tap="switchTarget">切换活动</button>
         </view>
-        <view class="qrHero"><UniIcons type="scan" size="34" color="#087a5e"/></view>
+        <view class="qrHero"><UniIcons type="scan" size="34" color="#0f5d46"/></view>
         <view class="checkLocation" :class="'geo-' + geoState.tone">
           <view class="geoCheckRow">
             <view class="geoStateDot"></view>
@@ -710,7 +710,7 @@ function geoGuide() {
         </template>
         <view v-else class="emptyState fade-up">
           <view class="emptyIcon" aria-hidden="true">
-            <UniIcons type="calendar" size="40" color="#087a5e"/>
+            <UniIcons type="calendar" size="40" color="#0f5d46"/>
             <view class="emptyClock"></view>
           </view>
           <text class="emptyTitle">{{emptyTitle}}</text>
@@ -741,13 +741,13 @@ function geoGuide() {
  position:relative;flex:none;padding:10px 20px calc(18px + env(safe-area-inset-bottom));
  border-radius:26px 26px 0 0;background:#fff;box-shadow:0 -5px 21px #1748300d;
 }
-.withDock .visitSheet {padding-bottom:calc(94px + env(safe-area-inset-bottom))}
+.withDock .visitSheet {padding-bottom:calc(84px + env(safe-area-inset-bottom))}
 .visitSheet.receiptSheet.plainSheet {justify-content:center}
 .visitSheet.plainSheet {
  flex:1;display:flex;flex-direction:column;background:var(--bg);box-shadow:none;
  border-radius:0;padding:12px 20px calc(24px + env(safe-area-inset-bottom));
 }
-.withDock .visitSheet.plainSheet {padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+.withDock .visitSheet.plainSheet {padding-bottom:calc(86px + env(safe-area-inset-bottom))}
 
 /* 输入现场码：居中 PIN 面板 */
 .inputPanel {display:flex;flex-direction:column;align-items:stretch;padding:0 0 2px}
@@ -763,7 +763,7 @@ function geoGuide() {
  transition:border-color .16s ease, box-shadow .16s ease, background .16s ease;
 }
 .codeCell.filled {border-color:#5f8278;background:#fff}
-.codeCell.cursor {border-color:#0b8a68;background:#fff;box-shadow:0 0 0 3px rgba(11,138,104,.18)}
+.codeCell.cursor {border-color:#0f5d46;background:#fff;box-shadow:0 0 0 3px rgba(11,138,104,.18)}
 .digitsField .codeEntry {
  position:absolute;inset:0;display:block;width:100%;height:100%;padding:0;opacity:.01;z-index:1;
  caret-color:transparent;color:transparent;border:none;background:transparent;
@@ -860,7 +860,7 @@ function geoGuide() {
 }
 .emptyClock {
  position:absolute;right:-7px;bottom:-5px;width:33px;height:33px;border:3px solid var(--bg);
- display:flex;align-items:center;justify-content:center;border-radius:50%;background:#087a5e;
+ display:flex;align-items:center;justify-content:center;border-radius:50%;background:#0f5d46;
 }
 .emptyClock::before {
  content:'';width:16px;height:16px;box-sizing:border-box;border:1.6px solid white;border-radius:50%;
@@ -921,7 +921,7 @@ function geoGuide() {
  padding:0 0 env(safe-area-inset-bottom, 0px);
  background:#e4f4eb;
 }
-.attendancePage.inputMode.withDock.wrap {padding-bottom:calc(80px + env(safe-area-inset-bottom, 0px))}
+.attendancePage.inputMode.withDock.wrap {padding-bottom:calc(70px + env(safe-area-inset-bottom, 0px))}
 /* 微信自定义组件有独立宿主节点，由面板自己的 view 决定地图占位。 */
 .mapLayer {position:relative;flex:1 0 190px;min-height:190px}
 @media(max-height:730px){.mapLayer{flex-basis:150px;min-height:150px}}
@@ -941,7 +941,7 @@ function geoGuide() {
 @media(max-width:355px){
  .attendancePage.inputMode .codeHeading:has(.headingAct){justify-content:flex-start}
 }
-.attendancePage.withDock .budLoading {bottom:calc(80px + env(safe-area-inset-bottom, 0px))}
+.attendancePage.withDock .budLoading {bottom:calc(70px + env(safe-area-inset-bottom, 0px))}
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
  .attendancePage.inputMode.wrap .visitSheet {background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}
 }
@@ -950,7 +950,7 @@ function geoGuide() {
 .qrPanel .codeHeading {margin-bottom:2px}
 .qrHero {
  width:84px;height:84px;margin:6px auto 2px;border-radius:26px;display:flex;align-items:center;justify-content:center;
- background:linear-gradient(160deg,#e4f6ef,#d2ece4);border:1.5px solid #8fb7ab;
+ background:linear-gradient(160deg,#e4f6ef,#d2ece4);border:1.5px solid #d1d5db;
  box-shadow:inset 0 1px 0 rgba(255,255,255,.8), 0 10px 22px rgba(15,70,54,.08);
 }
 .qrPanel .checkLocation {margin-top:10px}
@@ -962,7 +962,7 @@ function geoGuide() {
  }
 }
 @media (max-width:355px) {
- .attendancePage.inputMode .visitSheet {width:calc(100% - 24px);padding:18px 15px 16px;border-radius:26px}
+ .attendancePage.inputMode .visitSheet {width:calc(100% - 24px);padding:18px 15px 16px;border-radius:18px}
  .attendancePage.inputMode .digitsField {gap:5px}
  .attendancePage.inputMode .codeCell {height:49px;font-size:23px}
 }
@@ -982,7 +982,7 @@ function geoGuide() {
 }
 @media (max-height:640px) {
  .attendancePage.withMap:not(.inputMode) .mapLayer {min-height:110px;flex-basis:110px}
- .attendancePage.withDock .receiptSheet {padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+ .attendancePage.withDock .receiptSheet {padding-bottom:calc(82px + env(safe-area-inset-bottom))}
  .receiptSheet .receiptBadge {width:42px;height:42px;margin-bottom:6px}
  .receiptSheet .receiptSub {display:none}
  .receiptSheet .passGeo {margin-top:8px;padding-top:8px}

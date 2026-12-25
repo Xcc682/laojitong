@@ -120,7 +120,7 @@ async function submit(){
       <picker v-for="(t,i) in times" :key="t.label" mode="time" :value="t.value" @change="changeTime(i,$event)">
         <view class="timeRow">
           <view class="timeKey">
-            <view class="timeIcon"><UniIcons :type="t.icon" size="16" color="#087a5e"/></view>
+            <view class="timeIcon"><UniIcons :type="t.icon" size="16" color="#0f5d46"/></view>
             <view class="timeCopy"><text class="timeLabel">{{t.label}}</text></view>
           </view>
           <view class="timeVal num">{{t.value}}<UniIcons type="right" color="#7b8b86" size="14"/></view>
@@ -140,7 +140,7 @@ async function submit(){
       <textarea aria-label="情况说明" v-model="note" maxlength="300" :cursor-spacing="120" placeholder="如：签退时手机没电，实际全程参与了清扫" placeholder-class="placeholder"/>
       <view class="noteMeta">
         <text class="noteTip">至少 5 字</text>
-        <view class="draftBadge fade-up" v-if="saved"><UniIcons type="checkbox-filled" size="12" color="#087a5e"/><text>草稿已保存</text></view>
+        <view class="draftBadge fade-up" v-if="saved"><UniIcons type="checkbox-filled" size="12" color="#0f5d46"/><text>草稿已保存</text></view>
       </view>
     </view>
     <view class="tplRow">
@@ -206,7 +206,7 @@ async function submit(){
  width:100%;min-height:122px;padding:12px 14px;border:1.5px solid var(--field-border);border-radius:15px;
  background:#f5faf8;color:var(--ink);font-size:15.5px;line-height:1.68;flex:none;
 }
-.noteCard textarea:focus {border-color:#0b8a68;background:#fff;box-shadow:0 0 0 3px rgba(11,138,104,.16)}
+.noteCard textarea:focus {border-color:#0f5d46;background:#fff;box-shadow:0 0 0 3px rgba(11,138,104,.16)}
 .noteMeta {display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px;padding:8px 3px 0}
 .noteTip {font-size:11.5px;color:var(--faint);line-height:1.4}
 .draftBadge {display:flex;align-items:center;gap:4px;flex:none;font-size:11.5px;font-weight:600;color:#08705a;white-space:nowrap}

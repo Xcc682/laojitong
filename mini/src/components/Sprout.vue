@@ -36,9 +36,9 @@ defineProps({small:Boolean})
 }
 .budInline { display: inline-flex; align-items: center; margin-right: 6px; }
 .budInline .sproutMotion { width: 23px; height: 23px; }
-.budInline .budRight { background: #0a8766; }
-.budInline .budLeft { background: #077658; }
-.budInline .budSun { background: #ffc15e; }
+.budInline .budRight { background: #0f5d46; }
+.budInline .budLeft { background: #173d2f; }
+.budInline .budSun { background: #d4a359; }
 
 .loaderStage {
   display: flex;
@@ -62,7 +62,7 @@ defineProps({small:Boolean})
   width: 84px;
   height: 84px;
   border-radius: 50%;
-  background: rgba(11, 138, 104, 0.12);
+  background: rgba(15, 93, 70, 0.08);
   animation: haloPulse 2.6s ease-out infinite;
 }
 .loaderHalo::after { animation-delay: 1.3s; }
@@ -76,8 +76,8 @@ defineProps({small:Boolean})
   border-radius: 25px;
   background: #ffffff;
   box-shadow:
-    0 16px 34px rgba(9, 90, 70, 0.15),
-    0 0 0 1px rgba(11, 138, 104, 0.07),
+    0 16px 34px rgba(17, 24, 39, 0.08),
+    0 0 0 1px rgba(17, 24, 39, 0.06),
     inset 0 1px 0 #ffffff;
 }
 .loaderTile .sproutMotion { width: 46px; height: 46px; }
@@ -115,7 +115,7 @@ defineProps({small:Boolean})
 .sproutMotion .budSun,
 .sproutMotion .budLeft,
 .sproutMotion .budRight { position: absolute; display: block; animation: budRise 1.65s ease-in-out infinite; }
-.sproutMotion .budSun { left: 19%; top: 10%; width: 24%; height: 24%; border-radius: 50%; background: #ffb84c; }
+.sproutMotion .budSun { left: 19%; top: 10%; width: 24%; height: 24%; border-radius: 50%; background: #d4a359; }
 .sproutMotion .budLeft { bottom: 9%; right: 49%; width: 42%; height: 46%; border-radius: 0 100% 0 100%; background: #087f63; transform-origin: right bottom; animation-name: leafOpen; }
 .sproutMotion .budRight { bottom: 9%; left: 49%; width: 43%; height: 77%; border-radius: 100% 0 100% 0; background: linear-gradient(155deg, #2fd0a6, #0a9372); transform-origin: left bottom; animation-name: leafOpen; animation-delay: -0.22s; }
 

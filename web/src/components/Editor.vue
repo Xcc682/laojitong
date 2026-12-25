@@ -620,16 +620,16 @@ async function send(publish) {
   border: 1.5px solid #cddfd8; border-radius: 14px; background: #fff; text-align: left;
   color: #1d2522; cursor: pointer; transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
 }
-.edMode:hover { border-color: #9ebcb2; background: #f8fbfa; }
-.edMode.on { border-color: #0b8a68; background: #eef8f4; box-shadow: 0 0 0 3px rgba(11, 138, 104, 0.12); }
-.edModeIc { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 11px; background: #e2f4ee; color: #087a5e; }
-.edMode.on .edModeIc { background: #0b8a68; color: #fff; }
+.edMode:hover { border-color: #9ca3af; background: #f8fbfa; }
+.edMode.on { border-color: #0f5d46; background: #f4f7f5; box-shadow: 0 0 0 3px rgba(15, 93, 70, 0.08); }
+.edModeIc { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 11px; background: #f0f3f2; color: #0f5d46; }
+.edMode.on .edModeIc { background: #0f5d46; color: #fff; }
 .edModeCopy { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
 .edModeCopy strong { font-size: 14px; font-weight: 700; line-height: 1.35; }
 .edModeCopy small { font-size: 12px; line-height: 1.5; color: #5b6764; }
 .edModeRadio { width: 18px; height: 18px; flex: none; margin-top: 2px; border-radius: 50%; border: 1.5px solid #a9bdb6; background: #fff; display: grid; place-items: center; }
-.edMode.on .edModeRadio { border-color: #0b8a68; }
-.edMode.on .edModeRadio i { width: 9px; height: 9px; border-radius: 50%; background: #0b8a68; }
+.edMode.on .edModeRadio { border-color: #0f5d46; }
+.edMode.on .edModeRadio i { width: 9px; height: 9px; border-radius: 50%; background: #0f5d46; }
 .edModeErr { margin: 6px 0 0; font-size: 12px; color: #c45656; }
 @media (max-width: 560px) { .edModes { grid-template-columns: 1fr; } }
 </style>
