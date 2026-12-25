@@ -101,6 +101,29 @@ func (a *App) loadTerm(ctx context.Context, q DBTX, id string) (*Term, error) {
 	return &t, nil
 }
 
+// listTerms 返回系统内全部学期（按开始日期倒序），供前端切换查看往期记录。
+func (a *App) listTerms(ctx context.Context, q DBTX, currentID string) ([]map[string]any, error) {
+	rows, err := q.Query(ctx, `SELECT id,name,start_date,end_date,rule_version,target_minutes,credit_hundredths,is_demo FROM terms ORDER BY start_date DESC, id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]map[string]any, 0, 4)
+	for rows.Next() {
+		var t Term
+		var sd, ed time.Time
+		if err := rows.Scan(&t.ID, &t.Name, &sd, &ed, &t.RuleVersion, &t.TargetMinutes, &t.CreditHundredths, &t.IsDemo); err != nil {
+			return nil, err
+		}
+		t.StartDate = sd.Format("2006-01-02")
+		t.EndDate = ed.Format("2006-01-02")
+		m := termJSON(&t)
+		m["is_current"] = t.ID == currentID
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // termIDFor 按“8 月起为第一学期”的约定推导学期编号。
 // 年第一学期 y-(y+1)-1；第二学期 (y-1)-y-2。
 func termIDFor(t time.Time, loc *time.Location) string {

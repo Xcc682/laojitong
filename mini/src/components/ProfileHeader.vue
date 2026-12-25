@@ -1,12 +1,13 @@
 <script setup>
 import {computed} from 'vue'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
-import {db,me,go,credits} from '../service'
+import {db,me,go,credits,isPastTerm,pickTerm,selectTerm,termLabel} from '../service'
 const props=defineProps({target:Number,pending:Number})
 defineEmits(['pending'])
 const remaining=computed(()=>Math.max(0,props.target-me.value.minutes))
-const percent=computed(()=>Math.min(100,Math.floor(me.value.minutes*100/props.target)))
+const percent=computed(()=>Math.min(100,Math.floor(me.value.minutes*100/Math.max(1,props.target))))
 const credit=computed(()=>Number(db.rule?.credit_hundredths || 0)/100)
+const canSwitch=computed(()=>Array.isArray(db.terms) && db.terms.length>1)
 </script>
 <template>
  <view class="profileHead fade-up">
@@ -19,7 +20,13 @@ const credit=computed(()=>Number(db.rule?.credit_hundredths || 0)/100)
     <view class="idLink">个人信息<UniIcons type="right" size="14" color="#77736e"/></view>
   </view>
   <view class="card termSummary">
-    <text class="termText">{{db.term?.name || '本学期'}}</text>
+    <view class="termBar">
+      <view class="termPick" :class="{clickable:canSwitch}" :role="canSwitch?'button':undefined" :tabindex="canSwitch?0:undefined" @tap="canSwitch && pickTerm()">
+        <text class="termText">{{termLabel(db.term)}}</text>
+        <UniIcons v-if="canSwitch" type="down" size="11" color="#6b7280"/>
+      </view>
+      <text v-if="isPastTerm" class="termBack" role="button" tabindex="0" @tap="selectTerm('')">返回当前学期</text>
+    </view>
     <view class="statRow">
       <view class="grow">
         <text class="summaryCaption">已认定时长</text>
@@ -53,7 +60,12 @@ const credit=computed(()=>Number(db.rule?.credit_hundredths || 0)/100)
 .idLink{gap:3px}
 .idRow:active,.pendingLink:active{opacity:.7}
 .termSummary.card{padding:18px 18px 0;box-shadow:0 1px 2px rgba(17,24,39,.03)}
-.termText{color:#6b7280;font-weight:500;font-size:12.5px}
+.termBar{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.termPick{display:inline-flex;align-items:center;gap:4px;min-width:0}
+.termPick.clickable{padding:3px 9px;margin:-3px 0 -3px -9px;border-radius:999px;background:#f4f5f2}
+.termPick.clickable:active{opacity:.7}
+.termText{color:#4b5563;font-weight:600;font-size:12.5px;white-space:nowrap}
+.termBack{font-size:12px;font-weight:620;color:#0f5d46;white-space:nowrap}
 .statRow{margin:14px 0 16px;gap:8px}
 .summaryCaption,.metric{font-size:13.5px;color:var(--muted)}
 .metric{align-items:baseline;gap:5px}

@@ -36,6 +36,10 @@ import {
   minutes,
   cover,
   toast,
+  isPastTerm,
+  pickTerm,
+  selectTerm,
+  termLabel,
 } from '../service'
 const mine = ref(false),
   q = ref(''),
@@ -50,15 +54,16 @@ const campuses = computed(() => [
   '全部校区',
   ...new Set(db.activities.map((x) => x.campus).filter(Boolean)),
 ])
+const canSwitchTerm = computed(() => Array.isArray(db.terms) && db.terms.length > 1)
 const list = computed(() =>
   db.activities
     .filter(
       (a) =>
         (!date.value || fmt(a.start_at, 'YYYY-MM-DD') === date.value) &&
         (!area.value || area.value === a.campus) &&
-        !['draft', 'closed', 'cancelled'].includes(a.status) &&
+        (isPastTerm.value ? a.status !== 'draft' : !['draft', 'closed', 'cancelled'].includes(a.status)) &&
         [a.title, a.place, a.campus].join(' ').includes(q.value.trim()) &&
-        [
+        (isPastTerm.value || [
           true,
           action(a) === '可报名',
           now.value.isSame(a.start_at, 'day'),
@@ -67,14 +72,14 @@ const list = computed(() =>
             !db.activities.some(
               (b) => (b.joined || b.leading) && b.status !== 'cancelled' && a.start_at < b.end_at && b.start_at < a.end_at,
             ),
-        ][filter.value],
+        ][filter.value]),
     )
     .sort(
       (a, b) =>
         Number(!!(b.leading || b.joined)) * 2 + Number(b.enrollment_state === 'pending') -
           (Number(!!(a.leading || a.joined)) * 2 + Number(a.enrollment_state === 'pending')) ||
         Number(action(b) === '可报名') - Number(action(a) === '可报名') ||
-        a.start_at.localeCompare(b.start_at),
+        (isPastTerm.value ? String(b.start_at || '').localeCompare(String(a.start_at || '')) : a.start_at.localeCompare(b.start_at)),
     ),
 )
 const target = computed(() => Number(db.rule?.target_minutes || 480))
@@ -371,9 +376,10 @@ function clearSearch() {
         </view>
 
         <view class="heroOpen" role="button" tabindex="0" @tap="switchTo(true)">
-          <view class="heroEyebrow">
+          <view class="heroEyebrow" :class="{ past: isPastTerm, clickable: canSwitchTerm }" @tap.stop="canSwitchTerm && pickTerm()">
             <view class="heroDot" aria-hidden="true"></view>
-            <text class="heroTerm">{{ db.term?.name || db.term?.id || '本学期' }}</text>
+            <text class="heroTerm">{{ (isPastTerm ? '往期 · ' : '') + termLabel(db.term) }}</text>
+            <UniIcons v-if="canSwitchTerm" type="down" size="10" :color="isPastTerm ? '#4b5563' : '#8f4734'" />
           </view>
           <text class="heroLabel">已认定劳动时长</text>
           <view class="heroNum">
@@ -388,7 +394,8 @@ function clearSearch() {
           </view>
           <view class="heroFoot">
             <text class="heroState">{{ stateText }}</text>
-            <text class="heroGoalPill">查看记录 ›</text>
+            <text v-if="isPastTerm" class="heroGoalPill" @tap.stop="selectTerm('')">返回当前学期</text>
+            <text v-else class="heroGoalPill">查看记录 ›</text>
           </view>
         </view>
       </view>
@@ -406,14 +413,18 @@ function clearSearch() {
 
     <template v-if="loaded && !mine">
       <view class="heading">
-        <text class="title">校园活动</text>
+        <text class="title">{{ isPastTerm ? '往期活动' : '校园活动' }}</text>
         <text class="count">{{ searching ? '搜索中' : list.length + ' 场' }}</text>
+      </view>
+      <view v-if="isPastTerm" class="pastHint">
+        <text>当前查看 {{ termLabel(db.term) }} 归档记录（规则 {{ db.rule?.rule_version || db.rule?.version || '—' }}）</text>
+        <text class="pastHintBtn" role="button" tabindex="0" @tap="selectTerm('')">回到本学期</text>
       </view>
       <view class="search">
         <UniIcons type="search" size="18" color="#98A29A" />
         <input v-model="qInput" aria-label="搜索活动、校区或集合点" placeholder="搜索活动、校区或集合点" placeholder-class="placeholder" confirm-type="search" @confirm="applySearchNow" />
       </view>
-      <view class="chips">
+      <view v-if="!isPastTerm" class="chips">
         <view class="segmentTrack" aria-hidden="true">
           <view class="segmentLens" :style="{ transform: 'translateX(' + filter * 100 + '%)' }"></view>
         </view>
@@ -713,13 +724,38 @@ function clearSearch() {
 .heroEyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 9px 2px 7px;
+  gap: 5px;
+  padding: 3px 9px 3px 8px;
   border-radius: 999px;
-  background: rgba(255, 252, 248, 0.72);
-  border: 1px solid rgba(184, 102, 80, 0.22);
+  background: rgba(255, 252, 248, 0.78);
+  border: 1px solid rgba(184, 102, 80, 0.24);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
+}
+.heroEyebrow.clickable:active { opacity: 0.72; }
+.heroEyebrow.past {
+  background: rgba(255, 255, 255, 0.8);
+  border-color: rgba(17, 24, 39, 0.14);
+}
+.heroEyebrow.past .heroDot { background: #6b7280; }
+.heroEyebrow.past .heroTerm { color: #374151; }
+.pastHint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #eff0ec;
+  font-size: 12px;
+  color: #4b5563;
+  line-height: 1.4;
+}
+.pastHintBtn {
+  color: #0f5d46;
+  font-weight: 660;
+  white-space: nowrap;
 }
 .heroDot {
   width: 5px;

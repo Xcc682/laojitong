@@ -3,21 +3,40 @@ package app
 import (
 	"context"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
 func (r *readCtx) buildState() (any, error) {
-	return r.App.buildState(r.ctx(), r.tx, r.user, r.now)
+	return r.App.buildStateForTerm(r.ctx(), r.tx, r.user, r.now, strings.TrimSpace(r.c.Query("term_id")))
 }
 
-// buildState 组装 GET /state：按角色返回当前用户可见的全部活动、记录与学生。
+// buildState 组装 GET /state：按角色返回当前学期（默认）可见的全部活动、记录与学生。
 func (a *App) buildState(ctx context.Context, tx pgx.Tx, u *User, now time.Time) (map[string]any, error) {
+	return a.buildStateForTerm(ctx, tx, u, now, "")
+}
+
+func (a *App) buildStateForTerm(ctx context.Context, tx pgx.Tx, u *User, now time.Time, requestedTermID string) (map[string]any, error) {
 	if err := a.finalizeDue(ctx, tx, now); err != nil {
 		return nil, err
 	}
-	term, err := a.currentTerm(ctx, tx)
+	curTerm, err := a.currentTerm(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	term := curTerm
+	if requestedTermID != "" && requestedTermID != curTerm.ID {
+		term, err = a.loadTerm(ctx, tx, requestedTermID)
+		if isNoRows(err) {
+			return nil, errNotFound("未找到指定学期")
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	terms, err := a.listTerms(ctx, tx, curTerm.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -144,6 +163,7 @@ func (a *App) buildState(ctx context.Context, tx pgx.Tx, u *User, now time.Time)
 		"records":     recJSON,
 		"students":    stuJSON,
 		"term":        termJSON(term),
+		"terms":       terms,
 		"rule":        ruleJSON(term),
 	}, nil
 }

@@ -69,11 +69,36 @@ function resolveApiOrigin() {
   return apiBase
 }
 // #endif
-export const db = reactive({ user: null, records: [], activities: [], students: [], term: null, rule: null }),
+export const db = reactive({ user: null, records: [], activities: [], students: [], term: null, terms: [], rule: null }),
+  selectedTerm = ref(''),
   busy = ref(false),
   error = ref(''),
   loaded = ref(false),
   now = ref(dayjs())
+export const isPastTerm = computed(() => {
+  if (!db.term || !Array.isArray(db.terms) || !db.terms.length) return false
+  const hit = db.terms.find((t) => t.id === db.term.id)
+  return !!hit && !hit.is_current
+})
+export async function selectTerm(id) {
+  const cur = Array.isArray(db.terms) ? db.terms.find((t) => t.is_current) : null
+  const next = !id || (cur && id === cur.id) ? '' : String(id)
+  if (selectedTerm.value === next && db.term?.id === (next || cur?.id)) return
+  selectedTerm.value = next
+  await refresh(true)
+}
+export const termLabel = (t) => String(t?.name || t?.id || '本学期').replace(/[（(](历史|当前|往期)(学期)?[）)]/g, '').trim()
+export function pickTerm() {
+  const list = Array.isArray(db.terms) ? db.terms : []
+  if (list.length <= 1) return
+  uni.showActionSheet({
+    itemList: list.map((t) => termLabel(t) + (t.is_current ? '（当前）' : '（往期）')),
+    success: (res) => {
+      const chosen = list[res.tapIndex]
+      if (chosen) selectTerm(chosen.id)
+    },
+  })
+}
 // 最近一次写请求的错误/响应（供定位核验等需要结构化提示的页面读取）
 export const lastError = ref(null),
   lastResult = ref(null)
@@ -433,7 +458,8 @@ function clearSession() {
   closeSheet(false)
   lastError.value = null
   lastResult.value = null
-  Object.assign(db, { user: null, records: [], activities: [], students: [], term: null, rule: null })
+  selectedTerm.value = ''
+  Object.assign(db, { user: null, records: [], activities: [], students: [], term: null, terms: [], rule: null })
   error.value = ''
   loaded.value = false
 }
@@ -522,7 +548,8 @@ async function fetchState(auth) {
   }
   const v = ++seq
   try {
-    const s = await request('/state')
+    const q = selectedTerm.value ? '?term_id=' + encodeURIComponent(selectedTerm.value) : ''
+    const s = await request('/state' + q)
     if (v !== seq) return
     if (auth !== getToken()) {
       // 其他标签页在本次读取期间换号或退出：丢弃旧快照并回到对应页面。
@@ -531,7 +558,7 @@ async function fetchState(auth) {
       return
     }
     if (s.user.role !== 'student') return logout()
-    for (const k of ['records', 'activities', 'students']) s[k] ??= []
+    for (const k of ['records', 'activities', 'students', 'terms']) s[k] ??= []
     stateToken = auth
     Object.assign(db, s)
     now.value = dayjs(s.server_time)
