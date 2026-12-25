@@ -3,9 +3,10 @@ import { ref, computed, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import Sprout from '../components/Sprout.vue'
-import {db, activity, refresh, write, busy, error, fmt, when, placeOf, title, status, tone, cover, toast} from '../service'
+import SvgIcon from '../components/SvgIcon.vue'
+import {db, activity, refresh, write, busy, error, fmt, when, placeOf, title, status, tone, cover, toast, uploadEvidence, resolveAssetUrl} from '../service'
 
-const id=ref(''), start=ref(''), end=ref(''), note=ref(''), version=ref(null), saved=ref(false), loading=ref(true)
+const id=ref(''), start=ref(''), end=ref(''), note=ref(''), photos=ref([]), uploading=ref(false), version=ref(null), saved=ref(false), loading=ref(true)
 const r=computed(()=>db.records.find(x=>x.id===id.value))
 const a=computed(()=>activity(r.value?.activity_id))
 const key=computed(()=>'draft:'+db.user?.id+':'+id.value)
@@ -51,29 +52,63 @@ async function init(){
  start.value=d.start || fmt(x.proposed_start || x.verified_start || x.in_at || a.value.start_at,'HH:mm')
  end.value=d.end || fmt(x.proposed_end || x.verified_end || x.out_at || a.value.end_at,'HH:mm')
  note.value=d.note ?? x.case_note ?? ''
+ photos.value=Array.isArray(d.photos) ? d.photos.filter(Boolean).slice(0,3) : (Array.isArray(x.evidence_images) ? x.evidence_images.filter(Boolean).slice(0,3) : [])
  saved.value=!!d.start
  version.value=x.version
 }
 onLoad(p=>{ id.value=decodeURIComponent(p.id); init() })
 function changeTime(i,e){if(i===0) start.value=e.detail.value; else end.value=e.detail.value}
-watch([note,start,end],()=>{
+watch([note,start,end,photos],()=>{
  if(version.value===null || stale.value) return
  try {
-  uni.setStorageSync(key.value,{version:version.value,note:note.value,start:start.value,end:end.value})
+  uni.setStorageSync(key.value,{version:version.value,note:note.value,start:start.value,end:end.value,photos:photos.value})
   saved.value=true
  } catch {saved.value=false}
-},{flush:'sync'})
+},{flush:'sync',deep:true})
+function pickPhotos(){
+ const remain=3-photos.value.length
+ if(remain<=0 || uploading.value) return
+ uni.chooseImage({
+  count:remain,
+  sizeType:['compressed'],
+  sourceType:['camera','album'],
+  success:async(res)=>{
+   const paths=res.tempFilePaths || []
+   if(!paths.length) return
+   uploading.value=true
+   try{
+    for(const fp of paths){
+     if(photos.value.length>=3) break
+     const url=await uploadEvidence(fp)
+     photos.value=[...photos.value,url]
+    }
+   }catch(e){
+    toast(e.message || '图片上传失败')
+   }finally{
+    uploading.value=false
+   }
+  },
+ })
+}
+function removePhoto(idx){
+ photos.value=photos.value.filter((_,i)=>i!==idx)
+}
+function previewPhoto(idx){
+ const urls=photos.value.map(resolveAssetUrl)
+ uni.previewImage({current:urls[idx],urls})
+}
 function back(){
  if(getCurrentPages().length>1) uni.navigateBack()
  else uni.redirectTo({url:'/pages/record?id='+encodeURIComponent(id.value)})
 }
 async function submit(){
- if(busy.value || !valid.value || stale.value || version.value===null) return
+ if(busy.value || uploading.value || !valid.value || stale.value || version.value===null) return
  if(warning.value) return toast(warning.value)
  if(characters.value<5 || characters.value>300) return toast('情况说明须为 5–300 个字')
+ if(photos.value.length<1) return toast('请上传至少 1 张现场照片')
  const date=fmt(a.value.start_at,'YYYY-MM-DD')+'T'
  const draftKey=key.value
- const ok=await write('/records/'+id.value+'/case',{action:'submit',version:version.value,start_at:date+start.value+':00+08:00',end_at:date+end.value+':00+08:00',note:note.value.trim()},'POST','已提交核对申请')
+ const ok=await write('/records/'+id.value+'/case',{action:'submit',version:version.value,start_at:date+start.value+':00+08:00',end_at:date+end.value+':00+08:00',note:note.value.trim(),evidence_images:photos.value},'POST','已提交核对申请')
  if(ok){version.value=null;uni.removeStorageSync(draftKey);back()}
 }
 </script>
@@ -107,9 +142,9 @@ async function submit(){
     <view class="flow" aria-label="核对流程">
       <view class="flowStep on"><view class="flowDot">1</view><text class="flowLabel">填写申请</text></view>
       <view class="flowLine"></view>
-      <view class="flowStep"><view class="flowDot">2</view><text class="flowLabel">管理员核实</text></view>
+      <view class="flowStep"><view class="flowDot">2</view><text class="flowLabel">带队核实</text></view>
       <view class="flowLine"></view>
-      <view class="flowStep"><view class="flowDot">3</view><text class="flowLabel">学院认定</text></view>
+      <view class="flowStep"><view class="flowDot">3</view><text class="flowLabel">审核入账</text></view>
     </view>
 
     <view class="formHead">
@@ -149,11 +184,34 @@ async function submit(){
         <button role="button" tabindex="0" v-for="p in presets" :key="p.label" class="tplChip" @tap="usePreset(p)">{{p.label}}</button>
       </view>
     </view>
+
+    <view class="formHead">
+      <text class="formTitle">现场图片 <text class="reqMark">*</text></text>
+      <text class="formHint num">{{photos.length}} / 3 · 必传</text>
+    </view>
+    <view class="card photoCard fade-up">
+      <view class="photoGrid">
+        <view v-for="(u, idx) in photos" :key="u" class="photoThumbWrap">
+          <image class="photoThumb" :src="resolveAssetUrl(u)" mode="aspectFill" @tap="previewPhoto(idx)" />
+          <view class="photoDel" role="button" tabindex="0" aria-label="删除照片" @tap.stop="removePhoto(idx)">
+            <UniIcons type="closeempty" size="12" color="#ffffff" />
+          </view>
+        </view>
+        <view v-if="photos.length < 3" class="photoAdd" role="button" tabindex="0" @tap="pickPhotos">
+          <Sprout v-if="uploading" small />
+          <template v-else>
+            <SvgIcon name="camera" size="22" color="#0f5d46" />
+            <text class="photoAddLbl">拍照 / 相册</text>
+          </template>
+        </view>
+      </view>
+      <text class="photoHint">请上传现场劳动、工具归还或合影照片作为核对依据（支持 JPG/PNG/WebP，单张 ≤5MB）</text>
+    </view>
    </template>
 
    <view v-if="version!==null && valid && !stale" class="actionbar applyBar">
      <view class="actionbar-inner">
-       <button role="button" :tabindex="(busy || !!warning || characters<5) ? -1 : 0" :aria-disabled="!!(busy || !!warning || characters<5)" class="btn btn-primary applySubmit" :disabled="busy || !!warning || characters<5" @tap="submit"><Sprout v-if="busy" small/>提交核对申请</button>
+       <button role="button" :tabindex="(busy || uploading || !!warning || characters<5 || photos.length<1) ? -1 : 0" :aria-disabled="!!(busy || uploading || !!warning || characters<5 || photos.length<1)" class="btn btn-primary applySubmit" :disabled="busy || uploading || !!warning || characters<5 || photos.length<1" @tap="submit"><Sprout v-if="busy" small/>提交核对申请</button>
      </view>
    </view>
  </view>
@@ -221,6 +279,16 @@ async function submit(){
 .applyFoot {display:flex;align-items:flex-start;gap:6px;margin-top:auto;padding:20px 4px 0;font-size:12px;line-height:1.55;color:var(--faint)}
 .applyFoot .uni-icons {flex:none;margin-top:2px}
 
+.reqMark {color:#b86650;font-weight:700}
+.photoCard {padding:14px;border-radius:20px}
+.photoGrid {display:flex;flex-wrap:wrap;gap:10px}
+.photoThumbWrap {position:relative;width:88px;height:88px;border-radius:14px;overflow:hidden;border:1px solid #e4e4dc;background:#f4f4ef}
+.photoThumb {width:100%;height:100%;display:block}
+.photoDel {position:absolute;top:5px;right:5px;width:22px;height:22px;border-radius:50%;background:rgba(16,41,33,.66);display:flex;align-items:center;justify-content:center}
+.photoAdd {width:88px;height:88px;border-radius:14px;border:1.5px dashed #b9cec7;background:#f5faf8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}
+.photoAdd:active {background:#eaf3ef;transform:scale(.97)}
+.photoAddLbl {font-size:11px;font-weight:620;color:#0f5d46}
+.photoHint {display:block;margin-top:10px;font-size:11.5px;color:var(--faint);line-height:1.5}
 .applySubmit {height:52px;font-size:16.5px}
 @media (max-width:355px){
  .flowStep {width:62px}

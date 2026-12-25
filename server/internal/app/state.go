@@ -156,7 +156,19 @@ func (a *App) buildStateForTerm(ctx context.Context, tx pgx.Tx, u *User, now tim
 		stuJSON = append(stuJSON, entry)
 	}
 
-	return map[string]any{
+	var rankings map[string]any
+	if u.Role == RoleStudent {
+		clsID := ""
+		if len(students) > 0 {
+			clsID = students[0].ClassID
+		}
+		rankings, err = loadStudentRankings(ctx, tx, term.ID, u.ID, u.CollegeID, clsID)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	out := map[string]any{
 		"user":        userJSON(u, term),
 		"server_time": FormatTime(now, a.Loc),
 		"activities":  actJSON,
@@ -165,7 +177,11 @@ func (a *App) buildStateForTerm(ctx context.Context, tx pgx.Tx, u *User, now tim
 		"term":        termJSON(term),
 		"terms":       terms,
 		"rule":        ruleJSON(term),
-	}, nil
+	}
+	if rankings != nil {
+		out["rankings"] = rankings
+	}
+	return out, nil
 }
 
 // sortActivities 让“进行中 / 可报名”排前，草稿其次，历史与已撤销排后。

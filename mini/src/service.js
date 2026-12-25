@@ -69,7 +69,7 @@ function resolveApiOrigin() {
   return apiBase
 }
 // #endif
-export const db = reactive({ user: null, records: [], activities: [], students: [], term: null, terms: [], rule: null }),
+export const db = reactive({ user: null, records: [], activities: [], students: [], term: null, terms: [], rule: null, rankings: null }),
   selectedTerm = ref(''),
   busy = ref(false),
   error = ref(''),
@@ -226,20 +226,26 @@ export function avatarOf(u) {
   for (let i = 0; i < nm.length; i++) h = (h * 31 + nm.charCodeAt(i)) >>> 0
   return '/static/avatars/' + avatarPool[h % avatarPool.length] + '.jpg'
 }
+export function resolveAssetUrl(url) {
+  const custom = String(url || '').trim()
+  if (!custom) return ''
+  if (custom.startsWith('/api/v1/')) {
+    // #ifdef MP-WEIXIN
+    let origin = ''
+    try { origin = String(uni.getStorageSync(API_ORIGIN_KEY) || '').trim() } catch {}
+    return (origin || API_BUILD_ORIGIN || 'http://127.0.0.1:18080').replace(/\/+$/, '') + custom
+    // #endif
+    // #ifndef MP-WEIXIN
+    return custom
+    // #endif
+  }
+  return custom
+}
 // 演示封面：优先使用管理员上传/指定的 cover_url，否则按活动标题匹配本地示例图
 export const cover = (a) => {
   const custom = String(a?.cover_url || '').trim()
   if (custom) {
-    if (custom.startsWith('/api/v1/')) {
-      // #ifdef MP-WEIXIN
-      let origin = ''
-      try { origin = String(uni.getStorageSync(API_ORIGIN_KEY) || '').trim() } catch {}
-      return (origin || API_BUILD_ORIGIN || 'http://127.0.0.1:18080').replace(/\/+$/, '') + custom
-      // #endif
-      // #ifndef MP-WEIXIN
-      return custom
-      // #endif
-    }
+    if (custom.startsWith('/api/v1/')) return resolveAssetUrl(custom)
     if (custom.startsWith('/covers/')) return '/static' + custom
     return custom
   }
@@ -485,7 +491,7 @@ function clearSession() {
   lastError.value = null
   lastResult.value = null
   selectedTerm.value = ''
-  Object.assign(db, { user: null, records: [], activities: [], students: [], term: null, terms: [], rule: null })
+  Object.assign(db, { user: null, records: [], activities: [], students: [], term: null, terms: [], rule: null, rankings: null })
   error.value = ''
   loaded.value = false
 }
@@ -673,6 +679,34 @@ export async function login(account, password) {
   } finally {
     busy.value = false
   }
+}
+export async function uploadEvidence(filePath) {
+  const token = getToken()
+  if (!token) throw Error('请先登录')
+  let url = base + '/uploads/evidence'
+  // #ifdef MP-WEIXIN
+  const origin = await resolveApiOrigin()
+  url = origin + '/api/v1/uploads/evidence'
+  // #endif
+  return new Promise((resolve, reject) => {
+    uni.uploadFile({
+      url,
+      filePath,
+      name: 'file',
+      header: { Authorization: 'Bearer ' + token, 'X-Device-Id': deviceId() },
+      timeout: 20000,
+      success: (res) => {
+        let data = null
+        try { data = typeof res.data === 'string' ? JSON.parse(res.data) : res.data } catch {}
+        if (res.statusCode >= 200 && res.statusCode < 300 && data?.url) {
+          resolve(data.url)
+        } else {
+          reject(Error(data?.message || '上传失败，请重试'))
+        }
+      },
+      fail: () => reject(Error('网络中断，图片上传失败')),
+    })
+  })
 }
 export async function write(path, body, method = 'POST', msg = '已提交', opts = {}) {
   if (busy.value) return false

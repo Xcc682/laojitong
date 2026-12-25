@@ -62,35 +62,35 @@ type seedAct struct {
 	attendanceMode                              string
 }
 
-// 演示场地的近似坐标（WGS84）：两校区中心取自 OpenStreetMap 公开数据（© OpenStreetMap contributors, ODbL），
-// 各活动点为围绕校区的演示偏移，并非校园测绘坐标。
+// 演示场地的近似坐标（WGS84）：统一位于莆田学院紫霄校区（中区、西区、东区），各活动点为围绕片区的演示偏移。
 var seedCampusGeo = map[string]geoPoint{
-	"紫霄校区": {Lat: 25.51180, Lng: 119.04833, RadiusM: 150},
-	"学园校区": {Lat: 25.44873, Lng: 119.00392, RadiusM: 150},
+	"紫霄中区": {Lat: 25.51180, Lng: 119.04833, RadiusM: 150},
+	"紫霄西区": {Lat: 25.51030, Lng: 119.04590, RadiusM: 150},
+	"紫霄东区": {Lat: 25.51230, Lng: 119.05100, RadiusM: 150},
 }
 
 var seedVenueGeo = map[string]geoPoint{
 	"A-101":    {Lat: 25.51000, Lng: 119.04713, RadiusM: 150},
 	"A-102":    {Lat: 25.51240, Lng: 119.04920, RadiusM: 120},
-	"A-103":    {Lat: 25.44930, Lng: 119.00430, RadiusM: 150},
+	"A-103":    {Lat: 25.51170, Lng: 119.04810, RadiusM: 150},
 	"A-104":    {Lat: 25.51090, Lng: 119.05080, RadiusM: 200},
-	"A-105":    {Lat: 25.44800, Lng: 119.00520, RadiusM: 120},
+	"A-105":    {Lat: 25.51080, Lng: 119.04620, RadiusM: 120},
 	"A-106":    {Lat: 25.51300, Lng: 119.04690, RadiusM: 100},
 	"A-107":    {Lat: 25.51220, Lng: 119.04780, RadiusM: 80},
-	"A-108":    {Lat: 25.44790, Lng: 119.00300, RadiusM: 100},
-	"A-109":    {Lat: 25.44970, Lng: 119.00260, RadiusM: 120},
-	"A-110":    {Lat: 25.44890, Lng: 119.00460, RadiusM: 150},
+	"A-108":    {Lat: 25.51140, Lng: 119.04980, RadiusM: 100},
+	"A-109":    {Lat: 25.51260, Lng: 119.05060, RadiusM: 120},
+	"A-110":    {Lat: 25.51190, Lng: 119.04860, RadiusM: 150},
 	"A-CAN1":   {Lat: 25.50960, Lng: 119.04750, RadiusM: 150},
 	"A-DRAFT1": {Lat: 25.51060, Lng: 119.04800, RadiusM: 150},
 	"A-H01":    {Lat: 25.51020, Lng: 119.04690, RadiusM: 150},
 	"A-H02":    {Lat: 25.51230, Lng: 119.04900, RadiusM: 120},
-	"A-H03":    {Lat: 25.44930, Lng: 119.00430, RadiusM: 150},
+	"A-H03":    {Lat: 25.51170, Lng: 119.04810, RadiusM: 150},
 	"A-H04":    {Lat: 25.51110, Lng: 119.04670, RadiusM: 150},
-	"A-H05":    {Lat: 25.44800, Lng: 119.00520, RadiusM: 120},
+	"A-H05":    {Lat: 25.51080, Lng: 119.04620, RadiusM: 120},
 	"A-B01":    {Lat: 25.51000, Lng: 119.04713, RadiusM: 150},
 	"A-C01":    {Lat: 25.51260, Lng: 119.04620, RadiusM: 200},
-	"A-D01":    {Lat: 25.44700, Lng: 119.00580, RadiusM: 150},
-	"A-LIVE1":  {Lat: 25.44930, Lng: 119.00430, RadiusM: 150},
+	"A-D01":    {Lat: 25.51190, Lng: 119.05120, RadiusM: 150},
+	"A-LIVE1":  {Lat: 25.51170, Lng: 119.04810, RadiusM: 150},
 	"A-OLD1":   {Lat: 25.51020, Lng: 119.04690, RadiusM: 150},
 }
 
@@ -101,7 +101,7 @@ func seedGeoFor(id, campus string) geoPoint {
 	if g, ok := seedCampusGeo[campus]; ok {
 		return g
 	}
-	return seedCampusGeo["紫霄校区"]
+	return seedCampusGeo["紫霄中区"]
 }
 
 type seedData struct {
@@ -338,34 +338,34 @@ func (s *seedData) seedFutureActivities() {
 			status: "published", createdAt: s.ref.Add(-24 * time.Hour), updatedAt: s.ref.Add(-24 * time.Hour)}
 	}
 	list := []seedAct{
-		base("A-101", "渭庄社区清扫", "紫霄校区", "渭庄3-4号学生社区楼下集合",
+		base("A-101", "渭庄社区清扫", "紫霄西区", "渭庄3-4号学生社区楼下集合",
 			"清理社区公共区域垃圾与楼道杂物，按分区完成并交还清扫工具", "分区验收合格，工具全部归还",
 			"提供扫帚、垃圾夹和手套；雨天改为楼道清洁；可申请轻体力岗位（垃圾分类宣传）。", 30, s.at(2, 14, 0, 0), s.at(2, 16, 0, 0)),
-		base("A-102", "校园花圃养护", "紫霄校区", "中心花园东侧花圃",
+		base("A-102", "校园花圃养护", "紫霄中区", "中心花园东侧花圃",
 			"清除花圃杂草、松土并清运落叶", "花圃无杂草，落叶清运完毕",
 			"提供小铲与手套；雨天顺延；体力要求中等。", 20, s.at(3, 9, 0, 0), s.at(3, 11, 0, 0)),
-		base("A-103", "图书馆书架整理", "学园校区", "图书馆二楼社科阅览室",
+		base("A-103", "图书馆书架整理", "紫霄中区", "李文正图书馆二楼阅览室",
 			"按索书号整理归还图书并擦拭书架", "图书按序归位，抽检合格",
 			"需保持安静；提供抹布；可申请轻体力岗位（标签核对）。", 25, s.at(4, 14, 30, 0), s.at(4, 16, 30, 0)),
-		base("A-104", "操场清洁", "紫霄校区", "东区田径场入口集合",
+		base("A-104", "操场清洁", "紫霄东区", "东区田径场入口集合",
 			"清理看台与跑道周边垃圾并回收矿泉水瓶", "看台与跑道无散落垃圾",
 			"提供垃圾袋与夹子；雨天取消或改期。", 40, s.at(5, 8, 30, 0), s.at(5, 10, 30, 0)),
-		base("A-105", "食堂志愿服务", "学园校区", "第一食堂一楼大厅",
+		base("A-105", "食堂志愿服务", "紫霄西区", "渭庄餐厅一楼大厅",
 			"就餐高峰期回收餐盘、擦拭餐桌并引导排队", "餐桌随走随清，餐盘回收有序",
 			"提供围裙与口罩；可申请轻体力岗位（文明就餐引导）。", 15, s.at(6, 11, 0, 0), s.at(6, 13, 0, 0)),
-		base("A-106", "自行车整理", "紫霄校区", "学生公寓3号楼自行车棚",
+		base("A-106", "自行车整理", "紫霄西区", "渭庄3号楼自行车棚",
 			"将自行车按区域摆放整齐并清理车棚杂物", "车辆分区摆放整齐，通道无堆积",
 			"提供手套；雨天改为车棚内部整理。", 20, s.at(7, 15, 0, 0), s.at(7, 17, 0, 0)),
-		base("A-107", "校园文明引导", "紫霄校区", "教学楼A栋一层大厅",
+		base("A-107", "校园文明引导", "紫霄中区", "教学楼A栋一层大厅",
 			"在教学楼入口引导同学有序通行并提醒佩戴校徽", "高峰时段通行有序，无拥堵",
 			"提供志愿者马甲；站立服务约2小时。", 1, s.at(2, 8, 0, 0), s.at(2, 10, 0, 0)),
-		base("A-108", "档案室整理", "学园校区", "行政楼三层档案室",
+		base("A-108", "档案室整理", "紫霄中区", "行政楼三层档案室",
 			"按年份整理档案盒并录入柜位标签", "档案盒按序上架，标签清晰",
 			"提供手套与标签纸；需保持安静。", 20, s.at(3, 14, 0, 0), s.at(3, 16, 0, 0)),
-		base("A-109", "教学楼走廊清洁", "学园校区", "教学楼B栋二层走廊",
+		base("A-109", "教学楼走廊清洁", "紫霄东区", "东区教学楼二层走廊",
 			"清扫走廊并擦拭扶手", "走廊地面无杂物，扶手无积灰",
 			"提供拖把与水桶；可与前一场次连续参加。", 20, s.at(3, 16, 0, 0), s.at(3, 17, 0, 0)),
-		base("A-110", "校园秩序维护", "学园校区", "图书馆门前广场",
+		base("A-110", "校园秩序维护", "紫霄中区", "李文正图书馆南广场",
 			"整理共享单车并引导车辆停放", "车辆停放整齐，通道畅通",
 			"提供手套；与档案室整理时段部分重叠，请注意冲突。", 20, s.at(3, 15, 0, 0), s.at(3, 17, 0, 0)),
 	}
@@ -387,7 +387,7 @@ func (s *seedData) seedFutureActivities() {
 
 	// 已撤销活动（保留原名单中的撤销状态，释放名额与冲突约束，不生成记录）
 	can := s.act(seedAct{id: "A-CAN1", termID: t, collegeID: s.mgmtID, ownerID: s.hostID, title: "校外劳动实践",
-		campus: "紫霄校区", place: "校门口集合", task: "前往社区开展环境整治", standard: "完成指定区域清理",
+		campus: "紫霄西区", place: "西区门口集合", task: "前往社区开展环境整治", standard: "完成指定区域清理",
 		notes: "因场地原因取消。", capacity: 20, startAt: tp(s.at(5, 9, 0, 0)), endAt: tp(s.at(5, 11, 0, 0)), deadline: tp(s.at(5, 9, 0, 0)),
 		status: "cancelled", reason: "场地临时维修，活动取消，请改报其他场次", closedAt: tp(s.ref.Add(-1 * time.Hour)),
 		createdAt: s.ref.Add(-30 * time.Hour), updatedAt: s.ref.Add(-1 * time.Hour)})
@@ -396,14 +396,14 @@ func (s *seedData) seedFutureActivities() {
 
 	// 草稿（允许不完整）
 	s.act(seedAct{id: "A-DRAFT1", termID: t, collegeID: s.mgmtID, ownerID: s.hostID, title: "社区书屋整理",
-		campus: "紫霄校区", place: "渭庄社区书屋", status: "draft", createdAt: s.ref.Add(-2 * time.Hour), updatedAt: s.ref.Add(-2 * time.Hour)})
+		campus: "紫霄西区", place: "渭庄社区书屋", status: "draft", createdAt: s.ref.Add(-2 * time.Hour), updatedAt: s.ref.Add(-2 * time.Hour)})
 }
 
 func (s *seedData) seedHistory() {
 	t := s.curTermID
 	// ---- stu2 的三次已获批历史：120 + 120 + 135 = 375 ----
 	h01 := s.act(seedAct{id: "A-H01", termID: t, collegeID: s.mgmtID, ownerID: s.hostID, title: "社区环境清洁（九月）",
-		campus: "紫霄校区", place: "渭庄学生社区中心广场", task: "清理社区公共区域垃圾并分类投放", standard: "公共区域无散落垃圾",
+		campus: "紫霄西区", place: "渭庄学生社区中心广场", task: "清理社区公共区域垃圾并分类投放", standard: "公共区域无散落垃圾",
 		notes: "提供清扫工具。", capacity: 30, startAt: tp(s.at(-25, 14, 0, 0)), endAt: tp(s.at(-25, 16, 0, 0)), deadline: tp(s.at(-25, 14, 0, 0)),
 		status: "closed", closedAt: tp(s.at(-25, 16, 0, 30)), openedAt: tp(s.at(-25, 13, 55, 0)), switchedOutAt: tp(s.at(-25, 15, 30, 0))})
 	{
@@ -416,7 +416,7 @@ func (s *seedData) seedHistory() {
 	}
 
 	h02 := s.act(seedAct{id: "A-H02", termID: t, collegeID: s.mgmtID, ownerID: s.hostID, title: "校园绿化养护（十月）",
-		campus: "紫霄校区", place: "中心花园西侧绿地", task: "清除绿地杂草并清运落叶", standard: "绿地整洁，落叶清运完毕",
+		campus: "紫霄中区", place: "中心花园西侧绿地", task: "清除绿地杂草并清运落叶", standard: "绿地整洁，落叶清运完毕",
 		notes: "提供手套与小铲。", capacity: 25, startAt: tp(s.at(-18, 9, 0, 0)), endAt: tp(s.at(-18, 11, 0, 0)), deadline: tp(s.at(-18, 9, 0, 0)),
 		status: "closed", closedAt: tp(s.at(-18, 11, 0, 20)), openedAt: tp(s.at(-18, 8, 50, 0)), switchedOutAt: tp(s.at(-18, 10, 30, 0))})
 	{
@@ -429,7 +429,7 @@ func (s *seedData) seedHistory() {
 	}
 
 	h03 := s.act(seedAct{id: "A-H03", termID: t, collegeID: s.mgmtID, ownerID: s.hostID, title: "图书馆书架整理（十一月）",
-		campus: "学园校区", place: "图书馆三楼自然科学阅览室", task: "按索书号整理图书并擦拭书架", standard: "图书归位准确，书架无积灰",
+		campus: "紫霄中区", place: "李文正图书馆三楼阅览室", task: "按索书号整理图书并擦拭书架", standard: "图书归位准确，书架无积灰",
 		notes: "馆内保持安静。", capacity: 25, startAt: tp(s.at(-10, 14, 0, 0)), endAt: tp(s.at(-10, 16, 30, 0)), deadline: tp(s.at(-10, 14, 0, 0)),
 		status: "closed", closedAt: tp(s.at(-10, 16, 32, 0)), openedAt: tp(s.at(-10, 13, 55, 0)), switchedOutAt: tp(s.at(-10, 16, 0, 0))})
 	{
@@ -443,7 +443,7 @@ func (s *seedData) seedHistory() {
 
 	// ---- stu1 的两次已获批历史：120 + 102 = 222（104 分钟截断示例的同类） ----
 	h04 := s.act(seedAct{id: "A-H04", termID: t, collegeID: s.mgmtID, ownerID: s.hostID, title: "校园清扫（十二月）",
-		campus: "紫霄校区", place: "教学楼C栋前广场", task: "清扫广场及周边步道垃圾", standard: "广场无散落垃圾，垃圾入桶",
+		campus: "紫霄东区", place: "东区教学楼前广场", task: "清扫广场及周边步道垃圾", standard: "广场无散落垃圾，垃圾入桶",
 		notes: "提供扫帚与垃圾袋。", capacity: 30, startAt: tp(s.at(-6, 14, 0, 0)), endAt: tp(s.at(-6, 16, 0, 0)), deadline: tp(s.at(-6, 14, 0, 0)),
 		status: "closed", closedAt: tp(s.at(-6, 16, 0, 40)), openedAt: tp(s.at(-6, 13, 55, 0)), switchedOutAt: tp(s.at(-6, 15, 30, 0))})
 	{
@@ -463,7 +463,7 @@ func (s *seedData) seedHistory() {
 	}
 
 	h05 := s.act(seedAct{id: "A-H05", termID: t, collegeID: s.mgmtID, ownerID: s.hostID, title: "食堂秩序维护",
-		campus: "学园校区", place: "第一食堂二楼", task: "回收餐盘并擦拭餐桌", standard: "餐桌无油渍，餐盘分类回收",
+		campus: "紫霄西区", place: "渭庄餐厅二楼", task: "回收餐盘并擦拭餐桌", standard: "餐桌无油渍，餐盘分类回收",
 		notes: "提供围裙。", capacity: 20, startAt: tp(s.at(-4, 11, 0, 0)), endAt: tp(s.at(-4, 13, 30, 0)), deadline: tp(s.at(-4, 11, 0, 0)),
 		status: "closed", closedAt: tp(s.at(-4, 13, 30, 10)), openedAt: tp(s.at(-4, 10, 55, 0)), switchedOutAt: tp(s.at(-4, 13, 0, 0))})
 	{
@@ -478,7 +478,7 @@ func (s *seedData) seedHistory() {
 
 	// ---- 昨天 14:00–16:00：stu2 漏签退（缺签退历史），s03 正常待认定 ----
 	b01 := s.act(seedAct{id: "A-B01", termID: t, collegeID: s.mgmtID, ownerID: s.hostID, title: "渭庄社区清扫",
-		campus: "紫霄校区", place: "渭庄3-4号学生社区楼下集合", task: "整理公共区域并交还工具", standard: "分区验收，工具归还",
+		campus: "紫霄西区", place: "渭庄3-4号学生社区楼下集合", task: "整理公共区域并交还工具", standard: "分区验收，工具归还",
 		notes: "清扫社区楼道与绿化带，垃圾集中清运；扫帚、垃圾夹和手套由社区统一提供。", capacity: 30, startAt: tp(s.at(-1, 14, 0, 0)), endAt: tp(s.at(-1, 16, 0, 0)), deadline: tp(s.at(-1, 14, 0, 0)),
 		status: "closed", closedAt: tp(s.at(-1, 16, 5, 0)), openedAt: tp(s.at(-1, 13, 52, 0)), switchedOutAt: tp(s.at(-1, 15, 50, 0))})
 	{
@@ -497,7 +497,7 @@ func (s *seedData) seedHistory() {
 
 	// ---- 昨天 09:00–11:00：25电商1班 30 人，27 正常 + 1 缺签退 + 1 缺两端 + 1 未完成 ----
 	c01 := s.act(seedAct{id: "A-C01", termID: t, collegeID: s.mgmtID, ownerID: s.hostID, title: "校园公共区域清扫",
-		campus: "紫霄校区", place: "学生活动中心北侧广场", task: "按分区清理广场及绿化带垃圾", standard: "分区验收合格，垃圾清运完毕",
+		campus: "紫霄东区", place: "东区活动中心北侧广场", task: "按分区清理广场及绿化带垃圾", standard: "分区验收合格，垃圾清运完毕",
 		notes: "25电子商务1班集体劳动场次；按小组分区清扫，现场完成验收。", capacity: 40, startAt: tp(s.at(-1, 9, 0, 0)), endAt: tp(s.at(-1, 11, 0, 0)), deadline: tp(s.at(-1, 9, 0, 0)),
 		status: "closed", closedAt: tp(s.at(-1, 11, 0, 30)), openedAt: tp(s.at(-1, 8, 50, 0)), switchedOutAt: tp(s.at(-1, 10, 30, 0))})
 	{
@@ -533,7 +533,7 @@ func (s *seedData) seedHistory() {
 
 	// ---- 昨天 15:00–17:00：机电学院场次（跨院隔离用） ----
 	d01 := s.act(seedAct{id: "A-D01", termID: t, collegeID: s.mechID, ownerID: s.host2ID, title: "教学楼周边环境整理",
-		campus: "学园校区", place: "机电楼前广场", task: "清理机电楼周边垃圾与杂草", standard: "楼前区域整洁无杂物",
+		campus: "紫霄东区", place: "机电楼前广场", task: "清理机电楼周边垃圾与杂草", standard: "楼前区域整洁无杂物",
 		notes: "机电学院劳动教育专场，仅面向机电学院学生。", capacity: 30, startAt: tp(s.at(-1, 15, 0, 0)), endAt: tp(s.at(-1, 17, 0, 0)), deadline: tp(s.at(-1, 15, 0, 0)),
 		status: "closed", closedAt: tp(s.at(-1, 17, 0, 20)), openedAt: tp(s.at(-1, 14, 50, 0)), switchedOutAt: tp(s.at(-1, 16, 30, 0))})
 	{
@@ -553,7 +553,7 @@ func (s *seedData) seedHistory() {
 	liveEnd := liveStart.Add(60 * time.Minute)
 	liveOpen := s.ref.Add(-3 * time.Minute)
 	live := s.act(seedAct{id: "A-LIVE1", termID: t, collegeID: s.mgmtID, ownerID: s.hostID, title: "图书馆志愿引导",
-		campus: "学园校区", place: "图书馆一楼大厅", task: "引导同学有序入馆并整理还书车", standard: "入馆秩序良好，还书车按序整理",
+		campus: "紫霄中区", place: "李文正图书馆一楼大厅", task: "引导同学有序入馆并整理还书车", standard: "入馆秩序良好，还书车按序整理",
 		notes: "现场场次：已开场，正在进行签到。", capacity: 20, startAt: tp(liveStart), endAt: tp(liveEnd), deadline: tp(liveStart),
 		status: "in", openedAt: tp(liveOpen), createdAt: s.ref.Add(-24 * time.Hour), updatedAt: liveOpen})
 	{
@@ -574,7 +574,7 @@ func (s *seedData) seedHistory() {
 func (s *seedData) seedPrevTerm() {
 	t := s.prevTermID
 	old := s.act(seedAct{id: "A-OLD1", termID: t, collegeID: s.mgmtID, ownerID: s.hostID, title: "社区公益劳动（上学期）",
-		campus: "紫霄校区", place: "渭庄学生社区", task: "社区环境集中整治", standard: "按分区完成整治并通过验收",
+		campus: "紫霄西区", place: "渭庄学生社区", task: "社区环境集中整治", standard: "按分区完成整治并通过验收",
 		notes: "往期劳动教育场次，按当时规则单独归档。", capacity: 30,
 		startAt: tp(s.at(-150, 8, 0, 0)), endAt: tp(s.at(-150, 16, 0, 0)), deadline: tp(s.at(-150, 8, 0, 0)),
 		status: "closed", closedAt: tp(s.at(-150, 16, 0, 30)), openedAt: tp(s.at(-150, 7, 50, 0)), switchedOutAt: tp(s.at(-150, 15, 30, 0))})

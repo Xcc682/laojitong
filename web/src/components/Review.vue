@@ -214,6 +214,21 @@ async function act(action) {
           <dt>申请区间</dt>
           <dd>{{ fmt(r.proposed_start) }} – {{ fmt(r.proposed_end, 'HH:mm') }}</dd></template
         >
+        <template v-if="r.evidence_images?.length"
+          ><dt>现场照片</dt>
+          <dd style="display:flex;flex-wrap:wrap;gap:8px">
+            <el-image
+              v-for="(u, i) in r.evidence_images"
+              :key="u"
+              :src="u"
+              :preview-src-list="r.evidence_images"
+              :initial-index="i"
+              fit="cover"
+              preview-teleported
+              style="width: 64px; height: 64px; border-radius: 8px; border: 1px solid #e4e4dc"
+            />
+          </dd></template
+        >
         <template v-if="r.verified_start"
           ><dt>人工核实</dt>
           <dd>{{ fmt(r.verified_start) }} – {{ fmt(r.verified_end, 'HH:mm') }}</dd></template
@@ -248,7 +263,7 @@ async function act(action) {
     </div>
     <el-alert v-if="stale" type="warning" title="记录已更新，请关闭后重新核对" :closable="false" />
     <template v-else-if="canForm">
-      <h3>{{ verifying ? (r.status === 'approved' ? '发起更正核实' : '劳动核实') : '学院认定' }}</h3>
+      <h3>{{ verifying ? (r.status === 'approved' ? '发起更正核实' : '补签核实') : '时长确认' }}</h3>
       <p class="reviewHint">{{ hint }}</p>
       <div v-if="verifying" class="two">
         <el-date-picker v-model="start" type="datetime" format="MM-DD HH:mm:ss" aria-label="核实开始时间" placeholder="核实开始" />

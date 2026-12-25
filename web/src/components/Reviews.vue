@@ -25,7 +25,7 @@ const tabDefs = computed(() =>
         ['全部记录', () => true],
       ]
     : [
-        ['待认定', (r) => r.status === 'ready'],
+        ['待确认', (r) => r.status === 'ready'],
         ['异常复核', (r) => ['verified', 'exception', 'returned'].includes(r.status)],
         ['已处理', (r) => ['approved', 'rejected'].includes(r.status)],
         ['全部记录', () => true],

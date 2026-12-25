@@ -1,0 +1,170 @@
+package app
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+// loadStudentRankings 计算指定学生在某学期的真实班级、学院与全校排名（按已认定时长倒序，并列同名次）。
+// 仅返回名次与人数，不泄露其他任何学生的姓名或明细。
+func loadStudentRankings(ctx context.Context, tx pgx.Tx, termID, studentID, collegeID, classID string) (map[string]any, error) {
+	var myMinutes int
+	err := tx.QueryRow(ctx, `SELECT COALESCE(minutes_total,0) FROM students_term WHERE term_id=$1 AND student_id=$2`, termID, studentID).Scan(&myMinutes)
+	if isNoRows(err) {
+		myMinutes = 0
+	} else if err != nil {
+		return nil, err
+	}
+	var classRank, classTotal int
+	var collegeRank, collegeTotal int
+	var schoolRank, schoolTotal int
+	err = tx.QueryRow(ctx, `
+		WITH all_stu AS (
+			SELECT u.id, u.college_id, COALESCE(u.class_id,'') AS class_id, COALESCE(st.minutes_total,0) AS mins
+			FROM users u
+			LEFT JOIN students_term st ON st.student_id=u.id AND st.term_id=$1
+			WHERE u.role='student'
+		)
+		SELECT
+			COALESCE(COUNT(*) FILTER (WHERE $3<>'' AND class_id=$3), 0),
+			COALESCE(1 + COUNT(*) FILTER (WHERE $3<>'' AND class_id=$3 AND mins > $4), 1),
+			COALESCE(COUNT(*) FILTER (WHERE college_id=$2), 0),
+			COALESCE(1 + COUNT(*) FILTER (WHERE college_id=$2 AND mins > $4), 1),
+			COALESCE(COUNT(*), 0),
+			COALESCE(1 + COUNT(*) FILTER (WHERE mins > $4), 1)
+		FROM all_stu`, termID, collegeID, classID, myMinutes).
+		Scan(&classTotal, &classRank, &collegeTotal, &collegeRank, &schoolTotal, &schoolRank)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"term_id":       termID,
+		"minutes":       myMinutes,
+		"class_rank":    classRank,
+		"class_total":   classTotal,
+		"college_rank":  collegeRank,
+		"college_total": collegeTotal,
+		"school_rank":   schoolRank,
+		"school_total":  schoolTotal,
+	}, nil
+}
+
+// myHistory 返回当前学生跨全部学期的参加历史（报名申请 + 正式活动 + 劳动记录）与累计已认定时长。
+// 路由：GET /api/v1/my-history（可选 ?term_id=）
+func (r *readCtx) myHistory() (any, error) {
+	if r.user.Role != RoleStudent {
+		return nil, errForbidden("仅学生本人可查看个人参加历史")
+	}
+	ctx := r.ctx()
+	if err := r.App.finalizeDue(ctx, r.tx, r.now); err != nil {
+		return nil, err
+	}
+	curTerm, err := r.App.currentTerm(ctx, r.tx)
+	if err != nil {
+		return nil, err
+	}
+	terms, err := r.App.listTerms(ctx, r.tx, curTerm.ID)
+	if err != nil {
+		return nil, err
+	}
+	filterTerm := r.c.Query("term_id")
+	args := []any{r.user.ID}
+	where := `e.student_id=$1`
+	if filterTerm != "" {
+		args = append(args, filterTerm)
+		where += ` AND a.term_id=$2`
+	}
+	rows, err := r.tx.Query(ctx, `
+		SELECT
+			e.id, e.state, COALESCE(e.last_action,''),
+			a.id, a.term_id, t.name, a.title, a.campus, a.place, a.status,
+			COALESCE(ow.name,''), COALESCE(a.cover_url,''),
+			a.start_at, a.end_at,
+			r.id, COALESCE(r.status,''), COALESCE(r.minutes,0), COALESCE(r.completion,''),
+			ev_in.server_at, ev_out.server_at
+		FROM enrollments e
+		JOIN activities a ON a.id=e.activity_id
+		JOIN terms t ON t.id=a.term_id
+		LEFT JOIN users ow ON ow.id=a.owner_id
+		LEFT JOIN records r ON r.enrollment_id=e.id
+		LEFT JOIN attendance_events ev_in ON ev_in.enrollment_id=e.id AND ev_in.kind='in'
+		LEFT JOIN attendance_events ev_out ON ev_out.enrollment_id=e.id AND ev_out.kind='out'
+		WHERE `+where+` AND a.status <> 'draft'
+		ORDER BY COALESCE(a.start_at, e.enrolled_at) DESC, e.id DESC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]map[string]any, 0, 16)
+	totalApprovedMinutes := 0
+	approvedCount := 0
+	for rows.Next() {
+		var eid, eState, eAction string
+		var aid, termID, termName, aTitle, campus, place, aStatus, ownerName, coverURL string
+		var recID pgtype.Text
+		var recStatus, completion string
+		var recMinutes int
+		var startAt, endAt, inAt, outAt pgtype.Timestamptz
+		if err := rows.Scan(
+			&eid, &eState, &eAction,
+			&aid, &termID, &termName, &aTitle, &campus, &place, &aStatus,
+			&ownerName, &coverURL,
+			&startAt, &endAt,
+			&recID, &recStatus, &recMinutes, &completion,
+			&inAt, &outAt,
+		); err != nil {
+			return nil, err
+		}
+		if recStatus == "approved" {
+			totalApprovedMinutes += recMinutes
+			approvedCount++
+		}
+		m := map[string]any{
+			"enrollment_id":     eid,
+			"enrollment_state":  eState,
+			"enrollment_action": eAction,
+			"activity_id":       aid,
+			"term_id":           termID,
+			"term_name":         termName,
+			"title":             aTitle,
+			"campus":            campus,
+			"place":             place,
+			"activity_status":   aStatus,
+			"owner_name":        ownerName,
+			"cover_url":         coverURL,
+			"record_id":         "",
+			"record_status":     recStatus,
+			"minutes":           recMinutes,
+			"completion":        completion,
+		}
+		if recID.Valid {
+			m["record_id"] = recID.String
+		}
+		if startAt.Valid {
+			m["start_at"] = FormatTime(startAt.Time, r.App.Loc)
+		}
+		if endAt.Valid {
+			m["end_at"] = FormatTime(endAt.Time, r.App.Loc)
+		}
+		if inAt.Valid {
+			m["in_at"] = FormatTime(inAt.Time, r.App.Loc)
+		}
+		if outAt.Valid {
+			m["out_at"] = FormatTime(outAt.Time, r.App.Loc)
+		}
+		items = append(items, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"items":                  items,
+		"terms":                  terms,
+		"total_approved_minutes": totalApprovedMinutes,
+		"approved_count":         approvedCount,
+		"total_count":            len(items),
+	}, nil
+}

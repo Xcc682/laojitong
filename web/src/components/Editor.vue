@@ -25,7 +25,7 @@ const charLen = (s) => [...String(s || '')].length
 
 const form = reactive({
   title: props.initial?.title || '',
-  campus: props.initial?.campus || '紫霄校区',
+  campus: props.initial?.campus || '紫霄中区',
   place: props.initial?.place || '',
   capacity: props.initial?.capacity != null && props.initial?.capacity !== '' ? Number(props.initial.capacity) : 30,
   task: props.initial?.task || '',
@@ -431,8 +431,8 @@ async function send(publish) {
           </div>
         </el-form-item>
         <div class="edGrid">
-          <el-form-item label="校区" :error="errors.campus" id="ed-campus">
-            <el-input v-model="form.campus" placeholder="如：紫霄校区" @input="errors.campus = ''" />
+          <el-form-item label="片区" :error="errors.campus" id="ed-campus">
+            <el-input v-model="form.campus" placeholder="紫霄中区 / 紫霄西区 / 紫霄东区" @input="errors.campus = ''" />
           </el-form-item>
           <el-form-item label="集合点" :error="errors.place" id="ed-place">
             <el-input

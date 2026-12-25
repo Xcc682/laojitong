@@ -438,8 +438,8 @@ func TestGeoFenceAndAntiCheat(t *testing.T) {
 func TestGeoTeleport(t *testing.T) {
 	e := newTestEnv(t)
 	host, s01 := e.login("host"), e.login("s01")
-	zLat, zLng := seedVenueGeo["A-101"].Lat, seedVenueGeo["A-101"].Lng
-	xLat, xLng := seedVenueGeo["A-103"].Lat, seedVenueGeo["A-103"].Lng
+	zLat, zLng := 25.5116, 119.0485
+	xLat, xLng := 25.44873, 119.00392 // 相距约 8.3 公里，验证跨区瞬移拦截
 
 	// 两场相邻时段（明天 10–12、12–14）分别位于相距约 8 公里的两个校区，同一学生均可报名
 	bA := e.activityBody("瞬移测试场 A", 5)

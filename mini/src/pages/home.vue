@@ -8,6 +8,7 @@ import { onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import AppSheet from '../components/AppSheet.vue'
 import FloatingTabs from '../components/FloatingTabs.vue'
+import OptionSheet from '../components/OptionSheet.vue'
 import ProfileHeader from '../components/ProfileHeader.vue'
 import SvgIcon from '../components/SvgIcon.vue'
 import {
@@ -38,7 +39,6 @@ import {
   avatarOf,
   toast,
   isPastTerm,
-  pickTerm,
   selectTerm,
   termLabel,
 } from '../service'
@@ -48,13 +48,24 @@ const mine = ref(false),
   searching = ref(false),
   resultSeq = ref(0),
   filter = ref(0),
-  tab = ref(0)
+  areaSheet = ref(false),
+  termSheet = ref(false)
 const date = ref(''),
   area = ref('')
-const campuses = computed(() => [
-  '全部校区',
-  ...new Set(db.activities.map((x) => x.campus).filter(Boolean)),
-])
+const campusOptions = computed(() => {
+  const zones = [...new Set(db.activities.map((x) => x.campus).filter(Boolean))]
+  return [
+    { value: '', label: '全部片区', hint: '浏览紫霄校区全部片区活动' },
+    ...zones.map((z) => ({ value: z, label: z, hint: '仅显示 ' + z + ' 的活动' })),
+  ]
+})
+const termOptions = computed(() =>
+  (db.terms || []).map((t) => ({
+    value: t.id,
+    label: termLabel(t),
+    hint: t.is_current ? '当前学期' : '往期归档',
+  })),
+)
 const canSwitchTerm = computed(() => Array.isArray(db.terms) && db.terms.length > 1)
 const list = computed(() =>
   db.activities
@@ -203,20 +214,9 @@ const statTodo = computed(() => ledgerItems.value.filter((x) => x.cat === 'todo'
 const statPending = computed(() => ledgerItems.value.filter((x) => x.cat === 'pending').length)
 const statEnrolled = computed(() => ledgerItems.value.filter((x) => x.cat === 'enrolled').length)
 const statApproved = computed(() => ledgerItems.value.filter((x) => x.cat === 'approved').length)
-const mineTabs = ['全部', '待处理', '待审核', '已报名', '已认定']
-const filteredLedger = computed(() =>
-  ledgerItems.value.filter((item) => {
-    if (tab.value === 0) return true
-    if (tab.value === 1) return item.cat === 'todo'
-    if (tab.value === 2) return item.cat === 'pending'
-    if (tab.value === 3) return item.cat === 'enrolled'
-    return item.cat === 'approved'
-  }),
-)
 function switchTo(v) {
   mine.value = v
   uni.setNavigationBarTitle({title:v ? '我的劳动' : '劳纪通'})
-  tab.value = 0
   uni.pageScrollTo({ scrollTop: 0, duration: 0 })
 }
 async function exit() {
@@ -292,8 +292,8 @@ function pickDate(e) {
   date.value = e.detail.value
   resultSeq.value++
 }
-function pickArea(e) {
-  area.value = Number(e.detail.value) ? campuses.value[e.detail.value] : ''
+function pickArea(val) {
+  area.value = String(val || '')
   resultSeq.value++
 }
 function startHome() {
@@ -327,8 +327,7 @@ onUnload(() => {
 })
 onPullDownRefresh(() => finishPullRefresh(quick.value ? () => panel.value?.load() : refresh))
 function showPending() {
-  switchTo(true)
-  tab.value = 1
+  go('history', 'todo')
 }
 function resetDates() {
   if (!date.value && !area.value) return
@@ -377,7 +376,7 @@ function clearSearch() {
         </view>
 
         <view class="heroOpen" role="button" tabindex="0" @tap="switchTo(true)">
-          <view class="heroEyebrow" :class="{ past: isPastTerm, clickable: canSwitchTerm }" @tap.stop="canSwitchTerm && pickTerm()">
+          <view class="heroEyebrow" :class="{ past: isPastTerm, clickable: canSwitchTerm }" @tap.stop="canSwitchTerm && (termSheet = true)">
             <view class="heroDot" aria-hidden="true"></view>
             <text class="heroTerm">{{ (isPastTerm ? '往期 · ' : '') + termLabel(db.term) }}</text>
             <UniIcons v-if="canSwitchTerm" type="down" size="10" :color="isPastTerm ? '#4b5563' : '#8f4734'" />
@@ -423,7 +422,7 @@ function clearSearch() {
       </view>
       <view class="search">
         <UniIcons type="search" size="18" color="#98A29A" />
-        <input v-model="qInput" aria-label="搜索活动、校区或集合点" placeholder="搜索活动、校区或集合点" placeholder-class="placeholder" confirm-type="search" @confirm="applySearchNow" />
+        <input v-model="qInput" aria-label="搜索活动、片区或集合点" placeholder="搜索活动、片区或集合点" placeholder-class="placeholder" confirm-type="search" @confirm="applySearchNow" />
       </view>
       <view v-if="!isPastTerm" class="chips">
         <view class="segmentTrack" aria-hidden="true">
@@ -447,17 +446,12 @@ function clearSearch() {
             ><UniIcons type="down" size="11" color="#98A29A"
           /></view>
         </picker>
-        <picker
-          :range="campuses"
-          @change="pickArea"
-        >
-          <view class="selectPill" :class="{ on: area }"
-            ><UniIcons type="location" size="13" :color="area ? '#0f5d46' : '#626267'" /><text>{{
-              area || '全部校区'
-            }}</text
-            ><UniIcons type="down" size="11" color="#98A29A"
-          /></view>
-        </picker>
+        <view class="selectPill" :class="{ on: area }" role="button" tabindex="0" @tap="areaSheet = true">
+          <UniIcons type="location" size="13" :color="area ? '#0f5d46' : '#626267'" /><text>{{
+            area || '全部片区'
+          }}</text
+          ><UniIcons type="down" size="11" color="#98A29A"
+        /></view>
         <view v-if="date || area" class="resetBtn" role="button" tabindex="0" @tap="resetDates">重置</view>
       </view>
 
@@ -513,23 +507,41 @@ function clearSearch() {
     </template>
 
     <template v-else-if="loaded">
-      <ProfileHeader :target="target" :pending="count" @pending="showPending" />
+      <ProfileHeader :target="target" :pending="count" @pending="go('history', 'todo')" />
       <view class="statusStrip card fade-up" aria-label="我的活动状态概览">
-        <view class="statusSlot" :class="{ slotActive: tab === 1 }" role="button" tabindex="0" @tap="tab = tab === 1 ? 0 : 1">
+        <view class="statusSlot" role="button" tabindex="0" @tap="go('history', 'todo')">
           <text class="statusNum num" :class="{ danger: statTodo > 0 }">{{ statTodo }}</text>
           <text class="statusLbl">待处理</text>
         </view>
-        <view class="statusSlot" :class="{ slotActive: tab === 2 }" role="button" tabindex="0" @tap="tab = tab === 2 ? 0 : 2">
+        <view class="statusSlot" role="button" tabindex="0" @tap="go('history', 'pending')">
           <text class="statusNum num" :class="{ hot: statPending > 0 }">{{ statPending }}</text>
           <text class="statusLbl">待审核</text>
         </view>
-        <view class="statusSlot" :class="{ slotActive: tab === 3 }" role="button" tabindex="0" @tap="tab = tab === 3 ? 0 : 3">
+        <view class="statusSlot" role="button" tabindex="0" @tap="go('history', 'enrolled')">
           <text class="statusNum num" :class="{ pine: statEnrolled > 0 }">{{ statEnrolled }}</text>
           <text class="statusLbl">已报名</text>
         </view>
-        <view class="statusSlot" :class="{ slotActive: tab === 4 }" role="button" tabindex="0" @tap="tab = tab === 4 ? 0 : 4">
+        <view class="statusSlot" role="button" tabindex="0" @tap="go('history', 'approved')">
           <text class="statusNum num">{{ statApproved }}</text>
           <text class="statusLbl">已认定</text>
+        </view>
+      </view>
+      <view class="hubGrid fade-up">
+        <view class="card item hubCard" role="button" tabindex="0" hover-class="tapHighlight" :hover-start-time="0" @tap="go('history', 'all')">
+          <view class="hubHead">
+            <view class="hubIc pine"><SvgIcon name="calendar" size="18" color="#0f5d46" /></view>
+            <UniIcons type="right" size="14" color="#9ca3af" />
+          </view>
+          <text class="hubTitle">参加历史</text>
+          <text class="hubSub">全部学期活动与考勤</text>
+        </view>
+        <view class="card item hubCard" role="button" tabindex="0" hover-class="tapHighlight" :hover-start-time="0" @tap="go('hours')">
+          <view class="hubHead">
+            <view class="hubIc terra"><SvgIcon name="list" size="18" color="#9f4e39" /></view>
+            <UniIcons type="right" size="14" color="#9ca3af" />
+          </view>
+          <text class="hubTitle">学时明细</text>
+          <text class="hubSub">认定时长与流水账单</text>
         </view>
       </view>
       <view v-if="leaders.length" class="card item myActivities fade-up" role="button" tabindex="0"
@@ -547,54 +559,30 @@ function clearSearch() {
         <text v-else class="myTotal">{{ leaderReviewTargets.length }} 场待开始</text>
         <UniIcons type="right" size="16" color="#697972" />
       </view>
-      <view class="heading">
-        <text class="title">活动与学时</text>
-        <text class="count">{{ filteredLedger.length }} 项</text>
-      </view>
-      <view class="segmented ledgerSeg">
-        <view class="segmentTrack" aria-hidden="true">
-          <view class="segmentLens ledgerLens" :style="{ transform: 'translateX(' + tab * 100 + '%)' }"></view>
-        </view>
-        <view
-          v-for="(v, i) in mineTabs"
-          :key="v"
-          class="seg" :aria-pressed="tab === i"
-          :class="{ on: tab === i }"
-          role="button" tabindex="0" @tap="tab = i"
-          >{{ v }}</view
-        >
-      </view>
-      <view class="ledgerList" :class="{ alt: tab % 2 === 1 }">
-        <view
-          v-for="(item, idx) in filteredLedger"
-          :key="item.key"
-          class="card item ledgerRow" hover-class="tapHighlight" :hover-start-time="0" :hover-stay-time="120"
-          :class="{ todo: item.isTodo }"
-          :style="idx < 5 ? { animationDelay: idx * 28 + 'ms' } : null"
-          role="button" tabindex="0" @tap="item.onTap"
-        >
-          <image class="ledgerThumb" :src="cover(item.activity)" mode="aspectFill" />
-          <view class="grow ledgerBody">
-            <text class="ledgerTitle">{{ title(item.activity) }}</text>
-            <text class="ledgerMeta">{{ when(item.activity) }}</text>
-          </view>
-          <view class="ledgerRight" :class="'lt-' + item.badgeTone">
-            <text class="ledgerMain num">{{ item.badgeMain }}</text>
-            <text v-if="item.badgeSub" class="ledgerSub">{{ item.badgeSub }}</text>
-          </view>
-        </view>
-        <view v-if="!filteredLedger.length" class="empty">
-          <view class="em-icon"><SvgIcon name="calendar" size="24" color="#6b7280" /></view>
-          <text class="em-title">这里还没有记录</text>
-          <button role="button" tabindex="0" class="textBtn" @tap="tab ? tab = 0 : switchTo(false)">{{ tab ? "查看全部记录" : "查看校园活动" }}</button>
-        </view>
-      </view>
     </template>
 
     <!-- #ifndef MP-WEIXIN -->
     <FloatingTabs v-if="loaded" :active="mine ? 2 : 0" :start-at="returningFromQuick ? '1' : undefined" @select="navigateTab" />
     <!-- #endif -->
     <AppSheet />
+    <OptionSheet
+      :open="areaSheet"
+      title="选择紫霄片区"
+      subtitle="按校区片区筛选当前活动"
+      :options="campusOptions"
+      :value="area"
+      @select="pickArea"
+      @close="areaSheet = false"
+    />
+    <OptionSheet
+      :open="termSheet"
+      title="切换学期"
+      subtitle="查看当前或往期归档的活动与时长"
+      :options="termOptions"
+      :value="db.term?.id || ''"
+      @select="selectTerm"
+      @close="termSheet = false"
+    />
   </view>
   <!-- #ifdef MP-WEIXIN -->
   <FloatingTabs v-if="loaded" :active="quick ? 1 : mine ? 2 : 0" @select="navigateTab" />
@@ -1324,7 +1312,39 @@ function clearSearch() {
 .personal .rec {box-shadow:none}
 .personal .rec .metaLine {margin-top:4px;}
 .personal .rec .recGo {white-space:nowrap;}
-.myActivities {display:flex;align-items:center;gap:10px;margin-top:14px;padding:13px 15px;font-size:16px;font-weight:650}
+.hubGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+.card.hubCard {
+  margin-top: 0;
+  padding: 15px 14px 14px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.hubHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.hubIc {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hubIc.pine { background: #edf5f2; }
+.hubIc.terra { background: #faeee9; }
+.hubTitle { font-size: 15.5px; font-weight: 700; color: #102921; line-height: 1.3; }
+.hubSub { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+.myActivities {display:flex;align-items:center;gap:10px;margin-top:12px;padding:13px 15px;font-size:15.5px;font-weight:650}
 .myEntry {display:flex;align-items:center;gap:10px;margin-top:12px;padding:13px 15px;font-size:16px;font-weight:650}
 .myCalendar {display:flex;align-items:center;justify-content:center;width:32px;height:32px;background:#f4f5f6;border-radius:9px}
 .myTotal {font-size:14px;font-weight:500;color:var(--muted)}

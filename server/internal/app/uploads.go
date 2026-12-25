@@ -117,3 +117,86 @@ func (a *App) handleGetCover(c *gin.Context) {
 	c.Header("Cache-Control", "public, max-age=86400")
 	c.File(full)
 }
+
+func evidenceUploadDir() string {
+	if d := strings.TrimSpace(os.Getenv("LJT_UPLOAD_DIR")); d != "" {
+		return filepath.Join(d, "evidence")
+	}
+	return filepath.Join("..", ".tools", "uploads", "evidence")
+}
+
+func validEvidenceURL(u string) bool {
+	if len(u) > 500 || strings.Contains(u, "..") || strings.ContainsAny(u, "\r\n\t ") {
+		return false
+	}
+	return strings.HasPrefix(u, "/api/v1/uploads/evidence/") && safeCoverName.MatchString(filepath.Base(u))
+}
+
+// handleUploadEvidence 接收学生核对申请的现场证明照片（JPEG/PNG/WebP，≤5MB）。
+func (a *App) handleUploadEvidence(c *gin.Context) {
+	rid := requestIDOf(c)
+	u := currentUser(c)
+	if u == nil {
+		writeError(c, rid, errUnauth("UNAUTHORIZED", "请先登录"))
+		return
+	}
+	if err := c.Request.ParseMultipartForm(maxCoverBytes + (1 << 20)); err != nil {
+		writeError(c, rid, errValidation("file", "请选择有效的图片文件（不超过 5 MB）"))
+		return
+	}
+	fh, err := c.FormFile("file")
+	if err != nil {
+		writeError(c, rid, errValidation("file", "请选择要上传的现场照片"))
+		return
+	}
+	if fh.Size <= 0 || fh.Size > maxCoverBytes {
+		writeError(c, rid, errValidation("file", "现场照片大小须在 5 MB 以内"))
+		return
+	}
+	f, err := fh.Open()
+	if err != nil {
+		writeError(c, rid, errValidation("file", "读取图片失败，请重试"))
+		return
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, maxCoverBytes+1))
+	if err != nil || len(raw) == 0 || len(raw) > maxCoverBytes {
+		writeError(c, rid, errValidation("file", "现场照片大小须在 5 MB 以内"))
+		return
+	}
+	ext, _, ok := detectImageExt(raw)
+	if !ok {
+		writeError(c, rid, errValidation("file", "仅支持 JPG、PNG 或 WebP 格式的图片"))
+		return
+	}
+	dir := evidenceUploadDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		writeError(c, rid, errInternal("创建上传目录失败"))
+		return
+	}
+	name := newID("EVI") + ext
+	if err := os.WriteFile(filepath.Join(dir, name), raw, 0o644); err != nil {
+		writeError(c, rid, errInternal("保存图片失败"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"ok":  true,
+		"url": "/api/v1/uploads/evidence/" + name,
+	})
+}
+
+func (a *App) handleGetEvidence(c *gin.Context) {
+	name := filepath.Base(strings.TrimSpace(c.Param("name")))
+	if !safeCoverName.MatchString(name) {
+		writeError(c, requestIDOf(c), errNotFound("图片不存在"))
+		return
+	}
+	full := filepath.Join(evidenceUploadDir(), name)
+	info, err := os.Stat(full)
+	if err != nil || info.IsDir() {
+		writeError(c, requestIDOf(c), errNotFound("图片不存在"))
+		return
+	}
+	c.Header("Cache-Control", "public, max-age=86400")
+	c.File(full)
+}

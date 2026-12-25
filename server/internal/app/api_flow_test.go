@@ -71,11 +71,14 @@ func TestMissingCheckoutCaseToCreditAndCorrection(t *testing.T) {
 	e.fail(http.MethodPost, "/records/"+recID+"/case", stu2, map[string]any{"action": "submit", "start_at": e.iso(e.dayAt(-1, 14, 0)), "end_at": e.iso(e.dayAt(-1, 15, 45)), "note": "版本号过期测试内容", "version": num(rec["version"]) + 7}, 409, "STALE_VERSION")
 	e.fail(http.MethodPost, "/records/"+recID+"/case", audit, map[string]any{"action": "submit", "start_at": e.iso(e.dayAt(-1, 14, 0)), "end_at": e.iso(e.dayAt(-1, 15, 45)), "note": "审核人不能提交申请", "version": num(rec["version"])}, 403, "FORBIDDEN")
 
-	// 1) 学生提交核对申请
+	e.fail(http.MethodPost, "/records/"+recID+"/case", stu2, map[string]any{"action": "submit", "start_at": e.iso(e.dayAt(-1, 14, 0)), "end_at": e.iso(e.dayAt(-1, 15, 45)), "note": "缺少现场照片应被拒绝", "version": num(rec["version"])}, 422, "VALIDATION_ERROR")
+
+	// 1) 学生提交核对申请（须附现场照片）
 	v14, v1545 := e.iso(e.dayAt(-1, 14, 0)), e.iso(e.dayAt(-1, 15, 45))
+	evImgs := []string{"/api/v1/uploads/evidence/EVI-test-01.jpg"}
 	sub := e.ok(http.MethodPost, "/records/"+recID+"/case", stu2, map[string]any{
 		"action": "submit", "start_at": v14, "end_at": v1545,
-		"note": "结束时手机没电，15:45 交还工具后离开，请核对", "version": num(rec["version"]),
+		"note": "结束时手机没电，15:45 交还工具后离开，请核对", "evidence_images": evImgs, "version": num(rec["version"]),
 	})
 	caseID := str(sub["case_id"])
 	if caseID == "" || str(sub["case_state"]) != "SUBMITTED" || str(sub["status"]) != "submitted" {
@@ -84,7 +87,7 @@ func TestMissingCheckoutCaseToCreditAndCorrection(t *testing.T) {
 	recV := num(sub["version"])
 	// 同一记录只能有一个在途申请
 	e.fail(http.MethodPost, "/records/"+recID+"/case", stu2, map[string]any{
-		"action": "submit", "start_at": v14, "end_at": v1545, "note": "重复提交应被拒绝", "version": recV,
+		"action": "submit", "start_at": v14, "end_at": v1545, "note": "重复提交应被拒绝", "evidence_images": evImgs, "version": recV,
 	}, 409, "CASE_PENDING")
 	// 原签退仍缺失，未审不加分
 	rNow := findRecord(t, e.state(stu2), recID)
@@ -115,7 +118,7 @@ func TestMissingCheckoutCaseToCreditAndCorrection(t *testing.T) {
 	// 学生补充
 	sup := e.ok(http.MethodPost, "/records/"+recID+"/case", stu2, map[string]any{
 		"action": "submit", "start_at": v14, "end_at": v1545,
-		"note": "结束时手机没电；15:45 在渭庄服务站交还扫帚和垃圾夹，带队老师在场", "version": num(recRet["version"]),
+		"note": "结束时手机没电；15:45 在渭庄服务站交还扫帚和垃圾夹，带队老师在场", "evidence_images": evImgs, "version": num(recRet["version"]),
 	})
 	if str(sup["case_id"]) != caseID || str(sup["case_state"]) != "SUBMITTED" {
 		t.Fatalf("补充应复用同一单号: %v", sup)
@@ -639,7 +642,7 @@ func bFlowToEligible(e *testEnv) (recID string) {
 	rec := recordOfStudent(e.t, e.state(stu2), "A-B01", "U-STU2")
 	recID = str(rec["id"])
 	v14, v1545 := e.iso(e.dayAt(-1, 14, 0)), e.iso(e.dayAt(-1, 15, 45))
-	e.ok(http.MethodPost, "/records/"+recID+"/case", stu2, map[string]any{"action": "submit", "start_at": v14, "end_at": v1545, "note": "结束时手机没电，15:45 交还工具后离开，请核对", "version": num(rec["version"])})
+	e.ok(http.MethodPost, "/records/"+recID+"/case", stu2, map[string]any{"action": "submit", "start_at": v14, "end_at": v1545, "note": "结束时手机没电，15:45 交还工具后离开，请核对", "evidence_images": []string{"/api/v1/uploads/evidence/EVI-test-02.jpg"}, "version": num(rec["version"])})
 	hRec := findRecord(e.t, e.state(host), recID)
 	e.ok(http.MethodPost, "/records/"+recID+"/case", host, map[string]any{"action": "verify", "start_at": v14, "end_at": v1545, "note": "工具归还单显示 15:45 交还，现场见证", "version": num(hRec["version"])})
 	aRec := findRecord(e.t, e.state(audit), recID)

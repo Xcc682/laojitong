@@ -1383,7 +1383,7 @@ func TestAttendanceLiveAndLockout(t *testing.T) {
 	vStart, vEnd := now.Add(-5*time.Minute), now.Add(-2*time.Minute)
 	r = e.ok(http.MethodPost, "/records/"+rS02+"/case", s02, map[string]any{
 		"action": "submit", "start_at": e.iso(vStart), "end_at": e.iso(vEnd),
-		"note": "我已到场并完成清扫，但当时未签到，请核对", "version": num(recS02b["version"]),
+		"note": "我已到场并完成清扫，但当时未签到，请核对", "evidence_images": []string{"/api/v1/uploads/evidence/EVI-test-03.jpg"}, "version": num(recS02b["version"]),
 	})
 	if str(r["case_state"]) != "SUBMITTED" || str(r["case_id"]) == "" {
 		t.Fatalf("重新提交核对申请失败: %v", r)
@@ -1391,7 +1391,7 @@ func TestAttendanceLiveAndLockout(t *testing.T) {
 	// 同一记录只能有一个在途申请：重复提交被拒绝
 	e.fail(http.MethodPost, "/records/"+rS02+"/case", s02, map[string]any{
 		"action": "submit", "start_at": e.iso(vStart), "end_at": e.iso(vEnd),
-		"note": "重复提交在途申请测试", "version": num(r["version"]),
+		"note": "重复提交在途申请测试", "evidence_images": []string{"/api/v1/uploads/evidence/EVI-test-03.jpg"}, "version": num(r["version"]),
 	}, 409, "CASE_PENDING")
 	hs = e.state(host)
 	recS02c := findRecord(t, hs, rS02)

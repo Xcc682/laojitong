@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -306,11 +307,12 @@ func addCaseEvent(ctx context.Context, q DBTX, caseID, recordID string, at time.
 }
 
 type caseInput struct {
-	Action  string  `json:"action"`
-	StartAt *string `json:"start_at"`
-	EndAt   *string `json:"end_at"`
-	Note    string  `json:"note"`
-	Version *int    `json:"version"`
+	Action         string   `json:"action"`
+	StartAt        *string  `json:"start_at"`
+	EndAt          *string  `json:"end_at"`
+	Note           string   `json:"note"`
+	EvidenceImages []string `json:"evidence_images"`
+	Version        *int     `json:"version"`
 }
 
 // caseAction：POST /records/:id/case {action: submit|return|verify, start_at, end_at, note, version}
@@ -385,6 +387,24 @@ func (a *App) caseAction(w *writeCtx) (any, error) {
 		if n := utf8.RuneCountInString(in.Note); n < 5 || n > 300 {
 			return nil, errValidation("note", "情况说明须为 5–300 个字")
 		}
+		imgs := make([]string, 0, 3)
+		for _, u := range in.EvidenceImages {
+			u = strings.TrimSpace(u)
+			if u == "" {
+				continue
+			}
+			if !validEvidenceURL(u) {
+				return nil, errValidation("evidence_images", "现场照片地址无效，请重新上传")
+			}
+			imgs = append(imgs, u)
+			if len(imgs) >= 3 {
+				break
+			}
+		}
+		if len(imgs) == 0 {
+			return nil, errValidation("evidence_images", "请上传至少 1 张现场照片作为核对依据")
+		}
+		imgsJSON, _ := json.Marshal(imgs)
 		cur, err := findInflightCase(ctx, w.tx, r.ID)
 		if err != nil {
 			return nil, err
@@ -396,8 +416,8 @@ func (a *App) caseAction(w *writeCtx) (any, error) {
 		if cur != nil && cur.State == "NEEDS_INFO" {
 			// 补充：复用单号与上一版留存的事件
 			caseID = cur.ID
-			if _, err := w.tx.Exec(ctx, `UPDATE cases SET state='SUBMITTED', proposed_start=$2, proposed_end=$3, student_note=$4, updated_at=$5, version=version+1 WHERE id=$1`,
-				caseID, ps, pe, in.Note, now); err != nil {
+			if _, err := w.tx.Exec(ctx, `UPDATE cases SET state='SUBMITTED', proposed_start=$2, proposed_end=$3, student_note=$4, evidence_images=$5::jsonb, updated_at=$6, version=version+1 WHERE id=$1`,
+				caseID, ps, pe, in.Note, string(imgsJSON), now); err != nil {
 				return nil, err
 			}
 			if err := addCaseEvent(ctx, w.tx, caseID, r.ID, now, w.user, "supplement", in.Note); err != nil {
@@ -405,16 +425,16 @@ func (a *App) caseAction(w *writeCtx) (any, error) {
 			}
 		} else {
 			caseID = newID("C")
-			if _, err := w.tx.Exec(ctx, `INSERT INTO cases(id,record_id,state,version,created_by,created_at,updated_at,proposed_start,proposed_end,student_note) VALUES($1,$2,'SUBMITTED',1,$3,$4,$4,$5,$6,$7)`,
-				caseID, r.ID, w.user.ID, now, ps, pe, in.Note); err != nil {
+			if _, err := w.tx.Exec(ctx, `INSERT INTO cases(id,record_id,state,version,created_by,created_at,updated_at,proposed_start,proposed_end,student_note,evidence_images) VALUES($1,$2,'SUBMITTED',1,$3,$4,$4,$5,$6,$7,$8::jsonb)`,
+				caseID, r.ID, w.user.ID, now, ps, pe, in.Note, string(imgsJSON)); err != nil {
 				return nil, err
 			}
 			if err := addCaseEvent(ctx, w.tx, caseID, r.ID, now, w.user, "submit", in.Note); err != nil {
 				return nil, err
 			}
 		}
-		if _, err := w.tx.Exec(ctx, `UPDATE records SET status='submitted', active_case_id=$2, case_note=$3, proposed_start=$4, proposed_end=$5, reason='', updated_at=$6, version=version+1 WHERE id=$1`,
-			r.ID, caseID, in.Note, ps, pe, now); err != nil {
+		if _, err := w.tx.Exec(ctx, `UPDATE records SET status='submitted', active_case_id=$2, case_note=$3, evidence_images=$4::jsonb, proposed_start=$5, proposed_end=$6, reason='', updated_at=$7, version=version+1 WHERE id=$1`,
+			r.ID, caseID, in.Note, string(imgsJSON), ps, pe, now); err != nil {
 			return nil, err
 		}
 		hact := "提交核对申请"

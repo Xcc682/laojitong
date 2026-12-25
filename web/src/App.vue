@@ -44,13 +44,13 @@ const compact = ref(false),
   name = ref('admin')
 const menus = computed(() => [
   ...(canManage.value ? [
-    ['home', '工作台', LayoutDashboard],
+    ['home', '总览', LayoutDashboard],
     ['activities', '活动管理', CalendarDays],
     ['roster', '现场签到', QrCode],
-    ['reviews', '劳动核实', ClipboardList],
+    ['reviews', '补签核实', ClipboardList],
   ] : []),
   ...(canAudit.value ? [
-    [admin.value ? 'audit' : 'home', '认定审核', UserRoundCheck],
+    [admin.value ? 'audit' : 'home', '时长确认', UserRoundCheck],
     ['reports', '学期统计', ChartNoAxesColumn],
   ] : []),
 ])
@@ -200,7 +200,7 @@ function editSelected() {
         <div class="identity">
           <b>{{ data.user.name[0] }}</b>
           <div>
-            {{ data.user.name }}<small>{{ admin ? '管理员' : canManage ? '活动管理' : '认定审核' }}</small>
+            {{ data.user.name }}<small>{{ admin ? '总管理员' : canManage ? '活动管理' : '时长确认' }}</small>
           </div>
           <button aria-label="切换账号" title="退出并切换账号" @click="logout"><LogOut /></button>
         </div>

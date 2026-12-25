@@ -19,6 +19,9 @@ const paths = {
   auth: '<path d="M12 3 4.5 6.2V12c0 4.6 3.2 7.8 7.5 9 4.3-1.2 7.5-4.4 7.5-9V6.2L12 3Z"/><path d="m9 12 2.1 2.1 4-4"/>',
   staff: '<circle cx="9.5" cy="8.5" r="3"/><path d="M3.5 19a6 6 0 0 1 12 0"/><circle cx="17" cy="9.5" r="2.2"/><path d="M17.2 14.2a4.8 4.8 0 0 1 3.3 4.5"/>',
   locked: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/>',
+  alert: '<path d="M12 9v4"/><circle cx="12" cy="16.8" r="0.6" fill="currentColor"/><path d="M10.3 3.9 2.6 17.3A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.7L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/>',
+  camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
 }
 const src = computed(() => {
   const inner = (paths[props.name] || paths.info).replace(/currentColor/g, props.color)

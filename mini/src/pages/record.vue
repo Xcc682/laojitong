@@ -22,6 +22,7 @@ import {
   cover,
   loaded,
   geoRejLabel,
+  resolveAssetUrl,
 } from '../service'
 const id = ref(''),
   allRej = ref(false)
@@ -115,6 +116,10 @@ const rejWhat = (g) => {
 }
 const canApply = computed(() => ['exception', 'returned', 'approved', 'rejected'].includes(r.value?.status))
 const applyLabel = computed(() => (r.value?.status === 'returned' ? '补充说明' : '申请核对'))
+const evidenceUrls = computed(() => (Array.isArray(r.value?.evidence_images) ? r.value.evidence_images.filter(Boolean).map(resolveAssetUrl) : []))
+function previewEvidence(idx) {
+  uni.previewImage({ current: evidenceUrls.value[idx], urls: evidenceUrls.value })
+}
 const dotClass = (h) =>
   /通过|认定/.test(h.action)
     ? 'green'
@@ -255,6 +260,12 @@ onPullDownRefresh(pullRefresh)
         <view class="kv" v-if="r.case_note">
           <text class="k">学生说明</text>
           <text class="v">{{ r.case_note }}</text>
+        </view>
+        <view class="kv" v-if="evidenceUrls.length">
+          <text class="k">现场照片</text>
+          <view class="v evImgs">
+            <image v-for="(u, idx) in evidenceUrls" :key="u" class="evThumb" :src="u" mode="aspectFill" @tap="previewEvidence(idx)" />
+          </view>
         </view>
         <view class="kv" v-if="r.reason">
           <text class="k">处理意见</text>
@@ -765,5 +776,17 @@ onPullDownRefresh(pullRefresh)
   font-size: 11.5px;
   line-height: 1.5;
   color: #7f5222;
+}
+.evImgs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.evThumb {
+  width: 68px;
+  height: 68px;
+  border-radius: 10px;
+  border: 1px solid #e4e4dc;
+  background: #f4f4ef;
 }
 </style>

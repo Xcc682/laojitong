@@ -538,11 +538,14 @@ defineExpose({ validate, payload: buildPayload, applyServerError, focusFirstErro
       >
         <LocateFixed :size="13" aria-hidden="true" />{{ locatingKey && locatingKey === activeKey ? '定位中…' : '使用当前定位' }}
       </button>
-      <button type="button" class="feQuickBtn" @click="applyPreset(active, '紫霄校区')">
-        <MapPin :size="13" aria-hidden="true" />紫霄校区预设
+      <button type="button" class="feQuickBtn" @click="applyPreset(active, '紫霄中区')">
+        <MapPin :size="13" aria-hidden="true" />紫霄中区
       </button>
-      <button type="button" class="feQuickBtn" @click="applyPreset(active, '学园校区')">
-        <MapPin :size="13" aria-hidden="true" />学园校区预设
+      <button type="button" class="feQuickBtn" @click="applyPreset(active, '紫霄西区')">
+        <MapPin :size="13" aria-hidden="true" />紫霄西区
+      </button>
+      <button type="button" class="feQuickBtn" @click="applyPreset(active, '紫霄东区')">
+        <MapPin :size="13" aria-hidden="true" />紫霄东区
       </button>
     </div>
 

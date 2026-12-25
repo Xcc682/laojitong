@@ -10,8 +10,8 @@ const kpis = computed(() => {
   return [
     { label: '进行中', value: liveCount, sub: '现场签到/签退', tone: 'pine', click: () => { tab.value = '进行中' } },
     { label: '报名中', value: openCount, sub: '可开放申请', tone: 'sage', click: () => { tab.value = '报名中' } },
-    { label: '待核实', value: verifyCount, sub: '异常与申请', tone: verifyCount ? 'amber' : 'neutral', click: () => emit('go', 'reviews') },
-    { label: '待认定', value: auditCount, sub: canAudit.value ? '待学院审核' : '已核实', tone: auditCount ? 'gold' : 'neutral', click: () => emit('go', canAudit.value ? 'audit' : 'reviews') },
+    { label: '异常补签', value: verifyCount, sub: '缺卡与申诉', tone: verifyCount ? 'amber' : 'neutral', click: () => emit('go', 'reviews') },
+    { label: '待确认时长', value: auditCount, sub: canAudit.value ? '待确认入账' : '已核实', tone: auditCount ? 'gold' : 'neutral', click: () => emit('go', canAudit.value ? 'audit' : 'reviews') },
   ]
 })
 const emit = defineEmits(['open', 'go', 'edit', 'review'])

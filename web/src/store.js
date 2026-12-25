@@ -45,18 +45,18 @@ export const status = (a) => {
 }
 export const labels = {
   active: '待完成',
-  exception: '待核实',
-  ready: '待认定',
-  submitted: '学生申请',
+  exception: '异常待审',
+  ready: '待确认',
+  submitted: '补签申请',
   returned: '待补充',
-  verified: '核实待审',
-  approved: '已认定',
-  rejected: '不予认定',
+  verified: '核实待确认',
+  approved: '已入账',
+  rejected: '未通过',
 }
 export const credits = {
   below: '未达标',
-  eligible: '达标待认定',
-  granted: '已认定 0.50',
+  eligible: '已达标待确认',
+  granted: '已入账 0.50',
   pending: '学分待复核',
   revoked: '已撤销',
 }
@@ -102,8 +102,9 @@ function deviceId() {
   return id
 }
 export const geoPresets = {
-  紫霄校区: { lat: 25.5118, lng: 119.04833 },
-  学园校区: { lat: 25.44873, lng: 119.00392 },
+  紫霄中区: { lat: 25.5116, lng: 119.0485 },
+  紫霄西区: { lat: 25.5122, lng: 119.0462 },
+  紫霄东区: { lat: 25.5108, lng: 119.0512 },
 }
 // 管理端读模型：新服务端恒返回 fences 数组（草稿未配置为 []）；旧服务端缺字段时按单点 geo_* 无损合成一处。
 export const fencesOf = (a) => {

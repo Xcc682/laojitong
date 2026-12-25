@@ -33,19 +33,22 @@ func (a *App) Router() *gin.Engine {
 	api.POST("/sessions", a.write(false, a.handleSession))
 	// 高德 JS API 2.0 安全密钥代理（浏览器通过 serviceHost 调用，不需要登录态；仅 GET）。
 	api.GET("/_AMapService/*path", a.handleAMapProxy)
-	// 已上传的活动封面图片（<img> / 小程序 <image> 直接读取，文件名经严格白名单校验）。
+	// 已上传的活动封面与核对现场照片（<img> / 小程序 <image> 直接读取，文件名经严格白名单校验）。
 	api.GET("/uploads/covers/:name", a.handleGetCover)
+	api.GET("/uploads/evidence/:name", a.handleGetEvidence)
 
 	auth := api.Group("")
 	auth.Use(a.authMiddleware())
 	auth.GET("/me", a.handleMe)
 	auth.GET("/state", a.txRead(func(r *readCtx) (any, error) { return r.buildState() }))
+	auth.GET("/my-history", a.txRead((*readCtx).myHistory))
 	auth.GET("/maps/config", a.handleMapConfig)
 	auth.GET("/maps/search", a.handleMapSearch)
 	auth.GET("/maps/regeo", a.handleMapRegeo)
 
 	auth.POST("/activities", a.write(true, a.createActivity))
 	auth.POST("/uploads/cover", a.handleUploadCover)
+	auth.POST("/uploads/evidence", a.handleUploadEvidence)
 	auth.PATCH("/activities/:id", a.write(true, a.patchActivity))
 	auth.PUT("/activities/:id/leader", a.write(true, a.assignLeader))
 	auth.POST("/activities/:id/actions", a.write(true, a.activityAction))

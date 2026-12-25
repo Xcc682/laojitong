@@ -106,7 +106,7 @@ function pointOf(p) {
 }
 
 function campusPreset() {
-  return geoPresets[props.campus] || geoPresets['紫霄校区']
+  return geoPresets[props.campus] || geoPresets['紫霄中区']
 }
 function initialCenter() {
   const p = activePoint.value || validPoints.value[0]
@@ -548,7 +548,7 @@ defineExpose({ focusKey })
           type="text"
           class="geoSearchInput"
           :disabled="state !== 'ready'"
-          placeholder="搜索地点，如 莆田学院紫霄校区 / 食堂 / 图书馆"
+          placeholder="搜索地点，如 李文正图书馆 / 渭庄餐厅 / 紫霄中区"
           aria-label="搜索地点"
           autocomplete="off"
           @focus="onFocus"

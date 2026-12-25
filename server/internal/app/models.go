@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -285,6 +286,7 @@ type RecordRow struct {
 	ProposedStart, ProposedEnd                                *time.Time
 	VerifiedStart, VerifiedEnd                                *time.Time
 	Evidence, Reason                                          string
+	EvidenceImages                                            []string
 	ActiveCaseID, CurrentDecisionID                           string
 	Minutes, Revision, Version                                int
 	CreatedAt, UpdatedAt                                      time.Time
@@ -344,7 +346,7 @@ const recordCols = `r.id,r.activity_id,r.student_id,r.term_id,r.status,r.complet
 	COALESCE(lc.id,''),COALESCE(lc.state,''),
 	tin.lat,tin.lng,tin.accuracy_m,tin.distance_m,COALESCE(tin.geo_status,''),COALESCE(tin.fence_id,''),COALESCE(tin.fence_name,''),tin.radius_m,tin.tolerance_m,
 	tout.lat,tout.lng,tout.accuracy_m,tout.distance_m,COALESCE(tout.geo_status,''),COALESCE(tout.fence_id,''),COALESCE(tout.fence_name,''),tout.radius_m,tout.tolerance_m,
-	a.geo_radius_m`
+	a.geo_radius_m,COALESCE(r.evidence_images,'[]'::jsonb)`
 
 const recordFrom = `FROM records r
 	JOIN users u ON u.id=r.student_id
@@ -361,6 +363,7 @@ func scanRecord(row interface{ Scan(...any) error }) (*RecordRow, error) {
 	var inLat, inLng, inAcc, inDist, inTol, outLat, outLng, outAcc, outDist, outTol pgtype.Float8
 	var inGeo, outGeo, inFenceID, inFenceName, outFenceID, outFenceName string
 	var inRadius, outRadius pgtype.Int4
+	var evImgsRaw []byte
 	err := row.Scan(&r.ID, &r.ActivityID, &r.StudentID, &r.TermID, &r.Status, &r.Completion, &r.CompletionNote, &r.Anomaly, &r.CaseNote,
 		&ps, &pe, &vs, &ve, &r.Evidence, &r.Reason,
 		&r.ActiveCaseID, &r.CurrentDecisionID, &r.Minutes, &r.Revision, &r.CreatedAt, &r.UpdatedAt, &r.Version,
@@ -371,7 +374,13 @@ func scanRecord(row interface{ Scan(...any) error }) (*RecordRow, error) {
 		&r.LastCaseID, &r.LastCaseState,
 		&inLat, &inLng, &inAcc, &inDist, &inGeo, &inFenceID, &inFenceName, &inRadius, &inTol,
 		&outLat, &outLng, &outAcc, &outDist, &outGeo, &outFenceID, &outFenceName, &outRadius, &outTol,
-		&r.ActGeoRadiusM)
+		&r.ActGeoRadiusM, &evImgsRaw)
+	if len(evImgsRaw) > 0 {
+		_ = json.Unmarshal(evImgsRaw, &r.EvidenceImages)
+	}
+	if r.EvidenceImages == nil {
+		r.EvidenceImages = []string{}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -652,6 +661,7 @@ func buildRecordJSON(r *RecordRow, loc *time.Location) map[string]any {
 		"verified_start":      FormatTimePtr(r.VerifiedStart, loc),
 		"verified_end":        FormatTimePtr(r.VerifiedEnd, loc),
 		"evidence":            r.Evidence,
+		"evidence_images":     r.EvidenceImages,
 		"reason":              r.Reason,
 		"history":             hist,
 		"anomaly":             r.Anomaly,
