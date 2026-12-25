@@ -106,7 +106,7 @@ const iconColor = (tone) => ({ pine: '#0f5d46', amber: '#94522A', red: '#A94438'
   border-radius: 20px 20px 0 0;
   background: #ffffff;
   box-shadow: 0 -12px 40px rgba(17, 24, 39, 0.14);
-  animation: sheetUp 0.26s cubic-bezier(0.22, 0.9, 0.3, 1);
+  animation: sheetUp 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .sheetGrab {
   width: 38px;
@@ -254,7 +254,7 @@ const iconColor = (tone) => ({ pine: '#0f5d46', amber: '#94522A', red: '#A94438'
   padding: 22px 18px 16px;
   border-radius: 28px;
   box-shadow: 0 16px 42px rgba(9, 30, 24, 0.19), inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  animation: sheetPop 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.04);
+  animation: sheetPop 0.28s cubic-bezier(0.34, 1.24, 0.64, 1);
 }
 .sheetPanel.centered .sheetGrab { display: none; }
 .sheetPanel.centered .sheetTitle { font-size: 19px; }

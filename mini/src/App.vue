@@ -211,24 +211,25 @@ button:active {
   width: 100%;
   height: 48px;
   padding: 0 20px;
-  border-radius: 12px;
+  border-radius: 13px;
   font-size: 15.5px;
   font-weight: 600;
   letter-spacing: 0.01em;
   transition:
-    transform 0.14s ease,
-    background 0.14s ease,
-    box-shadow 0.14s ease,
-    opacity 0.14s ease;
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.16s ease,
+    box-shadow 0.18s ease,
+    opacity 0.16s ease;
 }
 .btn-primary {
   color: var(--control-text);
-  background: var(--control-fill);
-  box-shadow: var(--control-edge);
+  background: linear-gradient(180deg, #13684f 0%, #0d523d 100%);
+  box-shadow: 0 4px 14px rgba(15, 93, 70, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 .btn-primary:active {
   background: #0a4534;
-  transform: scale(0.986);
+  transform: scale(0.976);
+  box-shadow: 0 2px 6px rgba(15, 93, 70, 0.16);
   opacity: 1;
 }
 .btn-ghost {
@@ -381,15 +382,15 @@ textarea {
   line-height: 1 !important;
   vertical-align: middle !important;
 }
-/* 内容首帧可见，动效结束后释放 transform，保留卡片按压反馈。 */
-.fade-up { animation: fadeUp .22s cubic-bezier(.22,.76,.26,1); }
+/* 内容首帧可见，弹簧减速动效结束后释放 transform，保留卡片按压反馈。 */
+.fade-up { animation: fadeUp .32s cubic-bezier(.22,1,.36,1) both; }
 @keyframes fadeUp {
-  from { opacity:.74; transform:translateY(5px); }
+  from { opacity:.62; transform:translateY(8px); }
   to { opacity:1; transform:none; }
 }
 .revealProgress {
   transform-origin:left center;
-  animation: revealProgress .4s cubic-bezier(.22,.76,.26,1);
+  animation: revealProgress .56s cubic-bezier(.22,1,.36,1) both;
 }
 @keyframes revealProgress {
   from { transform:scaleX(0); }

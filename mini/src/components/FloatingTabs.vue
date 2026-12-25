@@ -52,15 +52,16 @@ const tabs=[['首页','home'],['签到/签退','location'],['我的','person']]
 .dockTrack {position:relative;display:flex}
 .dockLens {
  position:absolute;top:0;bottom:0;left:0;width:33.333333%;border-radius:40px;pointer-events:none;
- background:linear-gradient(160deg,rgba(232,244,239,.94),rgba(205,232,222,.78) 62%,rgba(226,242,235,.9));
- box-shadow:inset 0 1px 1px rgba(255,255,255,.95),inset 0 -1px 2px rgba(15,93,70,.16),0 2px 6px rgba(16,41,33,.08);
- transition:transform 320ms cubic-bezier(.26,.74,.22,1);
+ background:linear-gradient(160deg,rgba(232,244,239,.96),rgba(205,232,222,.82) 62%,rgba(226,242,235,.92));
+ box-shadow:inset 0 1px 1px rgba(255,255,255,.96),inset 0 -1px 2px rgba(15,93,70,.16),0 3px 10px rgba(16,41,33,.09);
+ transition:transform 360ms cubic-bezier(.28,1.14,.36,1);
 }
 .dockGlyph {
  display:flex;align-items:center;justify-content:center;height:24px;
- transition:transform 240ms cubic-bezier(.22,.8,.25,1);
+ transition:transform 260ms cubic-bezier(.34,1.38,.64,1);
 }
-.chosen .dockGlyph { transform:translateY(-1px) scale(1.06) }
+.chosen .dockGlyph { transform:translateY(-1.5px) scale(1.09); animation:dockPop 300ms cubic-bezier(.34,1.42,.64,1) }
+@keyframes dockPop { 0%{transform:scale(.86)} 55%{transform:translateY(-2.5px) scale(1.13)} 100%{transform:translateY(-1.5px) scale(1.09)} }
 .dockItem {
  position:relative;flex:1;height:56px;display:flex;flex-direction:column;justify-content:center;
  align-items:center;gap:2.5px;font-size:11.5px;line-height:1.2;color:#4a534f;font-weight:550;
@@ -77,7 +78,7 @@ const tabs=[['首页','home'],['签到/签退','location'],['我的','person']]
   -webkit-backdrop-filter:saturate(180%) brightness(1.03) blur(18px);
  }
 }
-@media(prefers-reduced-motion:reduce){.dockLens,.dockItem,.dockGlyph{transition:none}.dockItem:active,.dockItem.dockPressed,.chosen .dockGlyph{transform:none}}
+@media(prefers-reduced-motion:reduce){.dockLens,.dockItem,.dockGlyph{transition:none}.chosen .dockGlyph{animation:none;transform:none}.dockItem:active,.dockItem.dockPressed{transform:none}}
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
  .glassDock::before{display:none}
  .dockLens{background:#dcebe5;box-shadow:inset 0 0 0 1px #0f5d46}

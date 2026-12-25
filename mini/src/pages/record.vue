@@ -189,7 +189,7 @@ onPullDownRefresh(pullRefresh)
         </view>
         <view class="segbar">
           <view class="seg before" :style="{ width: range.segments[0] }"></view>
-          <view class="seg accepted" :style="{ width: range.segments[1] }"></view>
+          <view class="seg accepted revealProgress" :style="{ width: range.segments[1] }"></view>
           <view class="seg after" :style="{ width: range.segments[2] }"></view>
         </view>
         <view class="legend">

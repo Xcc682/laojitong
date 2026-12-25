@@ -1147,13 +1147,13 @@ function geoGuide() {
 }
 .attendancePage.inputMode .visitSheet .sheetGrab {display:none}
 .modeSeg {
- display:flex;position:relative;padding:3px;margin:0 0 14px;border-radius:12px;background:#eceee9;
+ display:flex;position:relative;padding:3px;margin:0 0 14px;border-radius:12px;background:#ebeae4;
 }
 .modeSegTrack {position:absolute;left:3px;right:3px;top:3px;bottom:3px;pointer-events:none}
 .modeSegLens {
  height:100%;width:50%;border-radius:9px;background:#fff;
- box-shadow:0 1px 3px rgba(17,24,39,.09), 0 0 0 .5px rgba(17,24,39,.04);
- transition:transform 220ms cubic-bezier(.24,.76,.24,1);
+ box-shadow:0 2px 6px rgba(16,41,33,.09), 0 0 0 .5px rgba(16,41,33,.04);
+ transition:transform 280ms cubic-bezier(.28,1.14,.36,1);
 }
 .modeSegBtn {
  position:relative;flex:1;display:flex;align-items:center;justify-content:center;gap:6px;
@@ -1176,9 +1176,18 @@ function geoGuide() {
 .attendancePage.inputMode .scanAction {height:46px}
 .qrPanel .codeHeading {margin-bottom:2px}
 .qrHero {
- width:84px;height:84px;margin:6px auto 2px;border-radius:26px;display:flex;align-items:center;justify-content:center;
- background:linear-gradient(160deg,#e4f6ef,#d2ece4);border:1.5px solid #d1d5db;
+ position:relative;width:84px;height:84px;margin:6px auto 2px;border-radius:26px;display:flex;align-items:center;justify-content:center;
+ background:linear-gradient(160deg,#e4f6ef,#d2ece4);border:1.5px solid #c3dfd5;
  box-shadow:inset 0 1px 0 rgba(255,255,255,.8), 0 10px 22px rgba(15,70,54,.08);
+ animation:modeSwap .26s cubic-bezier(.22,1,.36,1);
+}
+.qrHero::after {
+ content:'';position:absolute;inset:-4px;border-radius:30px;border:1.5px solid rgba(15,93,70,.24);
+ pointer-events:none;animation:scanRing 2.2s ease-out infinite;
+}
+@keyframes scanRing {
+ 0% { opacity:.7; transform:scale(.96); }
+ 75%, 100% { opacity:0; transform:scale(1.14); }
 }
 .qrPanel .checkLocation {margin-top:10px}
 .qrPanel .submitAttendance {margin-top:0}
@@ -1216,13 +1225,23 @@ function geoGuide() {
  .receiptSheet .passCard {padding:10px;margin-top:8px}
  .receiptSheet .receiptFoot {margin-top:8px}
 }
-.receiptBadge,.emptyClock {animation:badgeIn .32s cubic-bezier(.22,.8,.26,1.16)}
-.codeCell.filled {animation:badgeIn .14s ease-out}
-.inputPanel {animation:inputArrive .2s ease-out}
-@keyframes badgeIn {from{transform:scale(.78)}to{transform:scale(1)}}
-@keyframes inputArrive {from{opacity:.72}to{opacity:1}}
+.receiptBadge {
+ position:relative;
+}
+.receiptBadge::after {
+ content:'';position:absolute;inset:-6px;border-radius:50%;border:2px solid rgba(15,93,70,.32);
+ pointer-events:none;animation:receiptRing .9s cubic-bezier(.22,1,.36,1) both;
+}
+.receiptBadge,.emptyClock {animation:badgeIn .38s cubic-bezier(.34,1.38,.64,1)}
+.codeCell.filled {animation:digitPop .2s cubic-bezier(.34,1.42,.64,1)}
+.inputPanel {animation:inputArrive .28s cubic-bezier(.22,1,.36,1)}
+@keyframes badgeIn {from{opacity:.4;transform:scale(.72)}to{opacity:1;transform:scale(1)}}
+@keyframes digitPop {0%{transform:scale(.86)}60%{transform:scale(1.05)}100%{transform:scale(1)}}
+@keyframes inputArrive {from{opacity:.65;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes modeSwap {from{opacity:.5;transform:scale(.92)}to{opacity:1;transform:none}}
+@keyframes receiptRing {0%{opacity:.9;transform:scale(.82)}100%{opacity:0;transform:scale(1.38)}}
 @media (prefers-reduced-motion: reduce) {
- .checkLocation.geo-busy .geoStateDot,.receiptBadge,.codeCell.filled,.inputPanel,.emptyClock,.codeCaret {animation:none}
- .pickCard, .scanAction, .geoBtnPrimary {transition:none}
+ .checkLocation.geo-busy .geoStateDot,.receiptBadge,.receiptBadge::after,.qrHero,.qrHero::after,.codeCell.filled,.inputPanel,.emptyClock,.codeCaret {animation:none}
+ .pickCard, .scanAction, .geoBtnPrimary, .modeSegLens {transition:none}
 }
 </style>

@@ -1,5 +1,5 @@
 <script setup>
-import {computed} from 'vue'
+import {computed, ref, watch} from 'vue'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import {db,me,go,credits,isPastTerm,pickTerm,selectTerm,termLabel,avatarOf} from '../service'
 const props=defineProps({target:Number,pending:Number})
@@ -8,6 +8,21 @@ const remaining=computed(()=>Math.max(0,props.target-me.value.minutes))
 const percent=computed(()=>Math.min(100,Math.floor(me.value.minutes*100/Math.max(1,props.target))))
 const credit=computed(()=>Number(db.rule?.credit_hundredths || 0)/100)
 const canSwitch=computed(()=>Array.isArray(db.terms) && db.terms.length>1)
+const shownMinutes=ref(me.value.minutes || 0)
+let animTimer
+watch(()=>me.value.minutes, (next, prev)=>{
+  clearInterval(animTimer)
+  const targetVal=Number(next || 0), startVal=Number(prev ?? targetVal)
+  if(!Number.isFinite(targetVal) || startVal===targetVal){ shownMinutes.value=targetVal; return }
+  const steps=14, stepMs=22
+  let i=0
+  animTimer=setInterval(()=>{
+    i++
+    const t=1 - Math.pow(1 - i/steps, 3)
+    shownMinutes.value=Math.round(startVal + (targetVal - startVal)*t)
+    if(i>=steps){ clearInterval(animTimer); shownMinutes.value=targetVal }
+  }, stepMs)
+})
 </script>
 <template>
  <view class="profileHead fade-up">
@@ -30,10 +45,10 @@ const canSwitch=computed(()=>Array.isArray(db.terms) && db.terms.length>1)
     <view class="statRow">
       <view class="grow">
         <text class="summaryCaption">已认定时长</text>
-        <view class="metric"><text class="summaryMinutes num">{{me.minutes}}</text><text> / {{target}} 分钟</text></view>
+        <view class="metric"><text class="summaryMinutes num">{{shownMinutes}}</text><text> / {{target}} 分钟</text></view>
         <text class="remaining">{{remaining ? '还差 '+remaining+' 分钟达标' : '已达学期目标'}}</text>
       </view>
-      <view class="progressDial" :style="{background:'conic-gradient(#c6923a '+percent+'%, #ecece7 0)'}">
+      <view class="progressDial" :style="{background:'conic-gradient(#0f5d46 0%, #b86650 '+percent+'%, #ebeae4 0)'}">
         <view class="dialFace num">{{percent}}<text class="dialUnit">%</text></view>
       </view>
     </view>
@@ -59,11 +74,11 @@ const canSwitch=computed(()=>Array.isArray(db.terms) && db.terms.length>1)
 .idMeta{display:block;margin-top:2px}
 .idLink{gap:3px}
 .idRow:active,.pendingLink:active{opacity:.7}
-.termSummary.card{padding:18px 18px 0;box-shadow:0 1px 2px rgba(17,24,39,.03)}
+.termSummary.card{padding:18px 18px 0;background:radial-gradient(circle at 92% 14%, rgba(235,244,239,.85) 0%, rgba(255,253,249,.95) 48%, #ffffff 100%);box-shadow:0 2px 10px rgba(16,41,33,.04)}
 .termBar{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.termPick{display:inline-flex;align-items:center;gap:4px;min-width:0}
-.termPick.clickable{padding:3px 9px;margin:-3px 0 -3px -9px;border-radius:999px;background:#f4f5f2}
-.termPick.clickable:active{opacity:.7}
+.termPick{display:inline-flex;align-items:center;gap:4px;min-width:0;transition:opacity .16s ease, transform .16s ease}
+.termPick.clickable{padding:3px 9px;margin:-3px 0 -3px -9px;border-radius:999px;background:#f1f0ea}
+.termPick.clickable:active{opacity:.72;transform:scale(.96)}
 .termText{color:#4b5563;font-weight:600;font-size:12.5px;white-space:nowrap}
 .termBack{font-size:12px;font-weight:620;color:#0f5d46;white-space:nowrap}
 .statRow{margin:14px 0 16px;gap:8px}
@@ -79,7 +94,7 @@ const canSwitch=computed(()=>Array.isArray(db.terms) && db.terms.length>1)
 .creditValue{color:var(--muted);text-align:right}
 .pendingLink{margin-top:10px;min-height:48px;border-radius:12px;padding:11px 14px;gap:6px;background:#fef5e7;border:1px solid #f5dfc0;font-size:13.5px;color:#92400e}
 @media(max-width:355px){.idRow{gap:9px}.idAvatar{width:49px;height:49px}.idMeta,.idLink{font-size:12px}.termSummary.card{padding:16px 15px 0}.progressDial{width:78px;height:78px}.dialFace{width:64px;height:64px;font-size:21px}.summaryMinutes{font-size:35px}}
-.progressDial{animation:dialIn .32s cubic-bezier(.22,.76,.26,1)}
-@keyframes dialIn {from{transform:scale(.91)}to{transform:none}}
+.progressDial{animation:dialIn .46s cubic-bezier(.22,1,.36,1)}
+@keyframes dialIn {from{opacity:.5;transform:scale(.86) rotate(-18deg)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.progressDial{animation:none}}
 </style>

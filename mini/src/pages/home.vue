@@ -467,9 +467,10 @@ function clearSearch() {
       </view>
       <view v-else class="resultList" :class="{ alt: resultSeq % 2 === 1 }">
         <view
-          v-for="a in list"
+          v-for="(a, idx) in list"
           :key="a.id"
           class="card item act" hover-class="tapHighlight" :hover-start-time="0" :hover-stay-time="120"
+          :style="idx < 5 ? { animationDelay: idx * 30 + 'ms' } : null"
           role="button" tabindex="0" @tap="go('detail', a.id)"
         >
           <view class="actTop">
@@ -479,7 +480,10 @@ function clearSearch() {
             <view class="grow">
               <view class="actHead">
                 <text class="actTitle">{{ title(a) }}</text>
-                <text class="pill" :class="badge(a)[1]">{{ badge(a)[0] }}</text>
+                <view class="pill" :class="[badge(a)[1], { livePill: ['去签到', '去签退'].includes(badge(a)[0]) }]">
+                  <view v-if="['去签到', '去签退'].includes(badge(a)[0])" class="liveDot" aria-hidden="true"></view>
+                  <text>{{ badge(a)[0] }}</text>
+                </view>
               </view>
               <view class="metaLine">
                 <UniIcons type="calendar" size="14" color="#59595E" /><text class="metaText">{{ when(a) }}</text>
@@ -511,19 +515,19 @@ function clearSearch() {
     <template v-else-if="loaded">
       <ProfileHeader :target="target" :pending="count" @pending="showPending" />
       <view class="statusStrip card fade-up" aria-label="我的活动状态概览">
-        <view class="statusSlot" role="button" tabindex="0" @tap="tab = 1">
+        <view class="statusSlot" :class="{ slotActive: tab === 1 }" role="button" tabindex="0" @tap="tab = tab === 1 ? 0 : 1">
           <text class="statusNum num" :class="{ danger: statTodo > 0 }">{{ statTodo }}</text>
           <text class="statusLbl">待处理</text>
         </view>
-        <view class="statusSlot" role="button" tabindex="0" @tap="tab = 2">
+        <view class="statusSlot" :class="{ slotActive: tab === 2 }" role="button" tabindex="0" @tap="tab = tab === 2 ? 0 : 2">
           <text class="statusNum num" :class="{ hot: statPending > 0 }">{{ statPending }}</text>
           <text class="statusLbl">待审核</text>
         </view>
-        <view class="statusSlot" role="button" tabindex="0" @tap="tab = 3">
+        <view class="statusSlot" :class="{ slotActive: tab === 3 }" role="button" tabindex="0" @tap="tab = tab === 3 ? 0 : 3">
           <text class="statusNum num" :class="{ pine: statEnrolled > 0 }">{{ statEnrolled }}</text>
           <text class="statusLbl">已报名</text>
         </view>
-        <view class="statusSlot" role="button" tabindex="0" @tap="tab = 4">
+        <view class="statusSlot" :class="{ slotActive: tab === 4 }" role="button" tabindex="0" @tap="tab = tab === 4 ? 0 : 4">
           <text class="statusNum num">{{ statApproved }}</text>
           <text class="statusLbl">已认定</text>
         </view>
@@ -560,27 +564,30 @@ function clearSearch() {
           >{{ v }}</view
         >
       </view>
-      <view
-        v-for="item in filteredLedger"
-        :key="item.key"
-        class="card item ledgerRow fade-up" hover-class="tapHighlight" :hover-start-time="0" :hover-stay-time="120"
-        :class="{ todo: item.isTodo }"
-        role="button" tabindex="0" @tap="item.onTap"
-      >
-        <image class="ledgerThumb" :src="cover(item.activity)" mode="aspectFill" />
-        <view class="grow ledgerBody">
-          <text class="ledgerTitle">{{ title(item.activity) }}</text>
-          <text class="ledgerMeta">{{ when(item.activity) }}</text>
+      <view class="ledgerList" :class="{ alt: tab % 2 === 1 }">
+        <view
+          v-for="(item, idx) in filteredLedger"
+          :key="item.key"
+          class="card item ledgerRow" hover-class="tapHighlight" :hover-start-time="0" :hover-stay-time="120"
+          :class="{ todo: item.isTodo }"
+          :style="idx < 5 ? { animationDelay: idx * 28 + 'ms' } : null"
+          role="button" tabindex="0" @tap="item.onTap"
+        >
+          <image class="ledgerThumb" :src="cover(item.activity)" mode="aspectFill" />
+          <view class="grow ledgerBody">
+            <text class="ledgerTitle">{{ title(item.activity) }}</text>
+            <text class="ledgerMeta">{{ when(item.activity) }}</text>
+          </view>
+          <view class="ledgerRight" :class="'lt-' + item.badgeTone">
+            <text class="ledgerMain num">{{ item.badgeMain }}</text>
+            <text v-if="item.badgeSub" class="ledgerSub">{{ item.badgeSub }}</text>
+          </view>
         </view>
-        <view class="ledgerRight" :class="'lt-' + item.badgeTone">
-          <text class="ledgerMain num">{{ item.badgeMain }}</text>
-          <text v-if="item.badgeSub" class="ledgerSub">{{ item.badgeSub }}</text>
+        <view v-if="!filteredLedger.length" class="empty">
+          <view class="em-icon"><SvgIcon name="calendar" size="24" color="#6b7280" /></view>
+          <text class="em-title">这里还没有记录</text>
+          <button role="button" tabindex="0" class="textBtn" @tap="tab ? tab = 0 : switchTo(false)">{{ tab ? "查看全部记录" : "查看校园活动" }}</button>
         </view>
-      </view>
-      <view v-if="!filteredLedger.length" class="empty">
-        <view class="em-icon"><SvgIcon name="calendar" size="24" color="#6b7280" /></view>
-        <text class="em-title">这里还没有记录</text>
-        <button role="button" tabindex="0" class="textBtn" @tap="tab ? tab = 0 : switchTo(false)">{{ tab ? "查看全部记录" : "查看校园活动" }}</button>
       </view>
     </template>
 
@@ -966,27 +973,42 @@ function clearSearch() {
   to { transform: rotate(360deg); }
 }
 .resultList .card,
-.resultList .empty {
-  animation: resultInA .26s cubic-bezier(.22, .76, .26, 1);
+.resultList .empty,
+.ledgerList .ledgerRow,
+.ledgerList .empty {
+  animation: resultInA .3s cubic-bezier(.22, 1, .36, 1) both;
 }
 .resultList.alt .card,
-.resultList.alt .empty {
+.resultList.alt .empty,
+.ledgerList.alt .ledgerRow,
+.ledgerList.alt .empty {
   animation-name: resultInB;
 }
 @keyframes resultInA {
-  from { opacity: 0; transform: translateY(6px); }
+  from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
 }
 @keyframes resultInB {
-  from { opacity: 0; transform: translateY(6px); }
+  from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
+}
+.livePill { gap: 5px; }
+.liveDot {
+  width: 6px; height: 6px; border-radius: 50%; background: #c2653b; flex: none;
+  box-shadow: 0 0 0 0 rgba(194, 101, 59, 0.45);
+  animation: livePulse 1.8s ease-out infinite;
+}
+@keyframes livePulse {
+  0% { box-shadow: 0 0 0 0 rgba(194, 101, 59, 0.48); }
+  70% { box-shadow: 0 0 0 6px rgba(194, 101, 59, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(194, 101, 59, 0); }
 }
 .chips, .segmented {
   display:flex;
   position:relative;
   padding:3px;
-  border-radius:10px;
-  background:#e9ebee;
+  border-radius:11px;
+  background:#ebeae4;
 }
 .chips { margin:10px 0 8px }
 .segmentTrack {
@@ -999,8 +1021,8 @@ function clearSearch() {
   width:25%;
   background:#fff;
   border-radius:8px;
-  box-shadow:0 1px 3px rgba(17,24,39,.09),0 0 0 .5px rgba(17,24,39,.04);
-  transition:transform 240ms cubic-bezier(.24,.76,.24,1);
+  box-shadow:0 1px 4px rgba(16,41,33,.09),0 0 0 .5px rgba(16,41,33,.04);
+  transition:transform 280ms cubic-bezier(.28,1.12,.36,1);
 }
 .chip, .segmented .seg {
   position:relative;
@@ -1286,7 +1308,10 @@ function clearSearch() {
   }
   .searchSpinner,
   .resultList .card,
-  .resultList .empty {
+  .resultList .empty,
+  .ledgerList .ledgerRow,
+  .ledgerList .empty,
+  .liveDot {
     animation: none;
   }
 }
@@ -1304,9 +1329,11 @@ function clearSearch() {
 .myCalendar {display:flex;align-items:center;justify-content:center;width:32px;height:32px;background:#f4f5f6;border-radius:9px}
 .myTotal {font-size:14px;font-weight:500;color:var(--muted)}
 .reviewDotBadge {display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;background:#fef5e7;border:1px solid #f5dfc0;color:#92400e;font-size:12px;font-weight:650;line-height:1}
-.statusStrip {display:grid;grid-template-columns:repeat(4,1fr);margin-top:12px;padding:14px 6px;border-radius:16px;gap:4px}
-.statusSlot {display:flex;flex-direction:column;align-items:center;gap:4px;padding:2px 0}
-.statusSlot:active {opacity:.7}
+.statusStrip {display:grid;grid-template-columns:repeat(4,1fr);margin-top:12px;padding:10px 6px;border-radius:16px;gap:4px}
+.statusSlot {display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 2px;border-radius:12px;transition:background .18s ease, transform .14s ease}
+.statusSlot:active {transform:scale(.94);opacity:.8}
+.statusSlot.slotActive {background:#edf5f2}
+.statusSlot.slotActive .statusLbl {color:#0f5d46;font-weight:650}
 .statusNum {font-size:21px;font-weight:750;line-height:1.15;color:var(--ink)}
 .statusNum.hot {color:#92400e}
 .statusNum.pine {color:#0f5d46}
