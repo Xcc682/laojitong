@@ -26,7 +26,7 @@ const tabs=[['首页','home'],['签到/签退','location'],['我的','person']]
         <view class="dockLens" aria-hidden="true" :style="{transform:'translateX(' + (origin ?? active)*100 + '%)'}"></view>
         <button v-for="(tab,i) in tabs" :key="tab[0]" class="dockItem" hover-class="dockPressed" :hover-start-time="0" :hover-stay-time="90" :class="{chosen:i===active}"
           role="button" tabindex="0" :aria-label="tab[0]" :aria-current="i===active?'page':undefined" @tap="$emit('select',i)">
-          <view class="dockGlyph"><UniIcons :type="i===active ? tab[1]+'-filled' : tab[1]" size="22" :color="i===active?'#0f5d46':'#6b7280'"/></view>
+          <view class="dockGlyph"><UniIcons :type="i===active ? tab[1]+'-filled' : tab[1]" size="24" :color="i===active?'#00664f':'#334d47'"/></view>
           {{tab[0]}}
         </button>
       </view>
@@ -36,44 +36,52 @@ const tabs=[['首页','home'],['签到/签退','location'],['我的','person']]
 <style>
 .dockSpace {
  position:fixed;bottom:0;left:0;right:0;z-index:25;pointer-events:none;
- padding:0 16px calc(10px + env(safe-area-inset-bottom));
- background:linear-gradient(0deg,rgba(244,245,246,.92),rgba(244,245,246,0) 64%);
+ padding:0 20px calc(12px + env(safe-area-inset-bottom));
+ background:linear-gradient(0deg,rgba(240,249,246,.84),rgba(240,249,246,0) 46%);
 }
 .glassDock {
- box-sizing:border-box;max-width:400px;margin:0 auto;padding:4px;border-radius:18px;
- position:relative;pointer-events:auto;border:1px solid rgba(17,24,39,.08);background:#ffffff;
- box-shadow:0 8px 28px rgba(17,24,39,.09),0 1px 3px rgba(17,24,39,.05);
+ box-sizing:border-box;max-width:420px;margin:0 auto;padding:5px;border-radius:50px;
+ position:relative;pointer-events:auto;border:1px solid rgba(255,255,255,.9);background:#f4faf8;
+ box-shadow:0 6px 20px rgba(17,58,48,.14),0 1px 4px rgba(14,55,47,.10),
+   inset 0 1px 2px #fff,inset 0 -1px 2px rgba(38,91,78,.12);
+}
+.glassDock::before {
+ content:'';position:absolute;inset:1px;border-radius:inherit;pointer-events:none;
+ background:linear-gradient(112deg,rgba(255,255,255,.72),transparent 20%,transparent 74%,rgba(255,255,255,.55));
+ box-shadow:inset 1px 0 2px #fff,inset -1px -1px 2px #fff;
 }
 .dockTrack {position:relative;display:flex}
 .dockLens {
- position:absolute;top:0;bottom:0;left:0;width:33.333333%;border-radius:14px;pointer-events:none;
- background:#f0f3f2;
- transition:transform 300ms cubic-bezier(.26,.76,.22,1);
+ position:absolute;top:0;bottom:0;left:0;width:33.333333%;border-radius:40px;pointer-events:none;
+ background:linear-gradient(155deg,#c8f6e9,rgba(127,226,194,.72) 64%,#c8f6e9);
+ box-shadow:inset 0 1px 1px #fff,inset 0 -1px 2px rgba(12,121,91,.18),0 1px 3px rgba(0,89,67,.1);
+ transition:transform 360ms cubic-bezier(.26,.72,.22,1);
 }
 .dockGlyph {
- display:flex;align-items:center;justify-content:center;height:23px;
- transition:transform 220ms cubic-bezier(.22,.8,.25,1);
+ display:flex;align-items:center;justify-content:center;height:25px;
+ transition:transform 260ms cubic-bezier(.22,.8,.25,1);
 }
-.chosen .dockGlyph { transform:translateY(-0.5px) }
+.chosen .dockGlyph { transform:translateY(-1px) scale(1.08) }
 .dockItem {
- position:relative;flex:1;height:50px;display:flex;flex-direction:column;justify-content:center;
- align-items:center;gap:2px;font-size:11px;line-height:1.2;color:#6b7280;font-weight:500;
- min-width:0;margin:0;padding:0;border-radius:14px;background:transparent;transition:transform .12s ease,color .15s ease;
+ position:relative;flex:1;height:56px;display:flex;flex-direction:column;justify-content:center;
+ align-items:center;gap:3px;font-size:12px;line-height:1.2;color:#172f2b;font-weight:550;
+ min-width:0;margin:0;padding:0;border-radius:40px;background:transparent;transition:transform .14s ease,color .16s ease;
 }
 .dockItem::after {display:none}
-.dockItem.chosen {color:#0f5d46;font-weight:650}
-.dockItem.dockPressed,.dockItem:active {transform:scale(.965)}
-.dockItem:focus-visible {outline:2px solid #0f5d46;outline-offset:-2px}
+.dockItem.chosen {color:#004d3d;font-weight:650}
+.dockItem.dockPressed,.dockItem:active {transform:scale(.96);background:rgba(255,255,255,.32)}
+.dockItem:focus-visible {outline:2px solid #00664f;outline-offset:-2px}
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
  .glassDock {
-  background:rgba(255,255,255,.88);
-  backdrop-filter:saturate(150%) blur(20px);
-  -webkit-backdrop-filter:saturate(150%) blur(20px);
+  background:linear-gradient(168deg,rgba(255,255,255,.76),rgba(240,255,250,.58) 48%,rgba(221,245,238,.6));
+  backdrop-filter:saturate(195%) brightness(1.06) blur(16px);
+  -webkit-backdrop-filter:saturate(195%) brightness(1.06) blur(16px);
  }
 }
 @media(prefers-reduced-motion:reduce){.dockLens,.dockItem,.dockGlyph{transition:none}.dockItem:active,.dockItem.dockPressed,.chosen .dockGlyph{transform:none}}
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
- .dockLens{background:#eff4f2;box-shadow:inset 0 0 0 1px #0f5d46}
- .glassDock{background:#ffffff;border-color:#6b7280;backdrop-filter:none;-webkit-backdrop-filter:none}
+ .glassDock::before{display:none}
+ .dockLens{background:#c6f1e4;box-shadow:inset 0 0 0 1px #137559}
+ .glassDock{background:#ffffff;border-color:#586f68;backdrop-filter:none;-webkit-backdrop-filter:none}
 }
 </style>

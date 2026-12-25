@@ -741,13 +741,13 @@ function geoGuide() {
  position:relative;flex:none;padding:10px 20px calc(18px + env(safe-area-inset-bottom));
  border-radius:26px 26px 0 0;background:#fff;box-shadow:0 -5px 21px #1748300d;
 }
-.withDock .visitSheet {padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+.withDock .visitSheet {padding-bottom:calc(94px + env(safe-area-inset-bottom))}
 .visitSheet.receiptSheet.plainSheet {justify-content:center}
 .visitSheet.plainSheet {
  flex:1;display:flex;flex-direction:column;background:var(--bg);box-shadow:none;
  border-radius:0;padding:12px 20px calc(24px + env(safe-area-inset-bottom));
 }
-.withDock .visitSheet.plainSheet {padding-bottom:calc(86px + env(safe-area-inset-bottom))}
+.withDock .visitSheet.plainSheet {padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 
 /* 输入现场码：居中 PIN 面板 */
 .inputPanel {display:flex;flex-direction:column;align-items:stretch;padding:0 0 2px}
@@ -921,7 +921,7 @@ function geoGuide() {
  padding:0 0 env(safe-area-inset-bottom, 0px);
  background:#e4f4eb;
 }
-.attendancePage.inputMode.withDock.wrap {padding-bottom:calc(70px + env(safe-area-inset-bottom, 0px))}
+.attendancePage.inputMode.withDock.wrap {padding-bottom:calc(80px + env(safe-area-inset-bottom, 0px))}
 /* 微信自定义组件有独立宿主节点，由面板自己的 view 决定地图占位。 */
 .mapLayer {position:relative;flex:1 0 190px;min-height:190px}
 @media(max-height:730px){.mapLayer{flex-basis:150px;min-height:150px}}
@@ -941,7 +941,7 @@ function geoGuide() {
 @media(max-width:355px){
  .attendancePage.inputMode .codeHeading:has(.headingAct){justify-content:flex-start}
 }
-.attendancePage.withDock .budLoading {bottom:calc(70px + env(safe-area-inset-bottom, 0px))}
+.attendancePage.withDock .budLoading {bottom:calc(80px + env(safe-area-inset-bottom, 0px))}
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
  .attendancePage.inputMode.wrap .visitSheet {background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}
 }
@@ -982,7 +982,7 @@ function geoGuide() {
 }
 @media (max-height:640px) {
  .attendancePage.withMap:not(.inputMode) .mapLayer {min-height:110px;flex-basis:110px}
- .attendancePage.withDock .receiptSheet {padding-bottom:calc(82px + env(safe-area-inset-bottom))}
+ .attendancePage.withDock .receiptSheet {padding-bottom:calc(92px + env(safe-area-inset-bottom))}
  .receiptSheet .receiptBadge {width:42px;height:42px;margin-bottom:6px}
  .receiptSheet .receiptSub {display:none}
  .receiptSheet .passGeo {margin-top:8px;padding-top:8px}

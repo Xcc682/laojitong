@@ -2775,13 +2775,13 @@ header button .spin {
   .shell .sideBottom {display:none}
   .shell .mobileLogout {display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin-right:-8px;color:var(--grey)}
   .shell aside {
-    inset:auto 12px calc(10px + env(safe-area-inset-bottom));
-    width:auto;height:62px;border-radius:16px;padding:4px 8px;
-    border:1px solid #e5e7eb;background:rgba(255,255,255,.94);
-    box-shadow:0 4px 20px rgba(17,24,39,.08);
+    inset:auto 10px calc(10px + env(safe-area-inset-bottom));
+    width:auto;height:68px;border-radius:40px;padding:5px 9px;
+    border:1px solid #fff;background:#f3faf8;
+    box-shadow:0 6px 23px rgba(14,55,47,.18),inset 0 1px 2px #fff,inset 0 -2px 3px #13634c30;
   }
-  .shell nav button {min-width:44px;height:52px;flex:1;padding:0;white-space:nowrap;border-radius:12px;gap:3px;color:#4b5563}
-  .shell nav button.active {background:#eff4f2;color:#0f5d46}
+  .shell nav button {min-width:44px;height:54px;flex:1;padding:0;white-space:nowrap;border-radius:30px;gap:4px;color:#18382f}
+  .shell nav button.active {background:#a4e8d6b8;color:#004e3d}
   .inner {padding-bottom:calc(104px + env(safe-area-inset-bottom))}
   .shell header {height:48px}
   .school span {display:inline}
@@ -2829,7 +2829,7 @@ header button .spin {
   .reviewList .tabs {gap:8px;padding-inline:10px;justify-content:space-between}
   .reviewList .tabs button {font-size:13px;gap:4px}
   @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
-    .shell aside {background:rgba(255,255,255,.88);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%)}
+    .shell aside {background:linear-gradient(165deg,#ffffffc9,#ebfff980,#e3f7f0ad);backdrop-filter:blur(12px) saturate(180%);-webkit-backdrop-filter:blur(12px) saturate(180%)}
   }
 }
 @media(max-width:540px){
