@@ -104,9 +104,21 @@ func (a *App) buildStateForTerm(ctx context.Context, tx pgx.Tx, u *User, now tim
 			return nil, err
 		}
 	}
+	var stuAudInfo studentAudienceInfo
+	if u.Role == RoleStudent {
+		stuAudInfo, err = loadStudentAudienceInfo(ctx, tx, u.ID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	actJSON := make([]map[string]any, 0, len(acts))
 	for _, act := range acts {
-		entry := buildActivityJSON(act, u, counts[act.ID], pendingCounts[act.ID], myEnroll[act.ID], now, a.Loc)
+		enroll := myEnroll[act.ID]
+		// 定向发布过滤：仅当学生匹配发布对象、或已有报名行（含导入）、或为本场带队人时可见
+		if u.Role == RoleStudent && act.AudienceScope != "" && act.AudienceScope != "all" && !enroll.Exists && !act.isLeader(u.ID) && !matchesAudience(stuAudInfo, act) {
+			continue
+		}
+		entry := buildActivityJSON(act, u, counts[act.ID], pendingCounts[act.ID], enroll, now, a.Loc)
 		if u.Role == RoleStudent && act.isLeader(u.ID) && (act.Status == "in" || act.Status == "out") {
 			var arrived, left int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE kind='in'),count(*) FILTER(WHERE kind='out') FROM attendance_events WHERE activity_id=$1`, act.ID).Scan(&arrived, &left); err != nil {

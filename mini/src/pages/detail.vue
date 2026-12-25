@@ -401,6 +401,9 @@ onPullDownRefresh(pullRefresh)
           <text class="pill" :class="tag[1]">{{ tag[0] }}</text>
         </view>
         <view class="orgLine">{{ a.college_name || '学院' }} · {{ a.owner_name || '管理员' }} 发布</view>
+        <view v-if="a.audience_scope && a.audience_scope !== 'all' && a.audience_summary" class="audRow">
+          <text class="audBadge">定向 · {{ a.audience_summary }}</text>
+        </view>
         <view class="facts">
           <view class="factRow" aria-label="活动时间">
             <UniIcons type="calendar" size="19" color="#0f5d46" />
@@ -611,6 +614,8 @@ onPullDownRefresh(pullRefresh)
   letter-spacing: -0.5px; overflow-wrap: anywhere;
 }
 .orgLine { margin-top: 6px; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.audRow { margin-top: 8px; }
+.audBadge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: #0f5d46; background: #eaf4f0; border: 0.5px solid #c3ddd3; }
 .facts {
   display: flex; flex-direction: column; margin-top: 16px; padding: 2px 15px;
   background: #ffffff; border: 1px solid var(--line); border-radius: 16px;

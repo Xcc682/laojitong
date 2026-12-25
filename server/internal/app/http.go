@@ -50,6 +50,8 @@ func (a *App) Router() *gin.Engine {
 	auth.GET("/maps/regeo", a.handleMapRegeo)
 
 	auth.POST("/activities", a.write(true, a.createActivity))
+	auth.GET("/audience/options", a.txRead((*readCtx).audienceOptions))
+	auth.POST("/activities/:id/import-participants", a.write(true, a.handleImportParticipants))
 	auth.POST("/uploads/cover", a.handleUploadCover)
 	auth.POST("/uploads/evidence", a.handleUploadEvidence)
 	auth.PATCH("/activities/:id", a.write(true, a.patchActivity))

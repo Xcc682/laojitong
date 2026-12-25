@@ -1,11 +1,12 @@
 <script setup>
 import { ref, reactive, computed, watch, onUnmounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
-import { data, now, save, refresh, error, busy, fmt, time, status, api, prompt, confirm, labels, title, coverOf, radiusOf, fencesOf, signupText, geoRejLabel } from '../store'
+import { data, now, save, refresh, error, busy, admin, fmt, time, status, api, prompt, confirm, labels, title, coverOf, radiusOf, fencesOf, signupText, geoRejLabel } from '../store'
 import QRCode from 'qrcode'
-import { QrCode, MapPin, Clock3, Maximize2, TriangleAlert, Settings2, KeyRound, ShieldCheck } from 'lucide-vue-next'
+import { QrCode, MapPin, Clock3, Maximize2, TriangleAlert, Settings2, KeyRound, ShieldCheck, UserPlus } from 'lucide-vue-next'
 import LeaderPicker from './LeaderPicker.vue'
 import FenceEditor from './FenceEditor.vue'
+import ParticipantImporter from './ParticipantImporter.vue'
 const props = defineProps({ a: Object }),
   emit = defineEmits(['close', 'review', 'edit'])
 const rows = computed(() => data.records.filter((r) => r.activity_id === props.a.id))
@@ -182,6 +183,10 @@ async function saveLeaders() {
   if (removed.length && !(await confirm('取消' + removed.map((s) => s.name).join('、') + '的带队权限？', '调整带队人'))) return
   if (await save('/activities/' + id + '/leader', { accounts, version }, 'PUT', '已更新带队人')) leaderDraft.value = null
 }
+const importOpen = ref(false)
+const onImported = async () => {
+  await refresh()
+}
 // 发布者现场设置：打开时记录活动版本，提交时用该版本乐观锁；4.5s 轮询不覆盖正在编辑的围栏与核验方式。
 const settingsOpen = ref(false)
 const settingsKey = ref(0)
@@ -280,6 +285,10 @@ async function complete(done) {
       <dl>
         <dt>报名时间</dt>
         <dd>{{ signupText(a) }}</dd>
+        <dt>发布对象</dt>
+        <dd>
+          <span class="audBadge" :class="{ scoped: a.audience_scope && a.audience_scope !== 'all' }">{{ a.audience_summary || '全校' }}</span>
+        </dd>
         <dt>报名名额</dt>
         <dd>已通过 {{ activeCount }} / {{ a.capacity }}<template v-if="pendingCount != null"> · 待审核 {{ pendingCount }} 人</template></dd>
         <template v-if="pendingCount != null"
@@ -329,6 +338,7 @@ async function complete(done) {
       >
       <template v-if="a.status === 'published'"
         ><el-button @click="act('cancel')">撤销活动</el-button
+        ><el-button v-if="admin" @click="importOpen = true"><UserPlus :size="15" aria-hidden="true" />导入名单</el-button
         ><el-button @click="openSettings()"><Settings2 :size="15" aria-hidden="true" />现场设置</el-button
         ><el-button type="primary" @click="act('open')">开场签到</el-button></template
       >
@@ -336,6 +346,7 @@ async function complete(done) {
         ><el-button type="primary" @click="screen = true"
           ><component :is="mode === 'qr' ? QrCode : KeyRound" />展示{{ a.status === 'in' ? '签到' : '签退' }}{{ mode === 'qr' ? '二维码' : '码' }}</el-button
         ><el-button v-if="a.status === 'in'" @click="act('switch_out')">切换签退</el-button
+        ><el-button v-if="admin" @click="importOpen = true"><UserPlus :size="15" aria-hidden="true" />导入名单</el-button
         ><el-button @click="openSettings()"><Settings2 :size="15" aria-hidden="true" />现场设置</el-button
         ><el-button @click="act('close')">结束并核对</el-button></template
       >
@@ -483,11 +494,25 @@ async function complete(done) {
         </div>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="importOpen" title="导入参加名单" width="560px" append-to-body destroy-on-close align-center class="importDlg">
+      <ParticipantImporter
+        :activity-id="a.id"
+        :capacity="Number(a.capacity) || 0"
+        :current-count="activeCount"
+        @imported="onImported"
+      />
+      <template #footer>
+        <el-button @click="importOpen = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </el-drawer>
 </template>
 
 <style scoped>
 .fsBody { display: flex; flex-direction: column; gap: 14px; }
+.audBadge { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; background: #f0f3f1; color: #475852; }
+.audBadge.scoped { background: #e6f3ee; color: #0f5d46; border: 1px solid #c0ddd2; }
 .fsBlock h5 { margin: 0 0 8px; font-size: 14px; font-weight: 700; color: #1d2522; }
 .fsModes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .fsMode {
@@ -564,6 +589,28 @@ async function complete(done) {
   background: #ffffff;
 }
 .fieldSettingsDialog .geoMapBox { height: 210px; }
+.importDlg.el-dialog {
+  border-radius: 22px;
+  padding: 0 !important;
+  overflow: hidden;
+}
+.importDlg .el-dialog__header {
+  margin: 0;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid #e7ece9;
+}
+.importDlg .el-dialog__title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #16211e;
+}
+.importDlg .el-dialog__body {
+  padding: 16px 20px 12px;
+}
+.importDlg .el-dialog__footer {
+  padding: 10px 20px 14px;
+  border-top: 1px solid #edf0ee;
+}
 
 /* 投屏舞台：封面底图 + 深松绿渐变遮罩 + 白色凭证卡，兼顾远距离可读与信息密度 */
 .screen.el-dialog { margin: 0 !important; padding: 0 !important; border-radius: 0 !important; background: #0b1a15; }

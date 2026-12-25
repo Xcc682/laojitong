@@ -501,6 +501,7 @@ function clearSearch() {
               <view class="capBar"><view class="capFill" :style="{ width: capPct(a) + '%' }"></view></view>
             </view>
             <view class="footMeta">
+              <text v-if="a.audience_scope && a.audience_scope !== 'all' && a.audience_summary" class="audPill">定向 · {{ a.audience_summary }}</text>
               <text class="dur">最长 {{ minutes(a) }} 分钟</text>
             </view>
           </view>
@@ -665,6 +666,18 @@ function clearSearch() {
 .mastContent {
   position: relative;
   z-index: 2;
+}
+.audPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  margin-right: 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #0f5d46;
+  background: #eaf4f0;
+  border: 0.5px solid #c3ddd3;
 }
 @media (max-width: 355px) {
   .homeMast { min-height: 256px; padding-bottom: 28px; }

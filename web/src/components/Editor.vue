@@ -1,10 +1,12 @@
 <script setup>
 import { nextTick, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { ShieldCheck, QrCode, KeyRound, Clock3, UserRoundCheck, ImagePlus } from 'lucide-vue-next'
+import { ShieldCheck, QrCode, KeyRound, Clock3, UserRoundCheck, ImagePlus, Target, UserPlus } from 'lucide-vue-next'
 import { now, api, refresh, busy, admin, fencesOf, error, data, token, coverOf } from '../store'
 import LeaderPicker from './LeaderPicker.vue'
 import FenceEditor from './FenceEditor.vue'
+import AudiencePicker from './AudiencePicker.vue'
+import ParticipantImporter from './ParticipantImporter.vue'
 
 const props = defineProps({ initial: Object }),
   emit = defineEmits(['close'])
@@ -33,6 +35,9 @@ const form = reactive({
   notes: props.initial?.notes || '',
   attendance_mode: props.initial?.attendance_mode === 'qr' ? 'qr' : 'code',
   cover_url: props.initial?.cover_url || '',
+  audience_scope: props.initial?.audience_scope || 'all',
+  audience_targets: Array.isArray(props.initial?.audience_targets) ? [...props.initial.audience_targets] : [],
+  pre_enroll_accounts: [],
   leader_accounts: (props.initial?.leaders || []).map((s) => String(s?.account || '').trim()).filter(Boolean),
 })
 const uploadingCover = ref(false)
@@ -172,12 +177,14 @@ function openNow() {
   errors.signup_start = ''
 }
 
-const ERR_KEYS = ['title', 'campus', 'place', 'capacity', 'leader_accounts', 'start_at', 'end_at', 'signup_start', 'deadline', 'task', 'standard', 'notes', 'attendance_mode']
+const ERR_KEYS = ['title', 'campus', 'place', 'capacity', 'audience_targets', 'pre_enroll_accounts', 'leader_accounts', 'start_at', 'end_at', 'signup_start', 'deadline', 'task', 'standard', 'notes', 'attendance_mode']
 const errors = reactive({
   title: '',
   campus: '',
   place: '',
   capacity: '',
+  audience_targets: '',
+  pre_enroll_accounts: '',
   leader_accounts: '',
   start_at: '',
   end_at: '',
@@ -249,6 +256,14 @@ function validate(publish) {
     if (publish) fail('capacity', '名额需为 1–500 的整数')
   } else if (!Number.isInteger(cap) || cap < 0 || cap > 500 || (publish && cap < 1)) {
     fail('capacity', '名额需为 1–500 的整数')
+  }
+
+  // 1b. 发布对象与预设参加名单
+  if (form.audience_scope && form.audience_scope !== 'all' && !(form.audience_targets || []).length) {
+    if (publish) fail('audience_targets', '请至少选择一个发布对象')
+  }
+  if (form.pre_enroll_accounts.length > 0 && Number.isInteger(cap) && cap > 0 && form.pre_enroll_accounts.length > cap) {
+    fail('pre_enroll_accounts', `待导入名单 ${form.pre_enroll_accounts.length} 人超过当前名额 ${cap} 人，请先调大名额`)
   }
 
   // 2. 带队人
@@ -357,15 +372,31 @@ async function send(publish) {
     leader_accounts: [...new Set((form.leader_accounts || []).map((s) => String(s || '').trim()).filter(Boolean))],
     attendance_mode: form.attendance_mode,
     cover_url: String(form.cover_url || '').trim(),
+    audience_scope: form.audience_scope || 'all',
+    audience_targets: form.audience_scope === 'all' ? [] : form.audience_targets,
+    pre_enroll_accounts: form.pre_enroll_accounts.length ? [...form.pre_enroll_accounts] : undefined,
     fences: checked.payload,
     publish: !!publish,
   }
   if (editing) body.version = props.initial.version
   busy.value = true
   try {
-    await api('/activities' + (editing ? '/' + props.initial.id : ''), body, editing ? 'PATCH' : 'POST')
+    const res = await api('/activities' + (editing ? '/' + props.initial.id : ''), body, editing ? 'PATCH' : 'POST')
     await refresh()
-    if (!error.value) ElMessage.success(publish ? '活动已发布，学生端可见' : '草稿已保存')
+    if (!error.value) {
+      const imp = res?.import_result
+      if (imp) {
+        const okCnt = (imp.added?.length || 0) + (imp.upgraded_from_pending?.length || 0)
+        const skipCnt = (imp.not_found?.length || 0) + (imp.time_conflict?.length || 0) + (imp.is_leader?.length || 0)
+        ElMessage.success(
+          `${publish ? '活动已发布' : '草稿已保存'} · 导入名单成功 ${okCnt} 人` +
+            (skipCnt ? `（跳过 ${skipCnt} 人）` : '') +
+            ` · 剩余 ${imp.remaining} 席`,
+        )
+      } else {
+        ElMessage.success(publish ? '活动已发布，学生端可见' : '草稿已保存')
+      }
+    }
     emit('close')
   } catch (e) {
     await applyServerError(e)
@@ -456,7 +487,39 @@ async function send(publish) {
         </div>
       </section>
 
-      <!-- 2. 带队人 -->
+      <!-- 2. 发布对象与预设名单 -->
+      <section v-if="admin" class="edSec">
+        <div class="edSecHead">
+          <h4><Target :size="15" class="edSecIc" aria-hidden="true" />发布对象</h4>
+          <span class="edCount">{{ form.audience_scope === 'all' ? '全校可见' : `定向 · 已选 ${form.audience_targets.length} 项` }}</span>
+        </div>
+        <div id="ed-audience_targets">
+          <AudiencePicker
+            v-model:scope="form.audience_scope"
+            v-model:targets="form.audience_targets"
+            :error="errors.audience_targets"
+            @change="errors.audience_targets = ''"
+          />
+        </div>
+      </section>
+
+      <section v-if="admin" class="edSec">
+        <div class="edSecHead">
+          <h4><UserPlus :size="15" class="edSecIc" aria-hidden="true" />预设参加名单（选填）</h4>
+          <span class="edCount">{{ form.pre_enroll_accounts.length ? `已选 ${form.pre_enroll_accounts.length} 人` : '可跳过' }}</span>
+        </div>
+        <div id="ed-pre_enroll_accounts">
+          <ParticipantImporter
+            v-model="form.pre_enroll_accounts"
+            :capacity="Number(form.capacity) || 0"
+            @update:model-value="errors.pre_enroll_accounts = ''"
+            @raise-capacity="(n) => { form.capacity = n; errors.capacity = ''; errors.pre_enroll_accounts = '' }"
+          />
+          <p v-if="errors.pre_enroll_accounts" class="edModeErr" role="alert">{{ errors.pre_enroll_accounts }}</p>
+        </div>
+      </section>
+
+      <!-- 3. 带队人 -->
       <section class="edSec">
         <div class="edSecHead">
           <h4><UserRoundCheck :size="15" class="edSecIc" aria-hidden="true" />带队人</h4>

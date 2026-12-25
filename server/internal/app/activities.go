@@ -28,8 +28,11 @@ type activityInput struct {
 	GeoLng         *float64      `json:"geo_lng"`
 	GeoRadiusM     *int          `json:"geo_radius_m"`
 	Fences         *[]fenceInput `json:"fences"`
-	AttendanceMode *string       `json:"attendance_mode"`
-	CoverURL       *string       `json:"cover_url"`
+	AttendanceMode    *string           `json:"attendance_mode"`
+	CoverURL          *string           `json:"cover_url"`
+	AudienceScope     *string           `json:"audience_scope"`
+	AudienceTargets   *[]AudienceTarget `json:"audience_targets"`
+	PreEnrollAccounts *[]string         `json:"pre_enroll_accounts"`
 
 	// nulls 记录请求体中显式传 null 的键，
 	// 用于区分“未传（保持原值）”与“传 null/空串（清空）”，主要服务于草稿编辑。
@@ -90,6 +93,8 @@ type actFields struct {
 	GeoRadiusM                                  int
 	AttendanceMode                              string
 	CoverURL                                    string
+	AudienceScope                               string
+	AudienceTargets                             []AudienceTarget
 	Fences                                      []Fence
 	FenceErr                                    *APIError
 	FencesStrict                                bool // 本次请求显式提交了 fences 数组：名称长度等按 1–30 严格校验
@@ -99,7 +104,7 @@ func fieldsOf(a *ActivityRow) actFields {
 	return actFields{Title: a.Title, Campus: a.Campus, Place: a.Place, Task: a.Task, Standard: a.Standard, Notes: a.Notes,
 		Capacity: a.Capacity, SignupStart: a.SignupStart, StartAt: a.StartAt, EndAt: a.EndAt, Deadline: a.Deadline,
 		GeoLat: a.GeoLat, GeoLng: a.GeoLng, GeoRadiusM: a.GeoRadiusM, AttendanceMode: attendanceModeOf(a.AttendanceMode),
-		CoverURL: a.CoverURL, Fences: a.Fences}
+		CoverURL: a.CoverURL, AudienceScope: a.AudienceScope, AudienceTargets: a.AudienceTargets, Fences: a.Fences}
 }
 
 func parseTimeField(field string, p *string, loc *time.Location) (*time.Time, *APIError) {
@@ -156,6 +161,22 @@ func applyActInput(f *actFields, in *activityInput, loc *time.Location) *APIErro
 		f.CoverURL = u
 	} else if in.fieldNull("cover_url") {
 		f.CoverURL = ""
+	}
+	if in.AudienceScope != nil || in.AudienceTargets != nil {
+		sc := f.AudienceScope
+		if in.AudienceScope != nil {
+			sc = *in.AudienceScope
+		}
+		tgts := f.AudienceTargets
+		if in.AudienceTargets != nil {
+			tgts = *in.AudienceTargets
+		}
+		nsc, ntgts, aerr := normalizeAudience(sc, tgts)
+		if aerr != nil {
+			return aerr
+		}
+		f.AudienceScope = nsc
+		f.AudienceTargets = ntgts
 	}
 	if in.Capacity != nil {
 		f.Capacity = *in.Capacity
@@ -278,6 +299,9 @@ func validateDraft(f *actFields, term *Term, loc *time.Location) *APIError {
 	if aerr := validateAttendanceMode(f); aerr != nil {
 		return aerr
 	}
+	if f.AudienceScope != "" && f.AudienceScope != "all" && len(f.AudienceTargets) == 0 {
+		return errValidation("audience_targets", "请选择至少一个发布对象")
+	}
 	return nil
 }
 
@@ -344,6 +368,9 @@ func validatePublish(f *actFields, leaderCount int, now time.Time, term *Term, l
 	if aerr := validateAttendanceMode(f); aerr != nil {
 		return aerr
 	}
+	if f.AudienceScope != "" && f.AudienceScope != "all" && len(f.AudienceTargets) == 0 {
+		return errValidation("audience_targets", "请选择至少一个发布对象")
+	}
 	return nil
 }
 
@@ -361,7 +388,7 @@ func (a *App) createActivity(w *writeCtx) (any, error) {
 		return nil, err
 	}
 	id := newID("A")
-	f := &actFields{GeoRadiusM: DefaultGeoRadiusM, AttendanceMode: "code"}
+	f := &actFields{GeoRadiusM: DefaultGeoRadiusM, AttendanceMode: "code", AudienceScope: "all", AudienceTargets: []AudienceTarget{}}
 	if aerr := applyActInput(f, &in, a.Loc); aerr != nil {
 		return nil, aerr
 	}
@@ -394,9 +421,9 @@ func (a *App) createActivity(w *writeCtx) (any, error) {
 		status = "published"
 	}
 	now := w.now
-	_, err = w.tx.Exec(w.ctx(), `INSERT INTO activities(id,term_id,college_id,owner_id,title,campus,place,task,standard,notes,capacity,start_at,end_at,deadline,status,created_at,updated_at,version,geo_lat,geo_lng,geo_radius_m,attendance_mode,signup_start,cover_url)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$16,1,$17,$18,$19,$20,$21,$22)`,
-		id, term.ID, w.user.CollegeID, w.user.ID, f.Title, f.Campus, f.Place, f.Task, f.Standard, f.Notes, f.Capacity, f.StartAt, f.EndAt, f.Deadline, status, now, f.GeoLat, f.GeoLng, f.GeoRadiusM, f.AttendanceMode, f.SignupStart, f.CoverURL)
+	_, err = w.tx.Exec(w.ctx(), `INSERT INTO activities(id,term_id,college_id,owner_id,title,campus,place,task,standard,notes,capacity,start_at,end_at,deadline,status,created_at,updated_at,version,geo_lat,geo_lng,geo_radius_m,attendance_mode,signup_start,cover_url,audience_scope,audience_targets)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$16,1,$17,$18,$19,$20,$21,$22,$23,$24::jsonb)`,
+		id, term.ID, w.user.CollegeID, w.user.ID, f.Title, f.Campus, f.Place, f.Task, f.Standard, f.Notes, f.Capacity, f.StartAt, f.EndAt, f.Deadline, status, now, f.GeoLat, f.GeoLng, f.GeoRadiusM, f.AttendanceMode, f.SignupStart, f.CoverURL, f.AudienceScope, marshalAudienceTargets(f.AudienceTargets))
 	if err != nil {
 		return nil, err
 	}
@@ -411,7 +438,20 @@ func (a *App) createActivity(w *writeCtx) (any, error) {
 	if err := writeTeam(w, id, students); err != nil {
 		return nil, err
 	}
-	w.audit("activity_create", "activity", id, map[string]any{"status": status, "title": f.Title, "leaders": students, "fence_count": len(plan.Fences)})
+	var imported *importResult
+	activeCnt := 0
+	if in.PreEnrollAccounts != nil && len(*in.PreEnrollAccounts) > 0 {
+		createdAct, err := loadActivity(w.ctx(), w.tx, id)
+		if err != nil {
+			return nil, err
+		}
+		imported, err = a.importParticipantsTx(w, createdAct, *in.PreEnrollAccounts)
+		if err != nil {
+			return nil, err
+		}
+		activeCnt = imported.Count
+	}
+	w.audit("activity_create", "activity", id, map[string]any{"status": status, "title": f.Title, "leaders": students, "fence_count": len(plan.Fences), "audience_scope": f.AudienceScope})
 	if len(students) > 0 {
 		w.audit("activity_leader", "activity", id, map[string]any{"from": []string{}, "to": students, "added": students, "removed": []string{}})
 	}
@@ -419,7 +459,11 @@ func (a *App) createActivity(w *writeCtx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"ok": true, "id": id, "version": act.Version, "activity": buildActivityJSON(act, w.user, 0, 0, enrollmentView{}, now, a.Loc)}, nil
+	resp := map[string]any{"ok": true, "id": id, "version": act.Version, "activity": buildActivityJSON(act, w.user, activeCnt, 0, enrollmentView{}, now, a.Loc)}
+	if imported != nil {
+		resp["import_result"] = imported
+	}
+	return resp, nil
 }
 
 func floatPtrEqual(a, b *float64) bool {
@@ -517,6 +561,7 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 		return nil, errConflict("STALE_VERSION", "活动已被修改，请刷新后重试", map[string]any{"current_version": act.Version})
 	}
 	f := fieldsOf(act)
+	var draftImport *importResult
 	switch act.Status {
 	case "draft":
 		if aerr := applyActInput(&f, &in, a.Loc); aerr != nil {
@@ -549,8 +594,8 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 				return nil, aerr
 			}
 		}
-		_, err = w.tx.Exec(w.ctx(), `UPDATE activities SET title=$2,campus=$3,place=$4,task=$5,standard=$6,notes=$7,capacity=$8,start_at=$9,end_at=$10,deadline=$11,status=$12,updated_at=$13,version=version+1,geo_lat=$14,geo_lng=$15,geo_radius_m=$16,attendance_mode=$17,signup_start=$18,cover_url=$19 WHERE id=$1`,
-			id, f.Title, f.Campus, f.Place, f.Task, f.Standard, f.Notes, f.Capacity, f.StartAt, f.EndAt, f.Deadline, newStatus, w.now, f.GeoLat, f.GeoLng, f.GeoRadiusM, f.AttendanceMode, f.SignupStart, f.CoverURL)
+		_, err = w.tx.Exec(w.ctx(), `UPDATE activities SET title=$2,campus=$3,place=$4,task=$5,standard=$6,notes=$7,capacity=$8,start_at=$9,end_at=$10,deadline=$11,status=$12,updated_at=$13,version=version+1,geo_lat=$14,geo_lng=$15,geo_radius_m=$16,attendance_mode=$17,signup_start=$18,cover_url=$19,audience_scope=$20,audience_targets=$21::jsonb WHERE id=$1`,
+			id, f.Title, f.Campus, f.Place, f.Task, f.Standard, f.Notes, f.Capacity, f.StartAt, f.EndAt, f.Deadline, newStatus, w.now, f.GeoLat, f.GeoLng, f.GeoRadiusM, f.AttendanceMode, f.SignupStart, f.CoverURL, f.AudienceScope, marshalAudienceTargets(f.AudienceTargets))
 		if err != nil {
 			return nil, err
 		}
@@ -561,6 +606,16 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 		}
 		if err = writeTeam(w, id, students); err != nil {
 			return nil, err
+		}
+		if in.PreEnrollAccounts != nil && len(*in.PreEnrollAccounts) > 0 {
+			updAct, err := loadActivity(w.ctx(), w.tx, id)
+			if err != nil {
+				return nil, err
+			}
+			draftImport, err = a.importParticipantsTx(w, updAct, *in.PreEnrollAccounts)
+			if err != nil {
+				return nil, err
+			}
 		}
 		w.audit("activity_update", "activity", id, map[string]any{"status": newStatus, "leaders": students, "fence_count": len(plan.Fences), "fences_changed": plan.Changed})
 		if added, removed, changed := teamDiff(before, students); changed {
@@ -678,7 +733,11 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 	count, _ := activeEnrollmentCount(w.ctx(), w.tx, id)
 	pending, _ := pendingEnrollmentCount(w.ctx(), w.tx, id)
 	ev, _ := viewerEnrollmentView(w.ctx(), w.tx, id, w.user)
-	return map[string]any{"ok": true, "id": id, "version": updated.Version, "activity": buildActivityJSON(updated, w.user, count, pending, ev, w.now, a.Loc)}, nil
+	resp := map[string]any{"ok": true, "id": id, "version": updated.Version, "activity": buildActivityJSON(updated, w.user, count, pending, ev, w.now, a.Loc)}
+	if draftImport != nil {
+		resp["import_result"] = draftImport
+	}
+	return resp, nil
 }
 
 type actionInput struct {
@@ -970,6 +1029,16 @@ func (a *App) enrollment(w *writeCtx) (any, error) {
 	if *in.Active {
 		if act.isLeader(w.user.ID) {
 			return nil, errConflict("LEADER_CONFLICT", "本场由你带队，不能同时报名", nil)
+		}
+		// 发布对象校验：已有报名记录的学生保留原权限；新申请须匹配发布对象。
+		if noRow && act.AudienceScope != "" && act.AudienceScope != "all" {
+			info, err := loadStudentAudienceInfo(w.ctx(), w.tx, w.user.ID)
+			if err != nil {
+				return nil, err
+			}
+			if !matchesAudience(info, act) {
+				return nil, errForbidden("本场活动仅面向 " + formatAudienceSummary(act.AudienceScope, act.AudienceTargets) + " 开放")
+			}
 		}
 		// 幂等：已有待审或已通过，不新增行、不递增版本、不提示新成功；joined 仅 active 为真。
 		if state == "pending" || state == "active" {

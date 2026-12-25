@@ -147,6 +147,7 @@ watch(list, (v) => (pg.value = Math.min(pg.value, Math.max(1, Math.ceil(v.length
                         <template v-if="a.leader_name">· 带队 {{ a.leader_name }}</template>
                         <template v-else>· 待指派</template></small
                       >
+                      <em v-if="a.audience_scope && a.audience_scope !== 'all'" class="audMini">{{ a.audience_summary }}</em>
                     </div>
                   </div>
                 </td>
@@ -261,3 +262,17 @@ watch(list, (v) => (pg.value = Math.min(pg.value, Math.max(1, Math.ceil(v.length
     </div>
   </div>
 </template>
+<style scoped>
+.audMini {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  color: #0f5d46;
+  background: #e9f5f0;
+  border: 1px solid #c6dfd5;
+}
+</style>

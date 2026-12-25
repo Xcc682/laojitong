@@ -194,6 +194,21 @@ func (r *readCtx) activityFences() (any, error) {
 	if r.user.Role == "student" && act.Status == "draft" {
 		return nil, errNotFound("活动不存在")
 	}
+	if r.user.Role == "student" && act.AudienceScope != "" && act.AudienceScope != "all" && !act.isLeader(r.user.ID) {
+		var hasEnroll int
+		if err := r.tx.QueryRow(r.ctx(), `SELECT count(*) FROM enrollments WHERE activity_id=$1 AND student_id=$2`, act.ID, r.user.ID).Scan(&hasEnroll); err != nil {
+			return nil, err
+		}
+		if hasEnroll == 0 {
+			info, err := loadStudentAudienceInfo(r.ctx(), r.tx, r.user.ID)
+			if err != nil {
+				return nil, err
+			}
+			if !matchesAudience(info, act) {
+				return nil, errNotFound("活动不存在")
+			}
+		}
+	}
 	list := make([]map[string]any, 0, len(act.Fences))
 	for _, f := range activeFences(act) {
 		list = append(list, map[string]any{

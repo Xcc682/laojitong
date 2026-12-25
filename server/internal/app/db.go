@@ -365,6 +365,8 @@ ALTER TABLE activities ADD COLUMN IF NOT EXISTS attendance_mode text NOT NULL DE
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS cover_url text NOT NULL DEFAULT '';
 ALTER TABLE records ADD COLUMN IF NOT EXISTS evidence_images jsonb NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE cases ADD COLUMN IF NOT EXISTS evidence_images jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS audience_scope text NOT NULL DEFAULT 'all';
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS audience_targets jsonb NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS student_no text NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS major text NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS grade text NOT NULL DEFAULT '';
