@@ -309,10 +309,6 @@ onShow(() => {
         </button>
       </template>
     </view>
-
-    <view class="loginNote">
-      <text>学期满 480 分钟认定 0.50 学分</text>
-    </view>
   </view>
   <OptionSheet
     :open="collegeSheet"
@@ -603,12 +599,6 @@ onShow(() => {
   display: flex;
   justify-content: center;
   margin-top: 14px;
-}
-.loginNote {
-  margin-top: 18px;
-  text-align: center;
-  font-size: 12px;
-  color: #8b928d;
 }
 @media (prefers-reduced-motion: reduce) {
   .authLens,
