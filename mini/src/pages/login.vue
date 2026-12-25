@@ -9,6 +9,9 @@ import { login, registerStudent, busy, error, avatarOf } from '../service'
 
 // mode: 'login' | 'register' | 'demo'
 const mode = ref('login')
+const focused = ref('')
+
+// 登录表单
 const account = ref('')
 const password = ref('')
 
@@ -27,7 +30,7 @@ const demoOptions = [
   { id: 'stu2', label: '学生乙', desc: '苏明远 · 24会计1班' },
 ]
 
-// 莆田学院官方二级学院清单（配合 12 位学号解析绑定）
+// 莆田学院官方二级学院清单
 const ptuColleges = [
   '管理学院', '商学院', '数学与金融学院', '计算机与大数据学院',
   '人工智能学院', '机电与信息工程学院', '智能制造学院', '土木工程学院',
@@ -43,7 +46,7 @@ const studyTypes = {
   '4': '专升本',
 }
 
-// 实时按莆田学院官方 12 位学号规律解析：年份(4)+类型(1)+院系(2)+专业(2)+班级(1)+序号(2)
+// 实时按莆田学院学号规律解析：年份(4)+类型(1)+院系(2)+专业(2)+班级(1)+序号(2)
 const parsed = computed(() => {
   const s = String(stuNo.value || '').trim()
   if (!/^\d{12}$/.test(s)) return null
@@ -70,9 +73,8 @@ const parsed = computed(() => {
 
 const stuNoError = computed(() => {
   const s = String(stuNo.value || '').trim()
-  if (!s) return ''
-  if (s.length < 12) return ''
-  return parsed.value ? '' : '学号格式不符合莆田学院 12 位规则'
+  if (!s || s.length < 12) return ''
+  return parsed.value ? '' : '学号格式不正确'
 })
 
 const classPreview = computed(() => {
@@ -89,8 +91,25 @@ const canRegister = computed(() =>
   !busy.value,
 )
 
+const isUp = (key, val) => focused.value === key || String(val || '').length > 0
+
+function onFocus(key) {
+  focused.value = key
+}
+function onBlur(key) {
+  if (focused.value === key) focused.value = ''
+}
+function openCollegeSheet() {
+  focused.value = 'college'
+  collegeSheet.value = true
+}
+function closeCollegeSheet() {
+  collegeSheet.value = false
+  if (focused.value === 'college') focused.value = ''
+}
 function switchMode(next) {
   error.value = ''
+  focused.value = ''
   mode.value = next
 }
 
@@ -143,25 +162,25 @@ onShow(() => {
 
       <!-- 学号登录 -->
       <template v-if="mode === 'login'">
-        <view class="field">
-          <text class="fieldLbl">学号 / 账号</text>
+        <view class="flField" :class="{ focused: focused === 'account', floated: isUp('account', account) }">
+          <text class="flLabel">学号 / 账号</text>
           <input
             v-model="account"
-            class="fieldInput num"
+            class="flInput num"
             aria-label="学号或账号"
-            placeholder="请输入 12 位学号"
-            placeholder-class="placeholder"
+            @focus="onFocus('account')"
+            @blur="onBlur('account')"
           />
         </view>
-        <view class="field">
-          <text class="fieldLbl">密码</text>
+        <view class="flField" :class="{ focused: focused === 'password', floated: isUp('password', password) }">
+          <text class="flLabel">密码</text>
           <input
             v-model="password"
-            class="fieldInput"
+            class="flInput"
             aria-label="密码"
             password
-            placeholder="请输入登录密码"
-            placeholder-class="placeholder"
+            @focus="onFocus('password')"
+            @blur="onBlur('password')"
             @confirm="submitLogin"
           />
         </view>
@@ -179,18 +198,18 @@ onShow(() => {
         </view>
       </template>
 
-      <!-- 学生学号注册 -->
+      <!-- 学生注册 -->
       <template v-else-if="mode === 'register'">
-        <view class="field">
-          <text class="fieldLbl">12 位学号</text>
+        <view class="flField" :class="{ focused: focused === 'stuNo', floated: isUp('stuNo', stuNo) }">
+          <text class="flLabel">学号</text>
           <input
             v-model="stuNo"
             type="number"
             maxlength="12"
-            class="fieldInput num"
-            aria-label="12 位学号"
-            placeholder="如 202610803217"
-            placeholder-class="placeholder"
+            class="flInput num"
+            aria-label="学号"
+            @focus="onFocus('stuNo')"
+            @blur="onBlur('stuNo')"
           />
         </view>
         <view v-if="parsed" class="parsedBox fade-up">
@@ -204,45 +223,52 @@ onShow(() => {
         </view>
         <text v-else-if="stuNoError" class="fieldErr">{{ stuNoError }}</text>
 
-        <view class="field">
-          <text class="fieldLbl">姓名</text>
+        <view class="flField" :class="{ focused: focused === 'name', floated: isUp('name', realName) }">
+          <text class="flLabel">姓名</text>
           <input
             v-model="realName"
-            class="fieldInput"
+            class="flInput"
             maxlength="20"
-            placeholder="请输入真实姓名"
-            placeholder-class="placeholder"
+            aria-label="姓名"
+            @focus="onFocus('name')"
+            @blur="onBlur('name')"
           />
         </view>
-        <view class="field">
-          <text class="fieldLbl">所属学院</text>
-          <view class="fieldSelect" role="button" tabindex="0" @tap="collegeSheet = true">
-            <text :class="{ placeholder: !collegeName }">{{ collegeName || '点击选择学院' }}</text>
-            <UniIcons type="down" size="13" color="#6b7280" />
-          </view>
+        <view
+          class="flField flSelect"
+          :class="{ focused: focused === 'college', floated: isUp('college', collegeName) }"
+          role="button"
+          tabindex="0"
+          @tap="openCollegeSheet"
+        >
+          <text class="flLabel">所属学院</text>
+          <text class="flValue">{{ collegeName }}</text>
+          <UniIcons type="down" size="13" color="#6b7280" />
         </view>
-        <view class="field">
-          <text class="fieldLbl">专业</text>
+        <view class="flField" :class="{ focused: focused === 'major', floated: isUp('major', majorName) }">
+          <text class="flLabel">专业</text>
           <input
             v-model="majorName"
-            class="fieldInput"
+            class="flInput"
             maxlength="30"
-            placeholder="如 软件工程 / 会计学"
-            placeholder-class="placeholder"
+            aria-label="专业"
+            @focus="onFocus('major')"
+            @blur="onBlur('major')"
           />
         </view>
-        <view v-if="classPreview" class="bindPreview">
+        <view v-if="classPreview" class="bindPreview fade-up">
           <UniIcons type="checkmarkempty" size="13" color="#0f5d46" />
           <text>自动绑定班级：<text class="bindStrong">{{ classPreview }}</text></text>
         </view>
-        <view class="field">
-          <text class="fieldLbl">登录密码</text>
+        <view class="flField" :class="{ focused: focused === 'regPw', floated: isUp('regPw', regPassword) }">
+          <text class="flLabel">密码（至少 6 位）</text>
           <input
             v-model="regPassword"
-            class="fieldInput"
+            class="flInput"
             password
-            placeholder="至少 6 位"
-            placeholder-class="placeholder"
+            aria-label="密码"
+            @focus="onFocus('regPw')"
+            @blur="onBlur('regPw')"
           />
         </view>
         <view v-if="error" class="alert">{{ error }}</view>
@@ -295,20 +321,20 @@ onShow(() => {
     :options="ptuColleges"
     :value="collegeName"
     @select="(v) => (collegeName = v)"
-    @close="collegeSheet = false"
+    @close="closeCollegeSheet"
   />
   <AppSheet />
 </template>
 <style>
 .login {
   min-height: calc(100vh - var(--window-top, 0px));
-  padding: 0 16px calc(32px + env(safe-area-inset-bottom));
+  padding: 0 14px calc(32px + env(safe-area-inset-bottom));
   background: #f6f6f3;
 }
 .loginHero {
   position: relative;
-  margin: 0 -16px 4px;
-  padding: 46px 20px 30px;
+  margin: 0 -14px 4px;
+  padding: 46px 20px 28px;
   overflow: hidden;
   background: #f6f7f1;
 }
@@ -340,10 +366,6 @@ onShow(() => {
   align-items: flex-start;
   gap: 5px;
 }
-.brandMark {
-  width: 38px;
-  height: 38px;
-}
 .brandName {
   font-size: 30px;
   font-weight: 780;
@@ -357,7 +379,7 @@ onShow(() => {
   font-weight: 520;
 }
 .loginCard {
-  padding: 18px 16px 18px;
+  padding: 20px 16px 18px;
   border-radius: 20px;
 }
 .authSeg {
@@ -366,7 +388,7 @@ onShow(() => {
   padding: 3px;
   border-radius: 11px;
   background: #ebeae4;
-  margin-bottom: 16px;
+  margin-bottom: 20px;
 }
 .authTrack {
   position: absolute;
@@ -397,51 +419,89 @@ onShow(() => {
   font-weight: 700;
 }
 .demoHead {
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 .loginTitle {
   font-size: 17px;
   font-weight: 720;
   color: #102921;
 }
-.field {
-  margin-bottom: 12px;
+
+/* 浮动标签输入框（兼容微信原生 <input> 与 H5） */
+.flField {
+  position: relative;
+  margin-bottom: 18px;
+  height: 50px;
+  border-radius: 13px;
+  border: 1px solid #d7d7cf;
+  background: #ffffff;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
-.fieldLbl {
-  display: block;
-  margin-bottom: 5px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #374151;
+.flField.focused {
+  border-color: #0f5d46;
+  box-shadow: 0 0 0 3px rgba(15, 93, 70, 0.1);
 }
-.fieldInput,
-.fieldSelect {
-  width: 100%;
-  height: 44px;
-  padding: 0 13px;
-  border-radius: 12px;
-  border: 1px solid #deded6;
-  background: #fafaf7;
+.flLabel {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  padding: 0 5px;
+  margin-left: -5px;
   font-size: 15px;
+  line-height: 1.2;
+  color: #7c8681;
+  background: transparent;
+  pointer-events: none;
+  z-index: 2;
+  transform-origin: left center;
+  transform: translateY(-50%) scale(1);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 200ms ease,
+    background-color 200ms ease;
+}
+.flField.floated .flLabel {
+  transform: translateY(-33px) scale(0.8);
+  color: #5b6660;
+  font-weight: 600;
+  background: #ffffff;
+  border-radius: 4px;
+}
+.flField.focused .flLabel {
+  color: #0f5d46;
+}
+.flInput {
+  width: 100%;
+  height: 100%;
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  font-size: 15.5px;
   color: #102921;
 }
-.fieldInput:focus {
-  border-color: #0f5d46;
-  background: #ffffff;
-}
-.fieldSelect {
+.flSelect {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  padding: 0 14px;
+}
+.flValue {
+  flex: 1;
+  min-width: 0;
+  font-size: 15.5px;
+  color: #102921;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .fieldErr {
   display: block;
-  margin: -6px 0 10px 2px;
+  margin: -11px 0 14px 4px;
   font-size: 12px;
   color: #991b1b;
 }
 .parsedBox {
-  margin: -4px 0 12px;
+  margin: -6px 0 18px;
   padding: 10px 12px;
   border-radius: 12px;
   background: #edf5f1;
@@ -474,7 +534,7 @@ onShow(() => {
   display: flex;
   align-items: center;
   gap: 5px;
-  margin: -4px 0 12px 2px;
+  margin: -10px 0 16px 4px;
   font-size: 12px;
   color: #0f5d46;
 }
@@ -534,19 +594,24 @@ onShow(() => {
   border-color: #0f5d46;
 }
 .loginBtn {
-  margin-top: 6px;
-  height: 46px;
+  margin-top: 2px;
+  height: 48px;
   font-size: 15.5px;
 }
 .loginFoot {
   display: flex;
   justify-content: center;
-  margin-top: 12px;
+  margin-top: 14px;
 }
 .loginNote {
   margin-top: 18px;
   text-align: center;
   font-size: 12px;
   color: #8b928d;
+}
+@media (prefers-reduced-motion: reduce) {
+  .authLens,
+  .flField,
+  .flLabel { transition: none; }
 }
 </style>
