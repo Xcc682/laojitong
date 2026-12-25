@@ -1,22 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { Clock3, MapPin, ArrowRight, ChevronLeft, ChevronRight, Search, Check, BookOpen, Leaf, Sparkles, FolderArchive, Bike, Utensils, Users, Compass, CalendarDays } from 'lucide-vue-next'
-import { data, now, page, status, time, fmt, signupText, pending, activity, title, canAudit } from '../store'
-const catRules = [
-  [/图书|借阅|书架|阅览/, BookOpen, 'cat-amber'],
-  [/花圃|养护|绿化|植树|园艺/, Leaf, 'cat-pine'],
-  [/档案|整理|资料|室/, FolderArchive, 'cat-slate'],
-  [/单车|停车|车棚|自行车/, Bike, 'cat-sky'],
-  [/食堂|餐|厨|膳食/, Utensils, 'cat-rose'],
-  [/社区|清扫|清洁|环境|卫生|楼/, Sparkles, 'cat-sage'],
-  [/引导|秩序|文明|迎新|接待|志愿/, Users, 'cat-indigo'],
-  [/操场|跑道|运动|体育/, Compass, 'cat-pine'],
-]
-function catOf(a) {
-  const t = title(a) + ' ' + (a?.place || '')
-  for (const [re, icon, tone] of catRules) if (re.test(t)) return { icon, tone }
-  return { icon: CalendarDays, tone: 'cat-pine' }
-}
+import { Clock3, MapPin, ArrowRight, ChevronLeft, ChevronRight, Search, Check } from 'lucide-vue-next'
+import { data, now, page, status, time, fmt, signupText, pending, activity, title, coverOf, canAudit } from '../store'
 const kpis = computed(() => {
   const liveCount = all.value.filter(live).length
   const openCount = all.value.filter((a) => status(a) === '报名中').length
@@ -154,7 +139,7 @@ watch(list, (v) => (pg.value = Math.min(pg.value, Math.max(1, Math.ceil(v.length
               >
                 <td>
                   <div class="rowName">
-                    <b class="pic catTile" :class="catOf(a).tone"><component :is="catOf(a).icon" /></b>
+                    <b class="pic"><img :src="coverOf(a)" alt="" loading="lazy" /></b>
                     <div>
                       <strong>{{ title(a) || '未命名活动' }}</strong
                       ><small

@@ -91,21 +91,6 @@ const stateText = computed(() =>
 )
 const leaders = computed(() => db.activities.filter(a => a.leading))
 const capPct = (a) => Math.min(100, Math.round((100 * a.count) / Math.max(1, a.capacity)))
-const catRules = [
-  [/图书|借阅|书架|阅览/, 'paperplane', 'cat-amber'],
-  [/花圃|养护|绿化|植树|园艺/, 'star', 'cat-pine'],
-  [/档案|整理|资料|室/, 'folder-add', 'cat-slate'],
-  [/单车|停车|车棚|自行车/, 'navigate', 'cat-sky'],
-  [/食堂|餐|厨|膳食/, 'shop', 'cat-rose'],
-  [/社区|清扫|清洁|环境|卫生|楼/, 'home', 'cat-sage'],
-  [/引导|秩序|文明|迎新|接待|志愿/, 'staff', 'cat-indigo'],
-]
-const catToneColor = { 'cat-amber': '#9a5b13', 'cat-pine': '#0f5d46', 'cat-slate': '#475569', 'cat-sky': '#1d4ed8', 'cat-rose': '#9f1239', 'cat-sage': '#166534', 'cat-indigo': '#3730a3' }
-function catOf(a) {
-  const t = title(a) + ' ' + placeOf(a)
-  for (const [re, icon, cls] of catRules) if (re.test(t)) return { icon, cls, color: catToneColor[cls] }
-  return { icon: 'calendar', cls: 'cat-pine', color: '#0f5d46' }
-}
 const todo = (r) => ['returned', 'exception'].includes(r.status)
 const count = computed(() => db.records.filter(todo).length)
 const records = computed(() =>
@@ -373,8 +358,8 @@ function clearSearch() {
           role="button" tabindex="0" @tap="go('detail', a.id)"
         >
           <view class="actTop">
-            <view class="tile catTile" :class="catOf(a).cls">
-              <UniIcons :type="catOf(a).icon" size="24" :color="catOf(a).color" />
+            <view class="tile">
+              <image class="tileImg" :src="cover(a)" mode="aspectFill" />
             </view>
             <view class="grow">
               <view class="actHead">
@@ -449,9 +434,7 @@ function clearSearch() {
         role="button" tabindex="0" @tap="r.status === 'active' ? go('detail', r.activity_id) : go('record', r.id)"
       >
         <view class="recHead">
-          <view class="recThumb catTile" :class="catOf(activity(r.activity_id)).cls">
-            <UniIcons :type="catOf(activity(r.activity_id)).icon" size="22" :color="catOf(activity(r.activity_id)).color" />
-          </view>
+          <image class="recThumb" :src="cover(activity(r.activity_id))" mode="aspectFill" />
           <view class="grow">
             <view class="recTop">
               <text class="recTitle">{{ title(activity(r.activity_id)) }}</text>
