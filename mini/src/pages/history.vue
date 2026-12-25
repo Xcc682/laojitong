@@ -31,11 +31,10 @@ const loading = ref(true)
 const err = ref('')
 const items = ref([])
 const terms = ref([])
-const totalApproved = ref(0)
 const approvedCount = ref(0)
 
 const termOptions = computed(() => [
-  { value: '', label: '全部学期', hint: '汇总历年所有参与记录' },
+  { value: '', label: '全部学期', hint: '按学期分组展示全部记录' },
   ...terms.value.map((t) => ({
     value: t.id,
     label: termLabel(t),
@@ -49,150 +48,111 @@ const activeTermLabel = computed(() => {
   return hit ? termLabel(hit) : '全部学期'
 })
 
+// 每条记录只保留「一个状态胶囊」，彻底消除三处重复文案
 function classify(it) {
   const rs = it.record_status
   const es = it.enrollment_state
   const as = it.activity_status
   if (rs === 'approved') {
-    return {
-      cat: 'done',
-      pill: '+' + (it.minutes || 0) + ' 分钟',
-      sub: '已认定',
-      tone: 'pine',
-      stage: '已认定',
-    }
+    const span = it.in_at && it.out_at
+      ? `${fmt(it.in_at, 'HH:mm')}–${fmt(it.out_at, 'HH:mm')} · 已认定`
+      : '已认定'
+    return { cat: 'done', pill: '+' + (it.minutes || 0) + ' 分钟', tone: 'pine', note: span }
   }
   if (rs === 'returned' || rs === 'exception') {
     const miss = !it.in_at ? '缺签到' : !it.out_at ? '缺签退' : rs === 'returned' ? '待补充' : '异常'
-    return {
-      cat: 'todo',
-      pill: miss,
-      sub: '去核对 ›',
-      tone: !it.in_at ? 'red' : 'amber',
-      stage: '待处理',
-    }
+    const note = !it.in_at
+      ? '未采集记录 · 点击申请核对'
+      : !it.out_at
+        ? `签到 ${fmt(it.in_at, 'HH:mm')} · 点击申请核对`
+        : '点击补充核对材料'
+    return { cat: 'todo', pill: miss, tone: !it.in_at ? 'red' : 'amber', note, warn: true }
   }
   if (rs === 'submitted' || rs === 'verified' || rs === 'ready') {
-    return {
-      cat: 'pending',
-      pill: recStatusLabel[rs] || '审核中',
-      sub: '查看进度 ›',
-      tone: 'amber',
-      stage: '审核中',
-    }
+    const note = it.in_at
+      ? `签到 ${fmt(it.in_at, 'HH:mm')}${it.out_at ? ' · 已签退' : ' · 未签退'}`
+      : '核对申请已提交'
+    return { cat: 'pending', pill: recStatusLabel[rs] || '审核中', tone: 'amber', note }
   }
   if (rs === 'rejected') {
-    return {
-      cat: 'done',
-      pill: '未认定',
-      sub: '查看详情 ›',
-      tone: 'gray',
-      stage: '已结束',
-    }
+    return { cat: 'done', pill: '未认定', tone: 'gray', note: '未通过时长认定' }
   }
   if (rs === 'active' || es === 'active') {
     if (as === 'in') {
       return {
         cat: 'enrolled',
         pill: it.in_at ? '已签到' : '去签到',
-        sub: it.in_at ? '进行中' : '现场打卡 ›',
         tone: 'pine',
-        stage: '签到中',
+        note: it.in_at ? `签到 ${fmt(it.in_at, 'HH:mm')} · 进行中` : '现场打卡进行中',
+        live: !it.in_at,
       }
     }
     if (as === 'out') {
       return {
         cat: 'enrolled',
         pill: it.out_at ? '已签退' : '去签退',
-        sub: it.out_at ? '待核实' : '现场打卡 ›',
         tone: 'pine',
-        stage: '签退中',
+        note: it.out_at ? '签退完成 · 待确认时长' : `签到 ${fmt(it.in_at, 'HH:mm')} · 待签退`,
+        live: !it.out_at,
       }
     }
     return {
       cat: 'enrolled',
       pill: '已报名',
-      sub: as === 'published' ? '待开始' : '查看详情 ›',
       tone: 'pine',
-      stage: as === 'closed' ? '已结束' : '待开展',
+      note: it.owner_name ? `带队 ${it.owner_name} · 待开始` : '待活动开始',
     }
   }
   if (es === 'pending') {
-    return {
-      cat: 'pending',
-      pill: '审核中',
-      sub: '待带队审核',
-      tone: 'amber',
-      stage: '申请中',
-    }
+    return { cat: 'pending', pill: '待审核', tone: 'amber', note: '等待带队人审核报名' }
   }
   if (es === 'rejected') {
-    return {
-      cat: 'done',
-      pill: '未通过',
-      sub: '报名申请',
-      tone: 'red',
-      stage: '已结束',
-    }
+    return { cat: 'done', pill: '未通过', tone: 'red', note: '报名申请未通过' }
   }
   if (es === 'expired') {
-    return {
-      cat: 'done',
-      pill: '已失效',
-      sub: '开场未通过',
-      tone: 'gray',
-      stage: '已结束',
-    }
+    return { cat: 'done', pill: '已失效', tone: 'gray', note: '开场前未完成审核' }
   }
   if (es === 'cancelled' || as === 'cancelled') {
-    return {
-      cat: 'done',
-      pill: '已撤销',
-      sub: '活动取消',
-      tone: 'gray',
-      stage: '已撤销',
-    }
+    return { cat: 'done', pill: '已撤销', tone: 'gray', note: '活动已取消' }
   }
   return {
     cat: 'done',
     pill: it.enrollment_action === 'cancel' ? '已取消' : '已撤回',
-    sub: '查看活动',
     tone: 'gray',
-    stage: '已结束',
+    note: it.owner_name ? `带队 ${it.owner_name}` : '已退出报名',
   }
 }
 
-const enriched = computed(() =>
-  items.value.map((it) => {
-    const meta = classify(it)
-    return { ...it, _meta: meta }
-  }),
-)
+const enriched = computed(() => items.value.map((it) => ({ ...it, _m: classify(it) })))
 
 const filtered = computed(() => {
   const key = tabs[tab.value]?.key || 'all'
   if (key === 'all') return enriched.value
-  if (key === 'approved') return enriched.value.filter((x) => x.record_status === 'approved')
-  return enriched.value.filter((x) => x._meta.cat === key)
+  return enriched.value.filter((x) => x._m.cat === key)
 })
 
-const shortTermTag = (name) =>
-  termLabel({ name })
-    .replace(/(\d{4})-(\d{4})\s*学年/, (_, a, b) => a.slice(2) + '-' + b.slice(2) + ' ')
-    .trim()
+// 按学期分组，避免每张卡片反复印同一个学期标签
+const grouped = computed(() => {
+  const map = new Map()
+  for (const it of filtered.value) {
+    const k = it.term_id || it.term_name || 'default'
+    if (!map.has(k)) {
+      map.set(k, { key: k, label: termLabel({ name: it.term_name }), items: [] })
+    }
+    map.get(k).items.push(it)
+  }
+  return Array.from(map.values())
+})
 
 const tabCount = (key) => {
   if (key === 'all') return enriched.value.length
-  return enriched.value.filter((x) => x._meta.cat === key).length
+  return enriched.value.filter((x) => x._m.cat === key).length
 }
 
-const checkinLine = (it) => {
-  if (it.in_at && it.out_at) return `签到 ${fmt(it.in_at, 'MM-DD HH:mm')} · 已签退`
-  if (it.in_at) return `签到 ${fmt(it.in_at, 'MM-DD HH:mm')} · 未签退`
-  if (it.record_status === 'exception' || it.record_status === 'returned') return '签到：未采集记录'
-  if (it.enrollment_state === 'pending') return '报名：等待带队人审核'
-  if (it.enrollment_state === 'active') return '签到：待现场打卡'
-  return `地点：${it.campus || '紫霄中区'}`
+const metaLine = (it) => {
+  const dateStr = it.start_at ? fmt(it.start_at, 'M月D日 HH:mm') : '时间待定'
+  const zone = it.campus || ''
+  return zone ? `${dateStr} · ${zone}` : dateStr
 }
 
 async function load() {
@@ -203,7 +163,6 @@ async function load() {
     const res = await request('/my-history' + q)
     items.value = Array.isArray(res.items) ? res.items : []
     terms.value = Array.isArray(res.terms) ? res.terms : []
-    totalApproved.value = Number(res.total_approved_minutes || 0)
     approvedCount.value = Number(res.approved_count || 0)
   } catch (e) {
     err.value = e.message || '加载失败，请重试'
@@ -243,15 +202,12 @@ onPullDownRefresh(() => finishPullRefresh(load))
 </script>
 <template>
   <view class="wrap histPage">
-    <view class="histTop">
-      <view class="histSummary">
-        <text class="histTitle">参加历史</text>
-        <text class="histCount num">{{ items.length }} 项 · 已认 {{ approvedCount }} 场</text>
-      </view>
+    <view class="histBar">
+      <text class="histMeta num">共 {{ items.length }} 项 · 已认 {{ approvedCount }} 场</text>
       <view class="termPill" role="button" tabindex="0" @tap="termSheet = true">
-        <UniIcons type="calendar" size="13" color="#0f5d46" />
+        <UniIcons type="calendar" size="12" color="#0f5d46" />
         <text>{{ activeTermLabel }}</text>
-        <UniIcons type="down" size="11" color="#6b7280" />
+        <UniIcons type="down" size="10" color="#6b7280" />
       </view>
     </view>
 
@@ -277,39 +233,36 @@ onPullDownRefresh(() => finishPullRefresh(load))
     <view v-if="err" class="alert" role="button" tabindex="0" @tap="load">{{ err }} · 重试</view>
     <view v-if="loading" class="histLoader"><Sprout /></view>
 
-    <view v-else-if="filtered.length" class="histList fade-up">
-      <view
-        v-for="(it, idx) in filtered"
-        :key="it.enrollment_id"
-        class="card histCard"
-        :class="{ todo: it._meta.cat === 'todo' }"
-        :style="idx < 6 ? { animationDelay: idx * 28 + 'ms' } : null"
-        role="button"
-        tabindex="0"
-        hover-class="tapHighlight"
-        :hover-start-time="0"
-        @tap="openItem(it)"
-      >
-        <view class="histCardHead">
-          <text class="histWhen num">{{ fmt(it.start_at, 'YYYY-MM-DD HH:mm') }}</text>
-          <view class="histHeadRight">
-            <text v-if="!termId" class="histTermTag">{{ shortTermTag(it.term_name) }}</text>
-            <text class="histStage">{{ it._meta.stage }}</text>
-          </view>
+    <view v-else-if="grouped.length" class="histGroups fade-up">
+      <view v-for="g in grouped" :key="g.key" class="histGroup">
+        <view class="groupHead">
+          <text class="groupLabel">{{ g.label }}</text>
+          <text class="groupCount num">{{ g.items.length }} 项</text>
         </view>
-        <view class="histCardBody">
-          <image class="histCover" :src="cover(it)" mode="aspectFill" />
-          <view class="histInfo">
-            <text class="histName">{{ it.title }}</text>
-            <text class="histLine">发起：{{ it.owner_name || '学院组织' }}</text>
-            <text class="histLine">片区：{{ it.campus || '紫霄中区' }} · {{ it.place }}</text>
-            <text class="histLine num">{{ checkinLine(it) }}</text>
-          </view>
-          <view class="histActionCol">
-            <view class="histBadge" :class="'ht-' + it._meta.tone">
-              <text class="num">{{ it._meta.pill }}</text>
+        <view class="card groupList">
+          <view
+            v-for="(it, idx) in g.items"
+            :key="it.enrollment_id"
+            class="hRow"
+            :class="{ withSep: idx > 0, muted: it._m.tone === 'gray' }"
+            role="button"
+            tabindex="0"
+            hover-class="hRowHover"
+            :hover-start-time="0"
+            @tap="openItem(it)"
+          >
+            <image class="hCover" :src="cover(it)" mode="aspectFill" />
+            <view class="hBody">
+              <view class="hTop">
+                <text class="hTitle">{{ it.title }}</text>
+                <view class="hPill" :class="'hp-' + it._m.tone">
+                  <view v-if="it._m.live" class="hDot" aria-hidden="true"></view>
+                  <text class="num">{{ it._m.pill }}</text>
+                </view>
+              </view>
+              <text class="hSub num">{{ metaLine(it) }}</text>
+              <text class="hNote" :class="{ warn: it._m.warn }">{{ it._m.note }}</text>
             </view>
-            <text class="histSub">{{ it._meta.sub }}</text>
           </view>
         </view>
       </view>
@@ -320,69 +273,59 @@ onPullDownRefresh(() => finishPullRefresh(load))
       <text class="em-title">暂无相关记录</text>
       <text class="histEmptySub">换个分类或学期看看</text>
     </view>
-
-    <OptionSheet
-      :open="termSheet"
-      title="筛选学期"
-      subtitle="查看当前或往期归档的活动记录"
-      :options="termOptions"
-      :value="termId"
-      @select="selectTermFilter"
-      @close="termSheet = false"
-    />
   </view>
+  <OptionSheet
+    :open="termSheet"
+    title="筛选学期"
+    subtitle="查看当前或往期归档的活动记录"
+    :options="termOptions"
+    :value="termId"
+    @select="selectTermFilter"
+    @close="termSheet = false"
+  />
 </template>
 <style>
 .histPage {
-  padding-top: 10px;
-  padding-bottom: calc(28px + env(safe-area-inset-bottom));
+  padding-top: 8px;
+  padding-bottom: calc(32px + env(safe-area-inset-bottom));
 }
-.histTop {
+.histBar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
+  padding: 0 2px;
 }
-.histSummary {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.histTitle {
-  font-size: 20px;
-  font-weight: 760;
-  color: #102921;
-  letter-spacing: -0.3px;
-}
-.histCount {
-  font-size: 12px;
-  color: var(--muted);
+.histMeta {
+  font-size: 12.5px;
+  color: #6b7280;
+  font-weight: 500;
 }
 .termPill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 34px;
+  height: 30px;
   padding: 0 11px;
   border-radius: 999px;
   background: #ffffff;
-  border: 1px solid #e2e2da;
-  font-size: 12.5px;
-  font-weight: 620;
-  color: #1f2937;
-  box-shadow: 0 1px 4px rgba(16, 41, 33, 0.04);
+  border: 0.5px solid rgba(16, 41, 33, 0.1);
+  font-size: 12px;
+  font-weight: 600;
+  color: #102921;
+  box-shadow: 0 1px 2px rgba(16, 41, 33, 0.04);
 }
 .termPill:active {
-  opacity: 0.76;
+  opacity: 0.72;
 }
 .histTabs {
   position: relative;
   display: flex;
   padding: 3px;
-  border-radius: 12px;
+  border-radius: 11px;
   background: #ebeae4;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 .histTrack {
   position: absolute;
@@ -395,16 +338,16 @@ onPullDownRefresh(() => finishPullRefresh(load))
 .histLens {
   width: 20%;
   height: 100%;
-  border-radius: 9px;
+  border-radius: 8px;
   background: #ffffff;
-  box-shadow: 0 1px 4px rgba(16, 41, 33, 0.09);
+  box-shadow: 0 1px 3px rgba(16, 41, 33, 0.08);
   transition: transform 260ms cubic-bezier(0.28, 1.12, 0.36, 1);
 }
 .histTab {
   position: relative;
   flex: 1;
   min-width: 0;
-  height: 34px;
+  height: 32px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -427,127 +370,135 @@ onPullDownRefresh(() => finishPullRefresh(load))
   display: flex;
   justify-content: center;
 }
-.histCard {
-  padding: 12px 14px 14px;
-  margin-bottom: 10px;
-  border-radius: 16px;
+.histGroup + .histGroup {
+  margin-top: 16px;
 }
-.card.histCard + .card.histCard {
-  margin-top: 0;
-}
-.histCard.todo {
-  background: #fffdf7;
-  border-color: #f0dfbf;
-}
-.histCardHead {
+.groupHead {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 10px;
-  margin-bottom: 10px;
-  border-bottom: 1px solid #f0efe9;
+  padding: 0 4px 7px;
 }
-.histWhen {
-  font-size: 12px;
-  color: #6b7280;
-  font-weight: 540;
+.groupLabel {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: #4b5563;
+  letter-spacing: 0.01em;
 }
-.histHeadRight {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.histTermTag {
-  font-size: 10px;
-  color: #5b6962;
-  background: #f1f0ea;
-  padding: 2px 7px;
-  border-radius: 99px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.histStage {
+.groupCount {
   font-size: 11.5px;
-  color: #6b7280;
-  font-weight: 600;
+  color: #8f9690;
 }
-.histCardBody {
+.card.groupList {
+  padding: 0 14px;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.hRow {
   display: flex;
   align-items: center;
   gap: 12px;
+  padding: 13px 0;
+  transition: opacity 0.14s ease;
 }
-.histCover {
-  width: 66px;
-  height: 66px;
-  border-radius: 12px;
+.hRow.withSep {
+  border-top: 1px solid #f1f0ea;
+}
+.hRowHover {
+  opacity: 0.68;
+}
+.hRow.muted .hCover {
+  filter: grayscale(0.32) opacity(0.84);
+}
+.hRow.muted .hTitle {
+  color: #4b5563;
+}
+.hCover {
+  width: 64px;
+  height: 64px;
+  border-radius: 11px;
   flex-shrink: 0;
-  background: #eff0ec;
-  border: 1px solid #ecebe5;
+  background: #f0efe9;
+  border: 0.5px solid rgba(16, 41, 33, 0.06);
 }
-.histInfo {
+.hBody {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
-.histName {
+.hTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hTitle {
+  flex: 1;
+  min-width: 0;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 680;
   color: #102921;
-  line-height: 1.32;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  line-height: 1.3;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.histLine {
+.hPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
   font-size: 11.5px;
+  font-weight: 680;
+  line-height: 1.15;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.hDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #0f5d46;
+}
+.hp-pine {
+  background: #edf5f1;
+  color: #0f5d46;
+}
+.hp-amber {
+  background: #fef5e7;
+  color: #92400e;
+}
+.hp-red {
+  background: #fdeeee;
+  color: #991b1b;
+}
+.hp-gray {
+  background: #f2f2ee;
   color: #6b7280;
-  line-height: 1.35;
+  font-weight: 560;
+}
+.hSub {
+  font-size: 12px;
+  color: #6b7280;
+  line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.histActionCol {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 5px;
-  flex-shrink: 0;
-}
-.histBadge {
-  padding: 5px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.1;
+.hNote {
+  font-size: 11.5px;
+  color: #8b928d;
+  line-height: 1.3;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.ht-pine {
-  background: #edf5f1;
-  color: #0f5d46;
-  border: 1px solid rgba(15, 93, 70, 0.14);
-}
-.ht-amber {
-  background: #fef5e7;
-  color: #92400e;
-  border: 1px solid #f2dec0;
-}
-.ht-red {
-  background: #fdeeee;
-  color: #991b1b;
-  border: 1px solid #f3d0d0;
-}
-.ht-gray {
-  background: #f2f2ee;
-  color: #6b7280;
-}
-.histSub {
-  font-size: 11px;
-  color: #6b7280;
-  white-space: nowrap;
+.hNote.warn {
+  color: #9a5b13;
+  font-weight: 540;
 }
 .histEmpty {
   padding: 56px 16px;
