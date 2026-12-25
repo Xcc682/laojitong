@@ -521,7 +521,7 @@ export function logout() {
 export function request(path, body, method = body ? 'POST' : 'GET') {
   return new Promise((resolve, reject) => {
     const token = getToken()
-    if (body && path !== '/sessions' && (!db.user || token !== stateToken))
+    if (body && path !== '/sessions' && path !== '/auth/register' && (!db.user || token !== stateToken))
       return reject(Error('账号已切换，请重新打开页面'))
     const header = { 'content-type': 'application/json', Authorization: 'Bearer ' + token, 'X-Device-Id': deviceId() }
     if (body) header['Idempotency-Key'] = Date.now() + '-' + Math.random().toString(36).slice(2)
@@ -533,7 +533,7 @@ export function request(path, body, method = body ? 'POST' : 'GET') {
         header,
         timeout: 10000,
         success: (res) => {
-          if (res.statusCode === 401 && path !== '/sessions' && token === getToken()) logout()
+          if (res.statusCode === 401 && path !== '/sessions' && path !== '/auth/register' && token === getToken()) logout()
           if (res.statusCode >= 200 && res.statusCode < 300 && typeof res.data === 'object' && res.data)
             return resolve(res.data)
           const err = Error(res.data?.message || '请求失败，请刷新后重试')

@@ -94,6 +94,7 @@ const canRegister = computed(() =>
 const isUp = (key, val) => focused.value === key || String(val || '').length > 0
 
 function onFocus(key) {
+  if (focused.value === key) return
   focused.value = key
 }
 function onBlur(key) {
@@ -423,7 +424,7 @@ onShow(() => {
   color: #102921;
 }
 
-/* 浮动标签输入框（兼容微信原生 <input> 与 H5） */
+/* 纯 GPU transform 浮动标签（无 box-shadow/background 动画重绘，iOS 微信丝滑 60/120fps） */
 .flField {
   position: relative;
   margin-bottom: 18px;
@@ -431,11 +432,10 @@ onShow(() => {
   border-radius: 13px;
   border: 1px solid #d7d7cf;
   background: #ffffff;
-  transition: border-color 130ms ease, box-shadow 130ms ease;
+  transition: border-color 140ms ease;
 }
 .flField.focused {
   border-color: #0f5d46;
-  box-shadow: 0 0 0 3px rgba(15, 93, 70, 0.1);
 }
 .flLabel {
   position: absolute;
@@ -446,23 +446,19 @@ onShow(() => {
   font-size: 15px;
   line-height: 1.2;
   color: #7c8681;
-  background: transparent;
+  background: #ffffff;
   pointer-events: none;
   z-index: 2;
   will-change: transform;
+  backface-visibility: hidden;
   transform-origin: left center;
-  transform: translateY(-50%) scale(1);
-  transition:
-    transform 150ms cubic-bezier(0.2, 0.9, 0.25, 1),
-    color 120ms ease,
-    background-color 120ms ease;
+  transform: translate3d(0, -50%, 0) scale(1);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms ease;
 }
 .flField.floated .flLabel {
-  transform: translateY(-33px) scale(0.8);
+  transform: translate3d(0, -33px, 0) scale(0.8);
   color: #5b6660;
   font-weight: 600;
-  background: #ffffff;
-  border-radius: 4px;
 }
 .flField.focused .flLabel {
   color: #0f5d46;
