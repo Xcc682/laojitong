@@ -1,14 +1,24 @@
 // 学生端 H5 搜索反馈回归：输入停顿期间显示「正在搜索…」加载态，随后结果淡入；
 // 搜索框不再放「清除」按钮（直接删空输入即可恢复）；筛选切换也会触发结果进场动画。
-// 用法：node qa/search-feedback.mjs
+// 用法：QA_PORT=19276 node qa/search-feedback.mjs（独立 QA 库；H5 默认取 LJT_MINI_URL 或 5187）
 import assert from 'node:assert/strict'
 import { chromium } from '../web/node_modules/playwright/index.mjs'
+
+const API = 'http://127.0.0.1:' + (process.env.QA_PORT || '19276') + '/api/v1'
+const H5 = process.env.LJT_MINI_URL || 'http://127.0.0.1:5187'
+async function routeApi(p) {
+  await p.route('**/api/v1/**', async (route) => {
+    const response = await route.fetch({ url: route.request().url().replace(/^.*\/api\/v1/, API) })
+    await route.fulfill({ response })
+  })
+}
 
 const browser = await chromium.launch({ channel: 'chrome' })
 const errors = []
 const p = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 1 })
 p.setDefaultTimeout(8000)
 p.on('pageerror', (e) => errors.push(e.message))
+await routeApi(p)
 async function checkHome() {
   await p.locator('.act').first().waitFor()
   const boxes = await p.evaluate(() => ['.hero','.search','.chips','.resultList .act'].map(selector => {
@@ -29,7 +39,7 @@ try {
     await route.continue()
   },{times:1})
   await p.addInitScript(() => (sessionStorage.signedOut = '1'))
-  await p.goto('http://127.0.0.1:5187')
+  await p.goto(H5)
   await p.getByText('进入劳纪通', { exact: true }).click()
   try {
     await p.locator('.homeLoader').waitFor()
@@ -103,7 +113,8 @@ try {
   reduce.setDefaultTimeout(8000)
   reduce.on('pageerror', (e) => errors.push(e.message))
   await reduce.addInitScript(() => (sessionStorage.signedOut = '1'))
-  await reduce.goto('http://127.0.0.1:5187')
+  await routeApi(reduce)
+  await reduce.goto(H5)
   await reduce.getByText('进入劳纪通', { exact: true }).click()
   await reduce.locator('.act').first().waitFor()
   await reduce.locator('.search input').fill('校园')

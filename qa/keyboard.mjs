@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 const port=process.env.QA_PORT
 assert.match(port,/^192(7[6-9]|80)$/)
 const api='http://127.0.0.1:'+port+'/api/v1'
+const H5=process.env.LJT_MINI_URL||'http://127.0.0.1:5187'
 for(const engine of [chromium,webkit]){
  const b=await engine.launch(engine===chromium?{channel:'chrome'}:{})
  const p=await b.newPage({viewport:{width:320,height:568},reducedMotion:'reduce'})
@@ -22,7 +23,7 @@ for(const engine of [chromium,webkit]){
      if(url.endsWith('/state') && ++states===1)await new Promise(done=>setTimeout(done,5200))
      await r.fulfill({response:await r.fetch({url})})
    })
-   await p.goto('http://127.0.0.1:5187')
+   await p.goto(H5)
    await p.locator('.account').first().waitFor()
    await press('Tab'); await focused('.account')
    await press('Tab');await press('Space')

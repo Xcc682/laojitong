@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 const port=process.env.QA_PORT
 assert.match(port,/^192(7[6-9]|80)$/)
 const api='http://127.0.0.1:'+port+'/api/v1', act='/activities/A-LIVE1'
+const H5 = process.env.LJT_MINI_URL || 'http://127.0.0.1:5187'
 const engine=process.argv[2]||'chromium'
 const baseline=process.argv.includes('--before')
 const out='output/playwright/recovery/'+engine+(baseline?'-before':'')
@@ -41,20 +42,22 @@ try{
    }}})
  })
  await p.route('**/api/v1/**',async r=>{
-   const url=r.request().url().replace(/^.*\/api\/v1/,api)
-   if(url.endsWith('/state') && offline){blocked++;return r.abort('failed')}
-   if(url.endsWith('/attendance')){
-     writes.push(r.request().postDataJSON().kind)
-     offline=true
-     if(fail==='before')return r.abort('failed')
-     const res=await r.fetch({url})
-     accepted=await res.json()
-     if(fail==='after')return r.abort('failed')
-     return r.fulfill({response:res})
-   }
-   await r.fulfill({response:await r.fetch({url})})
+   try{
+     const url=r.request().url().replace(/^.*\/api\/v1/,api)
+     if(url.endsWith('/state') && offline){blocked++;return await r.abort('failed')}
+     if(url.endsWith('/attendance')){
+       writes.push(r.request().postDataJSON().kind)
+       offline=true
+       if(fail==='before')return await r.abort('failed')
+       const res=await r.fetch({url})
+       accepted=await res.json()
+       if(fail==='after')return await r.abort('failed')
+       return await r.fulfill({response:res})
+     }
+     await r.fulfill({response:await r.fetch({url})})
+   }catch(e){ if(!/Target closed|context disposed|Request context disposed|aborted/i.test(String(e?.message||e)))throw e }
  })
- await p.goto('http://127.0.0.1:5187')
+ await p.goto(H5)
  await p.getByText('进入劳纪通',{exact:true}).click()
  await p.locator('.dockItem').nth(1).click()
  await input.waitFor()
@@ -79,8 +82,15 @@ try{
  await shot('denied')
  await p.evaluate(()=>window.denied=false)
  if(!baseline){
-   fail='before'
+   // P0D：越界/拒绝面板的“重新定位”只刷新定位，不自动提交；恢复授权后保留现场码，再由用户确认提交。
    await p.locator('.geoBtnPrimary').click()
+   await p.locator('.geoNotice').waitFor({state:'detached',timeout:8000})
+   await input.waitFor()
+   assert.equal(writes.length,0,'重新定位本身不得提交考勤')
+   const entered=await input.inputValue()
+   assert.match(entered,/^\d{6}$/,'重新定位后应保留已输入的现场码: '+entered)
+   fail='before'
+   await p.locator('.submitAttendance').click()
    await p.locator('.pendingResult').waitFor()
    assert.equal(await p.locator('.submitAttendance').count(),0)
    assert.ok(!(await row()).in_at)
@@ -111,7 +121,7 @@ try{
        const url=r.request().url().replace(/^.*\/api\/v1/,api)
        await r.fulfill({response:await r.fetch({url})})
      })
-     await other.goto('http://127.0.0.1:5187/#/pages/login')
+     await other.goto(H5+'/#/pages/login')
      await other.locator('.account').first().waitFor({timeout:9000})
      await other.getByText('学生乙',{exact:true}).click()
      await other.getByText('进入劳纪通',{exact:true}).click()
@@ -122,7 +132,7 @@ try{
      await p.waitForURL(/#\/$/,{timeout:9000})
      assert.equal(await p.locator('.geoPass,.pendingResult,.codeEntry').count(),0)
      await other.close()
-     await p.goto('http://127.0.0.1:5187/#/pages/login')
+     await p.goto(H5+'/#/pages/login')
      await p.getByText('学生甲',{exact:true}).click()
      offline=false
      await p.getByText('进入劳纪通',{exact:true}).click()
@@ -164,5 +174,5 @@ try{
  await shot('synced')
  assert.deepEqual(errors,[])
  console.log({engine,writes,blocked,record:actual.id,in_at:actual.in_at,out_at:end.out_at})
-}catch(e){console.log(await p.locator('body').innerText(),errors,writes,accepted?.message);await shot('failure');throw e}
+}catch(e){console.log('FAIL',e&&e.stack||e);console.log(await p.locator('body').innerText(),errors,writes,accepted?.message);await shot('failure');throw e}
 finally{await b.close()}

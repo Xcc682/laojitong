@@ -5,6 +5,8 @@ import fs from 'node:fs'
 const port = process.env.QA_PORT || '19280'
 assert.match(port,/^192(7[6-9]|80)$/)
 const api = 'http://127.0.0.1:'+port+'/api/v1'
+const WEB = process.env.QA_WEB || 'http://127.0.0.1:5186'
+const H5 = process.env.LJT_MINI_URL || 'http://127.0.0.1:5187'
 const dir = 'output/playwright/hig-'+(process.argv[2] || 'current')
 fs.mkdirSync(dir,{recursive:true})
 const browser = await chromium.launch({channel:'chrome'})
@@ -16,7 +18,7 @@ async function open(mobile, account) {
  p.on('pageerror',e=>errors.push(e.message))
  await p.addInitScript(()=>sessionStorage.signedOut='1')
  await p.route('**/api/v1/**',async r=>r.fulfill({response:await r.fetch({url:r.request().url().replace(/^.*\/api\/v1/,api)})}))
- await p.goto('http://127.0.0.1:'+(mobile?5187:5186))
+ await p.goto(mobile?H5:WEB)
  if(mobile) await click(p,account)
  return p
 }
@@ -45,12 +47,23 @@ async function shot(p,name,widths=[320,390,1280]){
     else assert.match(info.dock[3],/blur/)
   }
   if(name==='pin'){
-    const rect=await p.locator('.visitSheet').boundingBox()
-    assert.ok(Math.abs(rect.x + rect.width/2-width/2)<2)
-    assert.ok(Math.abs(rect.y + rect.height/2-(height+44)/2)<4)
-    if(await p.locator('.yourLocation').count()){
-      const marker=await p.locator('.yourLocation').boundingBox()
-      assert.ok(marker && marker.y>100 && marker.y+marker.height<rect.y,'位置点必须露出')
+    // P0D：地图从导航栏下沿铺满窗口，卡片在可用区域（导航栏下沿至底栏上沿）居中。
+    const geo=await p.evaluate(()=>{
+      const s=document.querySelector('.visitSheet')?.getBoundingClientRect()
+      const map=document.querySelector('.mapLayer')?.getBoundingClientRect()
+      const dock=[...document.querySelectorAll('.glassDock')].map(e=>e.getBoundingClientRect()).find(b=>b.width>0&&b.top<innerHeight)
+      return s&&{rect:{x:s.x,y:s.y,w:s.width,h:s.height,bottom:s.bottom},top:map?map.top:0,bottom:dock?dock.top:innerHeight}
+    })
+    assert.ok(geo,'未找到签到卡片')
+    assert.ok(Math.abs(geo.rect.x + geo.rect.w/2-width/2)<2,'签到卡片横向不居中')
+    const want=(geo.top+geo.bottom)/2
+    assert.ok(Math.abs(geo.rect.y + geo.rect.h/2-want)<4,`签到卡片未在可用区域居中 center=${(geo.rect.y+geo.rect.h/2).toFixed(1)} want=${want.toFixed(1)}`)
+    assert.ok(geo.rect.y>=geo.top-1 && geo.rect.bottom<=geo.bottom+1,'签到卡片越出可用区域')
+    const markerLoc=p.locator('.siteCanvas .yourLocation:visible').first()
+    if(await markerLoc.count()){
+      const marker=await markerLoc.boundingBox()
+      // P0D 地图铺满后标记点在可用区域内、位于卡片上沿附近（允许 6px 内的圆角/描边重叠），不得被卡片整体遮住。
+      assert.ok(marker && marker.y>geo.top && marker.y+marker.height<=geo.rect.y+6,'位置点必须露出 marker='+JSON.stringify(marker)+' sheetTop='+geo.rect.y)
     }
   }
   if(name==='settings'||name==='preview'){

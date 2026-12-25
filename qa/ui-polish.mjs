@@ -2,6 +2,9 @@ import {chromium} from '../web/node_modules/playwright/index.mjs'
 import assert from 'node:assert/strict'
 const browser=await chromium.launch({channel:'chrome'})
 const site=process.env.LJT_UI_HOST || '127.0.0.1'
+const API='http://127.0.0.1:'+(process.env.QA_PORT||'19276')+'/api/v1'
+const WEB=process.env.QA_WEB||('http://'+site+':5186')
+const H5=process.env.LJT_MINI_URL||('http://'+site+':5187')
 const errors=[]
 const text=(p,t)=>p.getByText(t,{exact:true}).filter({visible:true}).first()
 const click=async(p,t)=>text(p,t).click()
@@ -9,8 +12,9 @@ const open=async(width,port)=>{
  const p=await browser.newPage({viewport:{width,height:width>500?900:844},deviceScaleFactor:1})
  p.setDefaultTimeout(6500)
  p.on('pageerror',e=>errors.push(e.message))
+ await p.route('**/api/v1/**',async r=>r.fulfill({response:await r.fetch({url:r.request().url().replace(/^.*\/api\/v1/,API)})}))
  await p.addInitScript(()=>sessionStorage.signedOut='1')
- await p.goto('http://'+site+':'+port)
+ await p.goto(port===5186?WEB:H5)
  return p
 }
 async function snap(p,name){

@@ -5,6 +5,8 @@ const port=process.env.QA_PORT || '19280'
 assert.match(port,/^192(7[6-9]|80)$/)
 const host=process.env.LJT_UI_HOST||'127.0.0.1'
 const api='http://127.0.0.1:'+port+'/api/v1'
+const WEB=process.env.QA_WEB||('http://'+host+':5186')
+const H5=process.env.LJT_MINI_URL||('http://'+host+':5187')
 const b=await chromium.launch({channel:'chrome'})
 const errors=[]
 async function page(mini){
@@ -16,7 +18,7 @@ async function page(mini){
   const response=await route.fetch({url:route.request().url().replace(/^.*\/api\/v1/,api)})
   await route.fulfill({response})
  })
- await p.goto('http://'+host+':'+(mini?5187:5186))
+ await p.goto(mini?H5:WEB)
  return p
 }
 async function click(p,t){await p.getByText(t,{exact:true}).filter({visible:true}).first().click()}

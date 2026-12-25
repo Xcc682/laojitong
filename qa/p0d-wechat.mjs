@@ -234,13 +234,13 @@ try {
   // 2c 下拉后立即切页：隐藏/完成/返回都有清理，且不再残留
   await mp.evaluate(() => { globalThis.__pullLog = []; globalThis.__pullT0 = Date.now(); globalThis.__delayPull = 2000; wx.startPullDownRefresh() })
   await sleep(320)
-  await navigateTo('/pages/detail?id=A-101')
+  const navDetail = await navigateTo('/pages/detail?id=A-101')
   await sleep(3000)
   log = await pullLog()
   p0 = pullOnly(log)
   assert.ok(p0.some((x) => x.e === 'stopPullDownRefresh'), '切页后应结束本页下拉刷新: ' + JSON.stringify(p0))
-  const afterSwitch = { log: p0, route: await route() }
-  assert.ok(afterSwitch.route === 'pages/home>pages/detail')
+  const afterSwitch = { log: p0, route: await route(), nav: navDetail }
+  assert.ok(afterSwitch.route === 'pages/home>pages/detail', '切页后页面栈异常: ' + JSON.stringify(afterSwitch))
   await navigateBack(1)
   await sleep(1100)
   log = await pullLog()

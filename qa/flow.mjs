@@ -1,8 +1,12 @@
 // 使用独立验收库。会创建活动并改变 stu2 的模拟时长，请勿连接演示库。
+// 2026-12-25 迁移：管理端走 admin 工作台（admin/demo123），保留旧 host/audit 角色 API 兼容核对；
+// 新建活动必填四时间、带队人与围栏；学生“申请报名”后由本场带队学生真实打开 H5「我的 → 我的活动 → 报名审核」点击通过。
 import { chromium } from '../web/node_modules/playwright/index.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 const url = 'http://127.0.0.1:' + (process.env.QA_PORT || '19276') + '/api/v1'
+const WEB = process.env.QA_WEB || 'http://127.0.0.1:5186'
+const H5 = process.env.LJT_MINI_URL || 'http://127.0.0.1:5187'
 const print = (...a) => console.log(new Date().toLocaleTimeString(), ...a)
 const headers = (token) => ({
   'Content-Type': 'application/json',
@@ -56,7 +60,7 @@ async function client(role) {
     await r.fulfill({ response })
   })
   await p.addInitScript(() => sessionStorage.setItem('signedOut', '1'))
-  await p.goto('http://127.0.0.1:' + (student ? '5187' : '5186'))
+  await p.goto(student ? H5 : WEB)
   if (student) await click(p, { stu1: '学生甲', stu2: '学生乙' }[role])
   await click(p, student ? '进入劳纪通' : '进入工作台')
   if (role === 'audit') await click(p,'认定审核')
@@ -66,6 +70,56 @@ async function client(role) {
     .waitFor()
   print('登录', role)
   return p
+}
+// 旧角色兼容回归：旧 host 仅见本人活动，旧 audit 仍可本院审核/导出；完整管理流程由 admin 工作台完成。
+async function legacyCompat() {
+  const hostTok = await sign('host'), auditTok = await sign('audit')
+  const hs = await state(hostTok)
+  assert.equal(hs.user.role, 'host')
+  assert.ok(hs.activities.some((a) => a.id === 'A-LIVE1'), '旧 host 仍可见本人活动')
+  const as = await state(auditTok)
+  assert.equal(as.user.role, 'audit')
+  assert.ok(as.activities.length >= 10, '旧 audit 仍可读本院活动')
+  const rep = await fetch(url + '/reports/terms', { headers: headers(auditTok) })
+  assert.equal(rep.status, 200, '旧 audit 仍可导出本院学期汇总')
+  await rep.text()
+  const repHost = await fetch(url + '/reports/terms', { headers: headers(hostTok) })
+  assert.equal(repHost.status, 403, '旧 host 权限不扩大')
+  await repHost.text()
+  print('旧角色兼容：host/audit 权限边界保持，管理端全流程使用 admin 工作台')
+}
+// 带队学生真实打开 H5「我的 → 我的活动 → 报名审核」并点击通过（非管理端接口模拟）。
+async function leaderApprove(account, title, studentName) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const lp = await ctx.newPage()
+  lp.setDefaultTimeout(9000)
+  lp.on('pageerror', (e) => { errors.push(e.message); print('leader pageerror', e.message) })
+  await lp.route('**/api/v1/**', async (r) => {
+    const response = await r.fetch({ url: r.request().url().replace(/^.*\/api\/v1/, url) })
+    await r.fulfill({ response })
+  })
+  await lp.goto(H5)
+  await lp.getByText('账号登录', { exact: true }).filter({ visible: true }).first().click()
+  await lp.locator('input').nth(0).fill(account)
+  await lp.locator('input').nth(1).fill('demo123')
+  await lp.getByText('进入劳纪通', { exact: true }).filter({ visible: true }).first().click()
+  await lp.getByText('校园活动', { exact: true }).waitFor({ timeout: 15000 })
+  await lp.locator('.dockItem').nth(2).click()
+  await lp.locator('.myActivities').waitFor({ timeout: 10000 })
+  await lp.locator('.myActivities').click()
+  const card = lp.locator('.assignedCard').filter({ hasText: title })
+  await card.waitFor({ timeout: 10000 })
+  await card.locator('.reviewBtn').click()
+  await lp.getByText('待审核申请', { exact: true }).waitFor()
+  const row = lp.locator('.appCard').filter({ hasText: studentName })
+  await row.waitFor({ timeout: 9000 })
+  const btn = row.getByText('通过', { exact: true })
+  await btn.click()
+  await lp.getByText('暂无待审核申请', { exact: true }).waitFor({ timeout: 9000 })
+  await lp.waitForTimeout(350)
+  await lp.screenshot({ path: 'output/playwright/leader-approve.png' })
+  print('带队学生 H5 审核通过', account, studentName)
+  await ctx.close()
 }
 const capture = async (p, name) => {
   await p.waitForTimeout(420)
@@ -197,24 +251,55 @@ async function lifecycle(h, a) {
   const p = await client('stu2')
   await click(h, '新建活动')
   const drawer = h.locator('.el-drawer:visible').last()
-  await drawer.locator('input').first().fill(title)
-  await drawer.locator('.el-form-item').filter({ hasText: '集合点' }).locator('input').fill('教学楼前')
-  await drawer.locator('textarea').first().fill('整理教学区')
-  await drawer.locator('textarea').last().fill('清洁验收')
+  await drawer.waitFor()
+  await h.waitForTimeout(450)
+  await drawer.locator('#ed-title input').fill(title)
+  await drawer.locator('#ed-place input').fill('教学楼前')
+  await drawer.locator('#ed-task textarea').fill('整理教学区')
+  await drawer.locator('#ed-standard textarea').fill('清洁验收')
   await click(h, '填入演示时段')
+  // 新发布必填：至少 1 名带队学生（账号 s01）与 1 处定位围栏（手动坐标 25.4493/119.0043，半径 150）
+  const picker = drawer.locator('#ed-leader_accounts .leaderPicker')
+  await picker.click()
+  await picker.locator('input').fill('s01')
+  const leaderOpt = h.locator('.el-select-dropdown__item:visible').filter({ hasText: 's01' }).first()
+  await leaderOpt.waitFor()
+  await leaderOpt.click()
+  await h.waitForTimeout(250)
+  await h.keyboard.press('Escape')
+  await h.waitForTimeout(200)
+  assert.equal(await drawer.locator('#ed-leader_accounts .el-tag').count(), 1, '应已选入 1 名带队学生')
+  await drawer.locator('#fence-0-name input').fill('教学楼前')
+  await drawer.locator('#fence-0-radius_m input').fill('150')
+  await drawer.locator('#fence-0-lat input').fill('25.449300')
+  await drawer.locator('#fence-0-lng input').fill('119.004300')
+  await h.waitForTimeout(450)
   await capture(h, 'editor')
   await click(h, '发布活动')
   const created = await done(s2, (d) => d.activities.find((x) => x.title === title), '学生未见活动')
-  // 学生端状态不返回精确场地坐标，带队人状态中读取围栏中心；再将 H5 浏览器定位授权到该中心（精度 12 米）
+  // 学生端状态不返回精确场地坐标，带队人/管理端状态中读取围栏中心；再将 H5 浏览器定位授权到该中心（精度 12 米）
   const hostAct = (await state(ha)).activities.find((x) => x.id === created.id)
   assert.ok(hostAct && typeof hostAct.geo_lat === 'number' && typeof hostAct.geo_lng === 'number', '新建活动应带定位围栏中心')
+  assert.ok(Array.isArray(hostAct.fences) && hostAct.fences.length === 1 && hostAct.fences[0].name === '教学楼前' && hostAct.fences[0].radius_m === 150, '新建活动围栏应完整回读')
+  assert.equal((hostAct.leaders || []).length, 1, '新建活动应回读 1 名带队人')
   await p.context().grantPermissions(['geolocation'])
   await p.context().setGeolocation({ latitude: hostAct.geo_lat, longitude: hostAct.geo_lng, accuracy: 12 })
   await p.reload()
   await click(p, title)
+  await p.locator('.dTitle').filter({ hasText: title }).waitFor()
   await capture(p, 'detail')
-  await click(p, '立即报名')
-  const row = await done(ha, (d) => d.records.find((r) => r.activity_id === created.id), '未见名单')
+  await p.locator('.actionbar .enrollBtn').click()
+  await p.locator('.eventTitle .pill').filter({ hasText: '待带队人审核' }).waitFor({ timeout: 8000 })
+  // 待审不占名额、不生成记录、joined=false；必须由本场带队学生打开 H5 审核页真实点击通过
+  let s2s = await state(s2)
+  let pendAct = s2s.activities.find((x) => x.id === created.id)
+  assert.equal(pendAct.enrollment_state, 'pending'); assert.equal(pendAct.joined, false); assert.equal(pendAct.count, 0)
+  assert.equal(s2s.records.filter((r) => r.activity_id === created.id).length, 0, '待审不得生成劳动记录')
+  await leaderApprove('s01', title, '苏明远')
+  await p.locator('.eventTitle .pill').filter({ hasText: '已报名' }).waitFor({ timeout: 12000 })
+  await p.locator('.joinCard').waitFor()
+  const row = await done(ha, (d) => d.records.find((r) => r.activity_id === created.id), '审核通过后未见名单')
+  assert.equal(row.status, 'active')
   await refresh(h)
   await h.locator('tbody tr').filter({ hasText: title }).first().click()
   await click(h, '开场签到')
@@ -272,6 +357,7 @@ async function lifecycle(h, a) {
 }
 try {
   const role = process.argv[2] || 'view'
+  await legacyCompat()
   const h = await client('host'),
     a = await client('audit')
   if (role === 'life') await lifecycle(h, a)

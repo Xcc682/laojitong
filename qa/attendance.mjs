@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 const port=process.env.QA_PORT || '19280'
 assert.match(port,/^192(7[6-9]|80)$/)
 const api='http://127.0.0.1:'+port+'/api/v1'
+const H5=process.env.LJT_MINI_URL||'http://127.0.0.1:5187'
 async function req(path,token,body,method=body?'POST':'GET'){
   const headers={'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()}
   if(token) headers.Authorization='Bearer '+token
@@ -52,24 +53,37 @@ try{
    if(cold&&url.endsWith('/state')){cold=false;await new Promise(done=>setTimeout(done,950))}
    await r.fulfill({response:await r.fetch({url})})
  })
- await p.goto('http://127.0.0.1:5187')
+ await p.goto(H5)
  await shot('login')
  await click('进入劳纪通')
- await p.locator('.budLoading').waitFor()
+ await p.locator('.homeLoader').waitFor()
  await shot('loading')
  await p.locator('.dockItem').nth(1).click()
  // 现场码模式：只有 6 位输入卡片，没有扫码入口
  const input=p.locator('.codeEntry input')
  await input.waitFor()
  assert.equal(await p.locator('.scanAction').count(),0,'现场码模式不应出现扫码按钮')
+ // P0D：地图自导航栏下沿铺满窗口；卡片在可用区域（导航栏下沿至底栏上沿）居中，按钮不被遮挡。
  for(const [width,height] of [[320,568],[430,932],[390,844]]){
    await p.setViewportSize({width,height})
-   const page=await p.locator('.attendancePage.inputMode').boundingBox()
-   const map=await p.locator('.siteMap').boundingBox()
-   const sheet=await p.locator('.visitSheet').boundingBox()
-   assert.ok(Math.abs(page.y-map.y)<1 && Math.abs(page.height-map.height)<1 && Math.abs(page.width-map.width)<1,'签到地图未铺满 '+width)
-   assert.ok(Math.abs(sheet.x+sheet.width/2-width/2)<1 && sheet.y>map.y && sheet.y+sheet.height<map.y+map.height,'卡片位置异常 '+width)
+   await p.waitForTimeout(280)
+   const g=await p.evaluate(()=>{
+     const root=[...document.querySelectorAll('.attendancePage.inputMode')].find(e=>e.offsetParent!==null)
+     if(!root)return null
+     const b=e=>{if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,bottom:r.bottom,right:r.right}}
+     const dock=[...document.querySelectorAll('.glassDock')].map(e=>e.getBoundingClientRect()).find(b=>b.width>0&&b.top<innerHeight)
+     return {page:b(root),map:b(root.querySelector('.mapLayer')),site:b(root.querySelector('.siteMap')),sheet:b(root.querySelector('.visitSheet')),submit:b(root.querySelector('.submitAttendance')),dockTop:dock?dock.top:null}
+   })
+   assert.ok(g&&g.map&&g.site&&g.sheet&&g.submit,'未找到签到页几何 '+width)
+   assert.ok(Math.abs(g.map.x)<1 && Math.abs(g.map.w-width)<1 && Math.abs(g.map.y-44)<1 && Math.abs(g.map.bottom-height)<1,'签到地图未铺满 '+width+': '+JSON.stringify(g.map))
+   assert.ok(Math.abs(g.site.x-g.map.x)<1 && Math.abs(g.site.y-g.map.y)<1 && Math.abs(g.site.w-g.map.w)<1 && Math.abs(g.site.bottom-g.map.bottom)<1,'地图底图与 mapLayer 不一致 '+width)
+   const bottom=g.dockTop??g.map.bottom
+   const center=(g.map.y+bottom)/2
+   assert.ok(Math.abs(g.sheet.y+g.sheet.h/2-center)<2,'卡片未在可用区域居中 '+width+': '+JSON.stringify({center:g.sheet.y+g.sheet.h/2,want:center}))
+   assert.ok(Math.abs(g.sheet.x+g.sheet.w/2-width/2)<1 && g.sheet.y>g.map.y && g.sheet.bottom<=bottom+1,'卡片位置异常 '+width+': '+JSON.stringify(g.sheet)+' bottom='+bottom)
+   assert.ok(Math.abs(g.submit.x+g.submit.w/2-width/2)<1 && g.submit.bottom<=g.sheet.bottom+1,'主按钮越出卡片 '+width)
  }
+ await p.setViewportSize({width:390,height:844})
  await shot('code')
  await input.fill('012')
  assert.match(await p.locator('.digitsField').innerText(),/0\s*1\s*2/)
@@ -107,7 +121,10 @@ try{
  await p.locator('.geoPass').waitFor()
  await shot('receipt')
  assert.ok((await row()).in_at)
+ // 等回执与刷新后的状态对账为已同步再离开；否则待确认记录会在下次进入时恢复旧回执而非空态。
+ await p.getByText('已同步到「我的劳动」',{exact:true}).waitFor({timeout:9000})
  await click('完成')
+ await p.getByText('校园活动',{exact:true}).waitFor({timeout:8000})
  // 发布者切换为动态二维码并进入签退阶段
  const cur=await hostAct()
  await req(base+'/actions',host,{action:'switch_out',version:cur.version})
@@ -158,10 +175,13 @@ try{
  assert.equal(await p.evaluate(()=>window.qaTrack.readyState),'ended')
  assert.ok((await row()).out_at)
  assert.deepEqual(writes,['manual','manual','scan'])
+ // 等同步对账完成（清掉本地待确认记录）后再离开回执页。
+ await p.getByText('已同步到「我的劳动」',{exact:true}).waitFor({timeout:9000})
  await click('完成')
+ await p.getByText('校园活动',{exact:true}).waitFor({timeout:8000})
  // 切回现场码模式并确认不再展示扫码入口
  await setMode('code')
- await p.locator('.dockItem').nth(1).click()
+ await p.locator('.dockItem:visible').nth(1).click()
  await p.locator('.emptyState').waitFor()
  assert.equal(await p.locator('.emptyState .emptyTitle').innerText(),'暂无签到签退任务')
  assert.deepEqual(errors,[])

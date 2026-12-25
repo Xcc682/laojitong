@@ -4,7 +4,10 @@ import fs from 'node:fs'
 import { chromium } from '../web/node_modules/playwright/index.mjs'
 
 const browser = await chromium.launch({channel:'chrome'})
-const root = '.impeccable/review/motion'
+const root = 'output/motion'
+const PORT = process.env.QA_PORT || '19276'
+const API = `http://127.0.0.1:${PORT}/api/v1`
+const H5 = process.env.LJT_MINI_URL || 'http://127.0.0.1:5187'
 const errors = []
 const samples = [['before',-1],['first',0],['move',48],['move',98],['middle',180],['move',250],['last',350],['settled',450]]
 
@@ -72,8 +75,9 @@ try {
     const p=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,reducedMotion:reduced?'reduce':'no-preference'})
     p.setDefaultTimeout(8000)
     p.on('pageerror',e=>errors.push(e.message))
+    await p.route('**/api/v1/**',async r=>{try{await r.fulfill({response:await r.fetch({url:r.request().url().replace(/^.*\/api\/v1/,API)})})}catch(e){if(!/Target closed|context disposed|aborted/i.test(String(e?.message||e)))throw e}})
     await p.addInitScript(()=>sessionStorage.signedOut='1')
-    await p.goto('http://127.0.0.1:5187')
+    await p.goto(H5)
     await p.getByText('进入劳纪通',{exact:true}).click()
     await p.locator('.act').first().waitFor()
     await p.waitForTimeout(550)

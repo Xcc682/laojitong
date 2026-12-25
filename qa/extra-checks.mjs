@@ -11,15 +11,16 @@ const req = async (path, token, body, method = body ? 'POST' : 'GET') => {
   return { status: r.status, data: await r.json() }
 }
 const sign = async (a) => (await req('/sessions', '', { account: a, password: 'demo123' })).data.token
-const [host, audit] = await Promise.all([sign('host'), sign('audit')])
+const [admin, host, audit] = await Promise.all([sign('admin'), sign('host'), sign('audit')])
+const web = process.env.QA_WEB || 'http://127.0.0.1:5186/'
 const browser = await chromium.launch({ headless: true, channel: 'chrome' })
 try {
   const p = await browser.newPage({ viewport: { width: 1440, height: 950 } })
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
   await p.route('**/api/v1/**', async (r) => r.fulfill({ response: await r.fetch({ url: r.request().url().replace(/^.*\/api\/v1/, api) }) }))
-  await p.addInitScript((t) => { sessionStorage.setItem('signedOut', '1'); sessionStorage.setItem('ljt', t) }, host)
-  await p.goto('http://127.0.0.1:5186/', { waitUntil: 'networkidle' })
+  await p.addInitScript((t) => { sessionStorage.setItem('signedOut', '1'); sessionStorage.setItem('ljt', t) }, admin)
+  await p.goto(web, { waitUntil: 'networkidle' })
   await p.waitForTimeout(500)
   await p.getByRole('button', { name: '活动管理' }).click()
   await p.getByRole('button', { name: '新建活动' }).click()
@@ -27,9 +28,10 @@ try {
   await drawer.waitFor()
   await drawer.getByRole('button', { name: '发布活动' }).click()
   await p.waitForTimeout(450)
-  const errs = await drawer.locator('.el-form-item__error').allInnerTexts()
-  for (const want of ['请填写活动名称', '请填写集合点', '请填写劳动任务', '请填写完成标准', '请选择开始时间', '请选择结束时间', '请选择报名截止时间'])
-    assert.ok(errs.includes(want), '缺少字段错误: ' + want + ' / ' + JSON.stringify(errs))
+  const errs = await drawer.locator('.el-form-item__error, .trErr, .feErrSum').allInnerTexts()
+  for (const want of ['请填写活动名称', '请填写集合点', '请选择至少一名带队人', '请选择活动开始时间', '请选择活动结束时间', '请选择报名结束时间', '请填写劳动任务', '请填写完成标准', '请填写围栏名称', '请为第 1 处选择围栏中心'])
+    assert.ok(errs.some((e) => e.includes(want)), '缺少字段错误: ' + want + ' / ' + JSON.stringify(errs))
+  assert.ok(errs.every((e) => !e.includes('容量') && !e.includes('名额')), '默认名额 30 合法不报错')
   const focused = await p.evaluate(() => document.activeElement && (document.activeElement.closest('.el-form-item')?.querySelector('label')?.textContent || document.activeElement.tagName))
   assert.ok(String(focused).includes('活动名称'), '首个错误字段未聚焦: ' + focused)
   await p.screenshot({ path: 'output/qa/editor-validation.png' })

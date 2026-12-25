@@ -1,10 +1,13 @@
 // 独立验收库。1 人报名、0 人签到，学生兼任带队。
+// 2026-12-25 迁移：发布带报名区间与带队学生；学生申请由本场带队学生审核通过后才计入正式人数。
 import {chromium} from '../web/node_modules/playwright/index.mjs'
 import assert from 'node:assert/strict'
 const port=process.env.QA_PORT || '19280'
 assert.match(port,/^192(7[6-9]|80)$/)
 const host=process.env.LJT_UI_HOST||'127.0.0.1'
 const api='http://127.0.0.1:'+port+'/api/v1'
+const web=process.env.QA_WEB||('http://'+host+':5186')
+const h5=process.env.LJT_MINI_URL||('http://'+host+':5187')
 const b=await chromium.launch({channel:'chrome'})
 const errors=[]
 async function page(mini){
@@ -16,7 +19,7 @@ async function page(mini){
   const response=await route.fetch({url:route.request().url().replace(/^.*\/api\/v1/,api)})
   await route.fulfill({response})
  })
- await p.goto('http://'+host+':'+(mini?5187:5186))
+ await p.goto(mini?h5:web)
  return p
 }
 async function click(p,t){await p.getByText(t,{exact:true}).filter({visible:true}).first().click()}
@@ -28,21 +31,31 @@ try{
  const auth=await h.evaluate(()=>sessionStorage.ljt)
  const sign=async account=>(await apiCall('/sessions','',{account,password:'demo123'})).token
  const student=await sign('s01')
+ const leader=await sign('stu2')
  const audit=await sign('audit')
- const start=Date.now()+6500
+ const start=Date.now()+12000
  const time=t=>new Date(t).toISOString()
  const title='零到场验收 '+start
- const x=await apiCall('/activities',auth,{title,campus:'学园校区',place:'图书馆大厅',task:'整理书架与归还图书',standard:'书架整洁图书归位',capacity:5,publish:true,geo_lat:25.4493,geo_lng:119.0043,geo_radius_m:150,attendance_mode:'code',start_at:time(start),end_at:time(start+180000),deadline:time(start)})
+ const x=await apiCall('/activities',auth,{title,campus:'学园校区',place:'图书馆大厅',task:'整理书架与归还图书',standard:'书架整洁图书归位',capacity:5,publish:true,signup_start:time(Date.now()-60000),deadline:time(start),start_at:time(start),end_at:time(start+180000),leader_accounts:['stu2'],geo_lat:25.4493,geo_lng:119.0043,geo_radius_m:150,attendance_mode:'code'})
  const base='/activities/'+x.id
  const state=async()=>(await apiCall('/state',auth)).activities.find(a=>a.id===x.id)
- await apiCall(base+'/enrollment',student,{active:true},'PUT')
- await apiCall(base+'/leader',auth,{account:'stu2',version:(await state()).version},'PUT')
+ const apply=await apiCall(base+'/enrollment',student,{active:true},'PUT')
+ assert.equal(apply.enrollment_state,'pending')
+ const approved=await apiCall(base+'/applications/'+apply.id,leader,{approve:true,version:apply.version})
+ assert.equal(approved.enrollment_state,'active')
+ assert.ok(approved.record_id)
+ assert.equal((await state()).count,1)
  await apiCall(base+'/actions',auth,{action:'open',version:(await state()).version})
  const s=await page(true)
  await click(s,'学生乙')
  await click(s,'进入劳纪通')
  await click(s,'我的')
- await s.locator('.rec').filter({hasText:title}).click()
+ await s.locator('.myActivities').waitFor()
+ await s.locator('.myActivities').click()
+ const card=s.locator('.assignedCard').filter({hasText:title})
+ await card.waitFor()
+ assert.ok((await card.innerText()).includes('0/1 人签到'),'带队卡片应显示 0/1 人签到: '+(await card.innerText()).replace(/\s+/g,' '))
+ await card.click()
  await s.locator('.digits').waitFor()
  await s.waitForTimeout(Math.max(0,start+1000-Date.now()))
  await apiCall(base+'/actions',auth,{action:'switch_out',version:(await state()).version})
@@ -54,7 +67,8 @@ try{
  await h.reload()
  await click(h,'现场签到')
  await h.locator('tbody tr').filter({hasText:title}).first().click()
- assert.equal(await clean(h.locator('.rsMain b')),'1/5')
+ assert.equal(await clean(h.locator('.rsMain b').first()),'1/5')
+ assert.equal(await clean(h.locator('.rsPending b').first()),'0')
  assert.deepEqual(await h.locator('.rsChip b').allTextContents(),['0','0','0'])
  await click(h,'展示签退码')
  await h.locator('.projCode').waitFor()
