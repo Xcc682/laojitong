@@ -46,7 +46,7 @@ func (a *App) handleSession(w *writeCtx) (any, error) {
 		return nil, errValidation("password", "请输入密码")
 	}
 	var uid, hash string
-	err := w.tx.QueryRow(w.ctx(), `SELECT id,password_hash FROM users WHERE account=$1`, in.Account).Scan(&uid, &hash)
+	err := w.tx.QueryRow(w.ctx(), `SELECT id,password_hash FROM users WHERE account=$1 OR (student_no<>'' AND student_no=$1)`, in.Account).Scan(&uid, &hash)
 	if err != nil && !isNoRows(err) {
 		return nil, err
 	}

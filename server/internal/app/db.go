@@ -365,6 +365,18 @@ ALTER TABLE activities ADD COLUMN IF NOT EXISTS attendance_mode text NOT NULL DE
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS cover_url text NOT NULL DEFAULT '';
 ALTER TABLE records ADD COLUMN IF NOT EXISTS evidence_images jsonb NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE cases ADD COLUMN IF NOT EXISTS evidence_images jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS student_no text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS major text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS grade text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS study_type text NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX IF NOT EXISTS users_student_no_uq ON users(student_no) WHERE student_no <> '';
+CREATE TABLE IF NOT EXISTS student_id_mappings (
+  dept_code text NOT NULL,
+  major_code text NOT NULL DEFAULT '',
+  college_id text NOT NULL REFERENCES colleges(id),
+  major_name text NOT NULL DEFAULT '',
+  PRIMARY KEY (dept_code, major_code)
+);
 ALTER TABLE code_rounds ADD COLUMN IF NOT EXISTS method text NOT NULL DEFAULT 'code';
 ALTER TABLE code_rounds ADD COLUMN IF NOT EXISTS qr_token text NOT NULL DEFAULT '';
 ALTER TABLE attendance_events ADD COLUMN IF NOT EXISTS lat double precision;

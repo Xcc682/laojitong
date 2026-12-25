@@ -31,6 +31,9 @@ func (a *App) Router() *gin.Engine {
 	api := r.Group("/api/v1")
 	api.GET("/health", a.handleHealth)
 	api.POST("/sessions", a.write(false, a.handleSession))
+	api.GET("/auth/meta", a.txRead((*readCtx).authMeta))
+	api.GET("/auth/parse-student-id", a.txRead((*readCtx).parseStudentID))
+	api.POST("/auth/register", a.write(false, a.handleRegister))
 	// 高德 JS API 2.0 安全密钥代理（浏览器通过 serviceHost 调用，不需要登录态；仅 GET）。
 	api.GET("/_AMapService/*path", a.handleAMapProxy)
 	// 已上传的活动封面与核对现场照片（<img> / 小程序 <image> 直接读取，文件名经严格白名单校验）。

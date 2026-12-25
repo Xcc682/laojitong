@@ -680,6 +680,20 @@ export async function login(account, password) {
     busy.value = false
   }
 }
+export async function registerStudent(payload) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    const d = await request('/auth/register', payload)
+    uni.setStorageSync('ljt-token', d.token)
+    uni.reLaunch({ url: '/pages/home' })
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    busy.value = false
+  }
+}
 export async function uploadEvidence(filePath) {
   const token = getToken()
   if (!token) throw Error('请先登录')
