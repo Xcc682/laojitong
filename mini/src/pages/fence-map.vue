@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, nextTick, onBeforeUnmount, getCurrentInstance } from 'vue'
+import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import Sprout from '../components/Sprout.vue'
@@ -28,24 +28,43 @@ function distMeters(lat1, lng1, lat2, lng2) {
   const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
+const isCoord = (lat, lng) =>
+  Number.isFinite(lat) && Number.isFinite(lng) &&
+  Math.abs(lat) > 0.01 && Math.abs(lat) <= 90 &&
+  Math.abs(lng) > 0.01 && Math.abs(lng) <= 180
 
-const gcjFences = computed(() => fences.value.map(f => {
-  const g = wgs84ToGcj02(f.lat, f.lng)
-  return { ...f, glat: g.lat, glng: g.lng }
-}))
-const gcjPos = computed(() => position.value && wgs84ToGcj02(position.value.lat, position.value.lng))
+const gcjFences = computed(() =>
+  fences.value
+    .map(f => {
+      const lat = Number(f.lat), lng = Number(f.lng), radius_m = Math.max(20, Math.round(Number(f.radius_m) || 150))
+      if (!isCoord(lat, lng)) return null
+      const g = wgs84ToGcj02(lat, lng)
+      return { ...f, lat, lng, radius_m, glat: Number(g.lat.toFixed(6)), glng: Number(g.lng.toFixed(6)) }
+    })
+    .filter(Boolean),
+)
+const gcjPos = computed(() => {
+  if (!position.value) return null
+  const lat = Number(position.value.lat), lng = Number(position.value.lng)
+  if (!isCoord(lat, lng)) return null
+  const g = wgs84ToGcj02(lat, lng)
+  return { lat: Number(g.lat.toFixed(6)), lng: Number(g.lng.toFixed(6)) }
+})
 const precision = computed(() => Math.max(1, Math.round(position.value?.accuracy || 0)))
+const userNearCampus = computed(() => {
+  if (!position.value || !gcjFences.value.length) return false
+  return gcjFences.value.some(f => distMeters(position.value.lat, position.value.lng, f.lat, f.lng) <= 3000)
+})
 
 const statusInfo = computed(() => {
-  if (!fences.value.length) return { ok: false, tone: 'neutral', text: '暂未配置签到范围' }
+  if (!gcjFences.value.length) return { ok: false, tone: 'neutral', text: '暂未设置签到范围' }
   if (!position.value) {
-    if (locating.value) return { ok: false, tone: 'neutral', text: '正在获取你的位置…' }
-    return { ok: false, tone: 'warn', text: locProblem.value || '定位后可查看是否处于范围内' }
+    if (locating.value) return { ok: false, tone: 'neutral', text: '正在获取位置…' }
+    return { ok: false, tone: 'warn', text: locProblem.value || '开启定位可查看是否在范围内' }
   }
   const acc = Math.max(0, Number(position.value.accuracy) || 0)
-  let hit = null
-  let best = null
-  for (const f of fences.value) {
+  let hit = null, best = null
+  for (const f of gcjFences.value) {
     const d = distMeters(position.value.lat, position.value.lng, f.lat, f.lng)
     const tol = Math.min(acc / 2, 20, f.radius_m / 2)
     const allowed = f.radius_m + tol
@@ -56,9 +75,7 @@ const statusInfo = computed(() => {
       if (!best || over < best.over) best = { f, d, over }
     }
   }
-  if (hit) {
-    return { ok: true, tone: 'ok', text: `已在「${hit.f.name}」范围内（距中心约 ${Math.round(hit.d)} 米）` }
-  }
+  if (hit) return { ok: true, tone: 'ok', text: `已在「${hit.f.name}」范围内（距中心 ${Math.round(hit.d)} 米）` }
   return { ok: false, tone: 'warn', text: `距「${best.f.name}」边界约 ${Math.max(1, Math.round(best.over))} 米` }
 })
 
@@ -66,6 +83,7 @@ async function fetchFences() {
   if (!id.value) return
   loading.value = true
   err.value = ''
+  mapFailed.value = false
   try {
     const res = await request('/activities/' + encodeURIComponent(id.value) + '/fences')
     titleText.value = res.title || ''
@@ -98,35 +116,35 @@ function focusFence(i) {
   // #endif
 }
 
-// 判断用户当前位置是否距离任一围栏 ≤3km（避免人在外地/模拟器时地图拉远到全国一片蓝）
-const userNearCampus = computed(() => {
-  if (!position.value || !fences.value.length) return false
-  return fences.value.some(f => distMeters(position.value.lat, position.value.lng, f.lat, f.lng) <= 3000)
-})
-const visualAccuracy = computed(() => Math.min(precision.value, 120))
-
 // #ifdef MP-WEIXIN
+const mpReady = computed(() => gcjFences.value.length > 0 && !mapFailed.value)
 const mpCenter = computed(() => {
   const f = gcjFences.value[activeIdx.value] || gcjFences.value[0]
-  if (f) return { lat: f.glat, lng: f.glng }
-  if (gcjPos.value) return { lat: gcjPos.value.lat, lng: gcjPos.value.lng }
-  return { lat: 25.5116, lng: 119.0485 }
+  return f ? { lat: f.glat, lng: f.glng } : { lat: 25.5091, lng: 119.0528 }
+})
+// 用确定性公式直接算 scale，彻底避免 include-points 在 iOS 微信里缩放到海洋(0,0)
+const mpScale = computed(() => {
+  const f = gcjFences.value[activeIdx.value] || gcjFences.value[0]
+  if (!f) return 16
+  if (f.radius_m <= 100) return 17
+  if (f.radius_m <= 250) return 16
+  if (f.radius_m <= 600) return 15
+  return 14
 })
 const mpCircles = computed(() => {
   const list = gcjFences.value.map((f, i) => ({
     latitude: f.glat,
     longitude: f.glng,
     radius: f.radius_m,
-    color: i === activeIdx.value ? '#0f5d46dd' : '#0f5d4688',
-    fillColor: i === activeIdx.value ? '#0f5d462e' : '#0f5d4618',
-    strokeWidth: i === activeIdx.value ? 2.5 : 1.5,
+    color: i === activeIdx.value ? '#0f5d46DD' : '#0f5d4688',
+    fillColor: i === activeIdx.value ? '#0f5d4628' : '#0f5d4616',
+    strokeWidth: i === activeIdx.value ? 2 : 1.5,
   }))
-  // 仅当用户在校区附近且精度合理时绘制极淡精度圈，防止大半径蓝圈铺满全屏
   if (gcjPos.value && userNearCampus.value && precision.value <= 200) {
     list.push({
       latitude: gcjPos.value.lat,
       longitude: gcjPos.value.lng,
-      radius: visualAccuracy.value,
+      radius: Math.min(precision.value, 100),
       color: '#2563eb44',
       fillColor: '#3b82f614',
       strokeWidth: 1,
@@ -134,38 +152,26 @@ const mpCircles = computed(() => {
   }
   return list
 })
-const mpMarkers = computed(() => gcjFences.value.map((f, i) => ({
-  id: i + 1,
-  latitude: f.glat,
-  longitude: f.glng,
-  iconPath: '/static/pin-fence.png',
-  width: 28,
-  height: 28,
-  anchor: { x: 0.5, y: 0.92 },
-  callout: {
-    content: `${f.name} · ${f.radius_m}m`,
-    display: 'ALWAYS',
-    borderRadius: 12,
-    padding: 6,
-    fontSize: 11,
-    color: '#ffffff',
-    bgColor: i === activeIdx.value ? '#0f5d46' : '#334155',
-  },
-})))
-const mpIncludePoints = computed(() => {
-  const pts = []
-  for (const f of gcjFences.value) {
-    // 为圆圈四周留出真实边界点，避免单点时微信缩放失常
-    const dLat = Math.max(f.radius_m, 120) / 111000
-    const dLng = Math.max(f.radius_m, 120) / (111000 * Math.cos(toRad(f.glat)))
-    pts.push({ latitude: f.glat + dLat, longitude: f.glng + dLng })
-    pts.push({ latitude: f.glat - dLat, longitude: f.glng - dLng })
-  }
-  if (gcjPos.value && userNearCampus.value) {
-    pts.push({ latitude: gcjPos.value.lat, longitude: gcjPos.value.lng })
-  }
-  return pts
-})
+const mpMarkers = computed(() =>
+  gcjFences.value.map((f, i) => ({
+    id: i + 1,
+    latitude: f.glat,
+    longitude: f.glng,
+    iconPath: '/static/pin-fence.png',
+    width: 28,
+    height: 28,
+    anchor: { x: 0.5, y: 0.92 },
+    callout: {
+      content: `${f.name} · ${f.radius_m}m`,
+      display: 'BYCLICK',
+      borderRadius: 10,
+      padding: 6,
+      fontSize: 12,
+      color: '#ffffff',
+      bgColor: '#0f5d46',
+    },
+  })),
+)
 // #endif
 
 // #ifdef H5
@@ -204,34 +210,35 @@ async function renderH5Map() {
     gcjFences.value.forEach((f, i) => {
       const c = [f.glng, f.glat]
       const active = i === activeIdx.value
-      const circle = new AMap.Circle({
-        center: c,
-        radius: f.radius_m,
-        strokeColor: '#0f5d46',
-        strokeWeight: active ? 2.5 : 1.5,
-        strokeOpacity: active ? 0.9 : 0.6,
-        fillColor: '#0f5d46',
-        fillOpacity: active ? 0.18 : 0.1,
-      })
-      const label = new AMap.Marker({
-        position: c,
-        anchor: 'bottom-center',
-        content: `<div style="padding:3px 9px;border-radius:999px;background:${active ? '#0f5d46' : '#334155'};color:#fff;font-size:11.5px;font-weight:600;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.18)">${f.name} · ${f.radius_m}m</div>`,
-      })
-      overlays.push(circle, label)
+      overlays.push(
+        new AMap.Circle({
+          center: c,
+          radius: f.radius_m,
+          strokeColor: '#0f5d46',
+          strokeWeight: active ? 2.5 : 1.5,
+          strokeOpacity: active ? 0.9 : 0.6,
+          fillColor: '#0f5d46',
+          fillOpacity: active ? 0.18 : 0.1,
+        }),
+        new AMap.Marker({
+          position: c,
+          anchor: 'bottom-center',
+          content: `<div style="padding:3px 9px;border-radius:999px;background:${active ? '#0f5d46' : '#334155'};color:#fff;font-size:11.5px;font-weight:600;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.18)">${f.name} · ${f.radius_m}m</div>`,
+        }),
+      )
     })
-    if (gcjPos.value) {
+    if (gcjPos.value && userNearCampus.value) {
       const p = [gcjPos.value.lng, gcjPos.value.lat]
       overlays.push(
-        new AMap.Circle({ center: p, radius: precision.value, strokeColor: '#2563eb', strokeWeight: 1, strokeOpacity: 0.4, fillColor: '#3b82f6', fillOpacity: 0.14 }),
-        new AMap.Marker({ position: p, anchor: 'center', content: '<div style="width:16px;height:16px;border-radius:50%;border:3px solid #fff;background:#2563eb;box-shadow:0 0 0 6px rgba(59,130,246,.22),0 2px 6px rgba(0,0,0,.25)"></div>' }),
+        new AMap.Circle({ center: p, radius: Math.min(precision.value, 100), strokeColor: '#2563eb', strokeWeight: 1, strokeOpacity: 0.4, fillColor: '#3b82f6', fillOpacity: 0.12 }),
+        new AMap.Marker({ position: p, anchor: 'center', content: '<div style="width:15px;height:15px;border-radius:50%;border:3px solid #fff;background:#2563eb;box-shadow:0 0 0 5px rgba(59,130,246,.2)"></div>' }),
       )
     }
     if (overlays.length) {
       map.add(overlays)
-      map.setFitView(overlays, false, [70, 50, 190, 50], 17)
+      map.setFitView(overlays, false, [60, 40, 60, 40], 17)
     }
-  } catch (e) {
+  } catch {
     if (turn === epoch) mapFailed.value = true
   }
 }
@@ -239,7 +246,7 @@ watch([gcjFences, gcjPos, activeIdx], () => { if (!loading.value) renderH5Map() 
 // #endif
 
 onLoad(opt => {
-  id.value = opt?.id || ''
+  id.value = decodeURIComponent(opt?.id || '')
 })
 onShow(() => {
   fetchFences()
@@ -255,31 +262,38 @@ onShow(() => {
       <button class="btn btn-primary fmRetry" @tap="fetchFences">重试</button>
     </view>
     <template v-else>
-      <!-- #ifdef MP-WEIXIN -->
-      <map
-        id="fenceOverviewMap"
-        class="fmMap"
-        :latitude="mpCenter.lat"
-        :longitude="mpCenter.lng"
-        :scale="16"
-        :circles="mpCircles"
-        :markers="mpMarkers"
-        :include-points="mpIncludePoints"
-        :show-location="true"
-      />
-      <!-- #endif -->
-      <!-- #ifdef H5 -->
-      <view v-if="!mapFailed" class="fmCanvas fmMap" aria-label="签到范围地图" />
-      <view v-else class="fmMap fmFallback">
-        <text class="fmFallbackText">地图暂时无法加载，请稍后重试</text>
+      <view class="fmMapWrap">
+        <!-- #ifdef MP-WEIXIN -->
+        <map
+          v-if="mpReady"
+          id="fenceOverviewMap"
+          class="fmMap"
+          :latitude="mpCenter.lat"
+          :longitude="mpCenter.lng"
+          :scale="mpScale"
+          :circles="mpCircles"
+          :markers="mpMarkers"
+          :show-location="true"
+          @error="mapFailed = true"
+        />
+        <view v-else class="fmMap fmFallback">
+          <text class="fmFallbackText">{{ gcjFences.length ? '地图暂时无法加载' : '暂未设置签到范围' }}</text>
+        </view>
+        <!-- #endif -->
+        <!-- #ifdef H5 -->
+        <view v-if="!mapFailed" class="fmCanvas fmMap" aria-label="签到范围地图" />
+        <view v-else class="fmMap fmFallback">
+          <text class="fmFallbackText">地图暂时无法加载</text>
+        </view>
+        <!-- #endif -->
       </view>
-      <!-- #endif -->
 
+      <!-- 普通流式底部卡片，绝不被原生地图遮挡 -->
       <view class="fmSheet">
         <view class="fmHead">
           <view class="grow">
             <text class="fmTitle">{{ titleText || '签到范围' }}</text>
-            <text class="fmSub">共 {{ fences.length }} 处范围 · 绿圈内可打卡</text>
+            <text class="fmSub">共 {{ gcjFences.length }} 处范围 · 绿圈内可打卡</text>
           </view>
           <button class="fmLocBtn" :disabled="locating" @tap="fetchLoc" aria-label="刷新定位">
             <UniIcons type="refreshempty" size="18" color="#0f5d46" />
@@ -289,10 +303,10 @@ onShow(() => {
           <view class="fmDot"></view>
           <text class="fmStatusText">{{ statusInfo.text }}</text>
         </view>
-        <scroll-view v-if="fences.length > 1" scroll-x class="fmChips">
+        <scroll-view v-if="gcjFences.length" scroll-x class="fmChips">
           <view class="fmChipRow">
             <view
-              v-for="(f, i) in fences"
+              v-for="(f, i) in gcjFences"
               :key="f.id"
               class="fmChip"
               :class="{ on: i === activeIdx }"
@@ -309,20 +323,23 @@ onShow(() => {
 
 <style>
 .fmPage {
-  position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   height: calc(100vh - var(--window-top, 0px));
   overflow: hidden;
   background: #f6f6f3;
 }
+.fmMapWrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
 .fmMap {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
   width: 100%;
   height: 100%;
+  display: block;
 }
 .fmCenter {
   display: flex;
@@ -343,20 +360,12 @@ onShow(() => {
 }
 .fmFallbackText { color: var(--muted); font-size: 13.5px; }
 .fmSheet {
-  position: fixed;
-  left: 14px;
-  right: 14px;
-  bottom: calc(14px + env(safe-area-inset-bottom));
-  z-index: 10;
-  max-width: 520px;
-  margin: 0 auto;
-  padding: 15px 16px 14px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid #e6e6e0;
-  box-shadow: 0 10px 30px rgba(16, 41, 33, 0.14);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
+  flex: none;
+  width: 100%;
+  padding: 15px 16px calc(16px + env(safe-area-inset-bottom));
+  background: #ffffff;
+  border-top: 0.5px solid rgba(16, 41, 33, 0.08);
+  box-shadow: 0 -4px 16px rgba(16, 41, 33, 0.06);
 }
 .fmHead {
   display: flex;
@@ -365,7 +374,7 @@ onShow(() => {
 }
 .fmTitle {
   display: block;
-  font-size: 16.5px;
+  font-size: 16px;
   font-weight: 700;
   color: var(--ink);
   line-height: 1.35;
@@ -378,8 +387,8 @@ onShow(() => {
   line-height: 1.4;
 }
 .fmLocBtn {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   flex-shrink: 0;
   border-radius: 50%;
   background: #edf5f2;
@@ -387,16 +396,16 @@ onShow(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0;
-  line-height: 0;
   padding: 0;
+  margin: 0;
 }
+.fmLocBtn::after { border: 0; }
 .fmLocBtn:active { background: #dcebe5; }
 .fmStatus {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 11px;
   padding: 9px 12px;
   border-radius: 10px;
   background: #f4f5f6;
@@ -431,7 +440,7 @@ onShow(() => {
   height: 30px;
   padding: 0 11px;
   border-radius: 999px;
-  border: 1px solid #e6e6e0;
+  border: 0.5px solid #e0e0d8;
   background: #fafaf7;
   color: #374151;
   font-size: 12px;

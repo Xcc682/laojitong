@@ -620,7 +620,7 @@ function clearSearch() {
 </template>
 <style>
 .home {
-  padding-bottom: calc(108px + env(safe-area-inset-bottom));
+  padding-bottom: calc(92px + env(safe-area-inset-bottom));
 }
 .home .tapHighlight {background:#f4f5f6;border-color:#d1d5db}
 .homeLoader { padding:0;display:flex;align-items:center;justify-content:center }

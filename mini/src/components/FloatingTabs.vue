@@ -36,11 +36,11 @@ const tabs=[['首页','home'],['签到/签退','location'],['我的','person']]
 <style>
 .dockSpace {
  position:fixed;bottom:0;left:0;right:0;z-index:25;pointer-events:none;
- padding:0 18px calc(12px + env(safe-area-inset-bottom));
- background:linear-gradient(0deg,rgba(246,246,243,.9),rgba(246,246,243,0) 56%);
+ padding:0 20px max(12px, calc(env(safe-area-inset-bottom) - 12px));
+ background:linear-gradient(0deg,rgba(246,246,243,.86),rgba(246,246,243,0) 60%);
 }
 .glassDock {
- box-sizing:border-box;max-width:416px;margin:0 auto;padding:5px;border-radius:50px;
+ box-sizing:border-box;max-width:400px;margin:0 auto;padding:4px;border-radius:50px;
  position:relative;pointer-events:auto;border:1px solid rgba(255,255,255,.92);background:rgba(255,255,255,.92);
  box-shadow:0 10px 28px rgba(16,41,33,.13),0 2px 6px rgba(16,41,33,.06),
    inset 0 1px 1px #fff,inset 0 -1px 1px rgba(16,41,33,.06);
@@ -63,8 +63,8 @@ const tabs=[['首页','home'],['签到/签退','location'],['我的','person']]
 .chosen .dockGlyph { transform:translateY(-1.5px) scale(1.09); animation:dockPop 300ms cubic-bezier(.34,1.42,.64,1) }
 @keyframes dockPop { 0%{transform:scale(.86)} 55%{transform:translateY(-2.5px) scale(1.13)} 100%{transform:translateY(-1.5px) scale(1.09)} }
 .dockItem {
- position:relative;flex:1;height:56px;display:flex;flex-direction:column;justify-content:center;
- align-items:center;gap:2.5px;font-size:11.5px;line-height:1.2;color:#4a534f;font-weight:550;
+ position:relative;flex:1;height:50px;display:flex;flex-direction:column;justify-content:center;
+ align-items:center;gap:2px;font-size:11px;line-height:1.15;color:#4a534f;font-weight:550;
  min-width:0;margin:0;padding:0;border-radius:40px;background:transparent;transition:transform .14s ease,color .16s ease;
 }
 .dockItem::after {display:none}
