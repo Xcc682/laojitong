@@ -329,6 +329,14 @@ onPullDownRefresh(() => finishPullRefresh(quick.value ? () => panel.value?.load(
 function showPending() {
   go('history', 'todo')
 }
+async function openRuleInfo() {
+  const credit = (Number(db.rule?.credit_hundredths || 50) / 100).toFixed(2)
+  await ask(
+    '学时与认定规则',
+    `学期达标目标 ${target.value} 分钟，达标后可认定 ${credit} 学分。有效时长按计划时段内整分钟计算；漏签退申请核对须附 1–3 张现场照片，由带队核实并确认入账。`,
+    { confirmText: '我知道了', cancelText: '' },
+  )
+}
 function resetDates() {
   if (!date.value && !area.value) return
   date.value = ''
@@ -493,7 +501,6 @@ function clearSearch() {
               <view class="capBar"><view class="capFill" :style="{ width: capPct(a) + '%' }"></view></view>
             </view>
             <view class="footMeta">
-              <view class="geoHint"><UniIcons type="location" size="10" color="#6b7280" /><text>定位核验</text></view>
               <text class="dur">最长 {{ minutes(a) }} 分钟</text>
             </view>
           </view>
@@ -507,7 +514,7 @@ function clearSearch() {
     </template>
 
     <template v-else-if="loaded">
-      <ProfileHeader :target="target" :pending="count" @pending="go('history', 'todo')" />
+      <ProfileHeader :target="target" :pending="count" @pending="go('history', 'todo')" @pick-term="termSheet = true" />
       <view class="statusStrip card fade-up" aria-label="我的活动状态概览">
         <view class="statusSlot" role="button" tabindex="0" @tap="go('history', 'todo')">
           <text class="statusNum num" :class="{ danger: statTodo > 0 }">{{ statTodo }}</text>
@@ -544,20 +551,44 @@ function clearSearch() {
           <text class="hubSub">认定时长与流水账单</text>
         </view>
       </view>
-      <view v-if="leaders.length" class="card item myActivities fade-up" role="button" tabindex="0"
-        hover-class="tapHighlight" :hover-start-time="0" @tap="go('my-activities')">
-        <view class="myCalendar"><SvgIcon name="calendar" size="18" color="#0f5d46" /></view>
-        <text class="grow">我的活动</text>
-        <text class="myTotal">{{ leaders.length }} 场</text>
-        <UniIcons type="right" size="16" color="#697972" />
+      <view v-if="isPastTerm && !statTodo && !statPending && !statEnrolled && !statApproved" class="pastTermNotice fade-up" role="button" tabindex="0" @tap="selectTerm('')">
+        <view class="pastTermDot" aria-hidden="true"></view>
+        <text class="grow">当前查看 {{ termLabel(db.term) }} 归档，该学期暂无记录</text>
+        <text class="pastTermGo">回本学期 ›</text>
       </view>
-      <view v-if="leaderReviewTargets.length" class="card item myEntry fade-up" role="button" tabindex="0"
-        hover-class="tapHighlight" :hover-start-time="0" @tap="openLeaderReviews">
-        <view class="myCalendar"><SvgIcon name="review" size="18" color="#0f5d46" /></view>
-        <text class="grow">报名审核</text>
-        <text v-if="leaderPendingCount" class="reviewDotBadge num">{{ leaderPendingCount }} 待审</text>
-        <text v-else class="myTotal">{{ leaderReviewTargets.length }} 场待开始</text>
-        <UniIcons type="right" size="16" color="#697972" />
+      <view class="mineSectionHead fade-up">
+        <text class="mineSectionTitle">常用服务</text>
+      </view>
+      <view class="card serviceGroup fade-up">
+        <view v-if="leaders.length" class="svcRow" role="button" tabindex="0" hover-class="svcHover" :hover-start-time="0" @tap="go('my-activities')">
+          <view class="svcIc pine"><SvgIcon name="flag" size="17" color="#0f5d46" /></view>
+          <text class="svcLabel">我的活动</text>
+          <text class="svcMeta">{{ leaders.length }} 场</text>
+          <UniIcons type="right" size="14" color="#9ca3af" />
+        </view>
+        <view v-if="leaderReviewTargets.length" class="svcRow" role="button" tabindex="0" hover-class="svcHover" :hover-start-time="0" @tap="openLeaderReviews">
+          <view class="svcIc terra"><SvgIcon name="review" size="17" color="#9f4e39" /></view>
+          <text class="svcLabel">报名审核</text>
+          <text v-if="leaderPendingCount" class="reviewDotBadge num">{{ leaderPendingCount }} 待审</text>
+          <text v-else class="svcMeta">{{ leaderReviewTargets.length }} 场待开始</text>
+          <UniIcons type="right" size="14" color="#9ca3af" />
+        </view>
+        <view class="svcRow" role="button" tabindex="0" hover-class="svcHover" :hover-start-time="0" @tap="go('profile')">
+          <view class="svcIc slate"><SvgIcon name="person" size="17" color="#4b5563" /></view>
+          <text class="svcLabel">个人信息与学籍</text>
+          <text class="svcMeta">{{ me.class_name || '' }}</text>
+          <UniIcons type="right" size="14" color="#9ca3af" />
+        </view>
+        <view class="svcRow" role="button" tabindex="0" hover-class="svcHover" :hover-start-time="0" @tap="openRuleInfo">
+          <view class="svcIc sage"><SvgIcon name="info" size="17" color="#0f5d46" /></view>
+          <text class="svcLabel">学时与认定规则</text>
+          <text class="svcMeta">{{ target }} 分钟达标</text>
+          <UniIcons type="right" size="14" color="#9ca3af" />
+        </view>
+      </view>
+      <view class="mineFootNote">
+        <text class="mineFootBrand">劳纪通 · 莆田学院紫霄校区</text>
+        <text class="mineFootSub">定位核验与考勤记录仅用于劳动教育时长认定</text>
       </view>
     </template>
 
@@ -565,39 +596,39 @@ function clearSearch() {
     <FloatingTabs v-if="loaded" :active="mine ? 2 : 0" :start-at="returningFromQuick ? '1' : undefined" @select="navigateTab" />
     <!-- #endif -->
     <AppSheet />
-    <OptionSheet
-      :open="areaSheet"
-      title="选择紫霄片区"
-      subtitle="按校区片区筛选当前活动"
-      :options="campusOptions"
-      :value="area"
-      @select="pickArea"
-      @close="areaSheet = false"
-    />
-    <OptionSheet
-      :open="termSheet"
-      title="切换学期"
-      subtitle="查看当前或往期归档的活动与时长"
-      :options="termOptions"
-      :value="db.term?.id || ''"
-      @select="selectTerm"
-      @close="termSheet = false"
-    />
   </view>
   <!-- #ifdef MP-WEIXIN -->
   <FloatingTabs v-if="loaded" :active="quick ? 1 : mine ? 2 : 0" @select="navigateTab" />
   <!-- #endif -->
+  <OptionSheet
+    :open="areaSheet"
+    title="选择紫霄片区"
+    subtitle="按校区片区筛选当前活动"
+    :options="campusOptions"
+    :value="area"
+    @select="pickArea"
+    @close="areaSheet = false"
+  />
+  <OptionSheet
+    :open="termSheet"
+    title="切换学期"
+    subtitle="查看当前或往期归档的活动与时长"
+    :options="termOptions"
+    :value="db.term?.id || ''"
+    @select="selectTerm"
+    @close="termSheet = false"
+  />
 </template>
 <style>
 .home {
-  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  padding-bottom: calc(108px + env(safe-area-inset-bottom));
 }
 .home .tapHighlight {background:#f4f5f6;border-color:#d1d5db}
 .homeLoader { padding:0;display:flex;align-items:center;justify-content:center }
 .homeMast {
   position: relative;
-  margin: -12px -18px 0;
-  padding: 16px 18px 34px;
+  margin: -12px -14px 0;
+  padding: 16px 14px 34px;
   min-height: 268px;
   overflow: hidden;
   background: #f6f7f1;
@@ -1070,25 +1101,25 @@ function clearSearch() {
   color: var(--muted);
 }
 .act {
-  padding: 14px 14px 12px;
-  margin-bottom: 10px;
-  border-radius: 14px;
+  padding: 13px 14px 11px;
+  margin-bottom: 9px;
+  border-radius: 16px;
 }
 .card.act + .card.act {
   margin-top: 0;
 }
 .actTop {
   display: flex;
-  gap: 11px;
+  gap: 12px;
   align-items: flex-start;
 }
 .tile {
   position: relative;
-  width: 56px;
-  height: 56px;
+  width: 72px;
+  height: 72px;
   flex-shrink: 0;
-  border-radius: 10px;
-  border: 1px solid #eceef0;
+  border-radius: 12px;
+  border: 0.5px solid rgba(16, 41, 33, 0.06);
   overflow: hidden;
   background: #f4f5f6;
 }
@@ -1136,9 +1167,9 @@ function clearSearch() {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px 10px;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid #f0efe9;
 }
 .footMeta {
   display: flex;
@@ -1344,6 +1375,101 @@ function clearSearch() {
 .hubIc.terra { background: #faeee9; }
 .hubTitle { font-size: 15.5px; font-weight: 700; color: #102921; line-height: 1.3; }
 .hubSub { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+.pastTermNotice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: #f0efe9;
+  font-size: 12px;
+  color: #4b5563;
+}
+.pastTermDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #9ca3af;
+  flex-shrink: 0;
+}
+.pastTermGo {
+  color: #0f5d46;
+  font-weight: 660;
+  white-space: nowrap;
+}
+.mineSectionHead {
+  padding: 16px 4px 7px;
+}
+.mineSectionTitle {
+  font-size: 12.5px;
+  font-weight: 620;
+  color: #6b7280;
+  letter-spacing: 0.02em;
+}
+.card.serviceGroup {
+  margin-top: 0;
+  padding: 0 14px;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.svcRow {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 54px;
+  padding: 9px 0;
+  transition: opacity 0.14s ease;
+}
+.svcRow + .svcRow {
+  border-top: 1px solid #f0efe9;
+}
+.svcHover {
+  opacity: 0.68;
+}
+.svcIc {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.svcIc.pine { background: #edf5f2; }
+.svcIc.sage { background: #eff4f0; }
+.svcIc.terra { background: #faeee9; }
+.svcIc.slate { background: #f2f2ee; }
+.svcLabel {
+  flex: 1;
+  min-width: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #102921;
+}
+.svcMeta {
+  font-size: 12.5px;
+  color: #6b7280;
+  white-space: nowrap;
+}
+.mineFootNote {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 24px 12px 6px;
+  text-align: center;
+}
+.mineFootBrand {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #8f9690;
+  letter-spacing: 0.04em;
+}
+.mineFootSub {
+  font-size: 10.5px;
+  color: #a6aba7;
+}
 .myActivities {display:flex;align-items:center;gap:10px;margin-top:12px;padding:13px 15px;font-size:15.5px;font-weight:650}
 .myEntry {display:flex;align-items:center;gap:10px;margin-top:12px;padding:13px 15px;font-size:16px;font-weight:650}
 .myCalendar {display:flex;align-items:center;justify-content:center;width:32px;height:32px;background:#f4f5f6;border-radius:9px}

@@ -28,7 +28,7 @@ page {
   --amber-soft: #fef5e7;
   --red: #991b1b;
   --red-soft: #fdecec;
-  --shadow: 0 1px 2px rgba(17, 24, 39, 0.03), 0 4px 12px rgba(17, 24, 39, 0.03);
+  --shadow: 0 1px 2px rgba(16, 41, 33, 0.03), 0 2px 6px rgba(16, 41, 33, 0.02);
   background: var(--bg);
   color: var(--ink);
   font:
@@ -54,7 +54,7 @@ text {
 .wrap {
   max-width: 560px;
   margin: 0 auto;
-  padding: 12px 18px 44px;
+  padding: 12px 14px 44px;
   min-height: calc(100vh - var(--window-top, 0px));
 }
 .wrap.hasbar {
@@ -98,13 +98,13 @@ text {
 .card {
   position: relative;
   background: var(--paper);
-  border: 1px solid var(--line);
+  border: 0.5px solid rgba(16, 41, 33, 0.06);
   border-radius: 16px;
-  padding: 16px;
+  padding: 14px;
   box-shadow: var(--shadow);
 }
 .card + .card {
-  margin-top: 10px;
+  margin-top: 9px;
 }
 .card.flat {
   box-shadow: none;
@@ -114,8 +114,8 @@ text {
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-  padding: 2px 8px;
-  border-radius: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
   background: #f4f4f5;
   color: var(--ink-2);
   font-size: 11.5px;

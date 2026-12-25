@@ -56,12 +56,17 @@ function choose(opt) {
 <style>
 .optMask {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
   z-index: 960;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  background: rgba(16, 41, 33, 0.32);
+  background: rgba(16, 41, 33, 0.34);
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
   animation: optMaskIn 0.2s ease both;

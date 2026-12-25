@@ -1,20 +1,13 @@
 <script setup>
 import {computed, ref, watch} from 'vue'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
-import OptionSheet from './OptionSheet.vue'
 import {db,me,go,credits,isPastTerm,selectTerm,termLabel,avatarOf} from '../service'
 const props=defineProps({target:Number,pending:Number})
-defineEmits(['pending'])
+defineEmits(['pending','pick-term'])
 const remaining=computed(()=>Math.max(0,props.target-me.value.minutes))
 const percent=computed(()=>Math.min(100,Math.floor(me.value.minutes*100/Math.max(1,props.target))))
 const credit=computed(()=>Number(db.rule?.credit_hundredths || 0)/100)
 const canSwitch=computed(()=>Array.isArray(db.terms) && db.terms.length>1)
-const termSheet=ref(false)
-const termOptions=computed(()=>(db.terms || []).map(t=>({
-  value:t.id,
-  label:termLabel(t),
-  hint:t.is_current ? '当前学期' : '往期归档',
-})))
 const rk=computed(()=>db.rankings || null)
 const rankItems=computed(()=>{
   const r=rk.value
@@ -53,7 +46,7 @@ watch(()=>me.value.minutes, (next, prev)=>{
   </view>
   <view class="card termSummary">
     <view class="termBar">
-      <view class="termPick" :class="{clickable:canSwitch}" :role="canSwitch?'button':undefined" :tabindex="canSwitch?0:undefined" @tap="canSwitch && (termSheet=true)">
+      <view class="termPick" :class="{clickable:canSwitch}" :role="canSwitch?'button':undefined" :tabindex="canSwitch?0:undefined" @tap="canSwitch && $emit('pick-term')">
         <text class="termText">{{termLabel(db.term)}}</text>
         <UniIcons v-if="canSwitch" type="down" size="11" color="#6b7280"/>
       </view>
@@ -89,15 +82,6 @@ watch(()=>me.value.minutes, (next, prev)=>{
    <text class="grow">{{pending}} 条劳动记录待处理</text>
    <text>去核对</text><UniIcons type="right" size="14" color="#914b1e"/>
   </view>
-  <OptionSheet
-    :open="termSheet"
-    title="切换学期"
-    subtitle="查看当前或往期归档的时长与排名"
-    :options="termOptions"
-    :value="db.term?.id || ''"
-    @select="selectTerm"
-    @close="termSheet = false"
-  />
  </view>
 </template>
 <style>
