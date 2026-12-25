@@ -351,7 +351,12 @@ function clearSearch() {
   </view>
   <view v-else-if="!quick" class="wrap home" :class="{ personal: mine }">
     <view v-if="loaded && !mine" class="homeMast fade-up">
-      <view class="mastTop">
+      <view class="mastBg" aria-hidden="true">
+        <image class="mastArt" src="/static/ptu-campus-hero.jpg" mode="aspectFill" />
+        <view class="mastMist"></view>
+        <view class="mastFadeBottom"></view>
+      </view>
+      <view class="mastContent">
         <view class="topRow">
           <view class="inline">
             <view class="meAvatar">{{ db.user?.name?.slice(0, 1) }}</view>
@@ -370,28 +375,22 @@ function clearSearch() {
             <view class="heroDot" aria-hidden="true"></view>
             <text class="heroTerm">{{ db.term?.name || db.term?.id || '本学期' }}</text>
           </view>
-          <view class="heroMetricRow">
-            <view class="heroNum">
-              <text class="num heroDigits">{{ me.minutes }}</text>
-              <text class="heroDenom num">/ {{ target }} 分钟</text>
+          <text class="heroLabel">已认定劳动时长</text>
+          <view class="heroNum">
+            <text class="num heroDigits">{{ me.minutes }}</text>
+            <text class="heroUnit">分钟</text>
+          </view>
+          <view class="heroMeterRow">
+            <view class="meter">
+              <view class="meterFill revealProgress" :style="{ width: pct + '%' }"></view>
             </view>
-            <view class="heroSide">
-              <text class="heroPct num">{{ pct }}%</text>
-              <view class="meter">
-                <view class="meterFill revealProgress" :style="{ width: pct + '%' }"></view>
-              </view>
-            </view>
+            <text class="heroPct num">{{ pct }}%</text>
           </view>
           <view class="heroFoot">
             <text class="heroState">{{ stateText }}</text>
             <text class="heroGoalPill">查看记录 ›</text>
           </view>
         </view>
-      </view>
-      <view class="mastCanvas" aria-hidden="true" @tap="switchTo(true)">
-        <image class="mastArt" src="/static/ptu-campus-hero.jpg" mode="aspectFill" />
-        <view class="mastFadeTop"></view>
-        <view class="mastFadeBottom"></view>
       </view>
     </view>
 
@@ -591,48 +590,51 @@ function clearSearch() {
 .homeMast {
   position: relative;
   margin: -12px -18px 0;
-  padding: 14px 0 0;
+  padding: 16px 18px 34px;
+  min-height: 268px;
   overflow: hidden;
-  background: #f6f6f1;
+  background: #f6f7f1;
 }
-.mastTop {
-  position: relative;
-  z-index: 2;
-  padding: 0 18px;
-}
-.mastCanvas {
-  position: relative;
-  margin-top: -18px;
-  width: 100%;
-  height: 176px;
+.mastBg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
   overflow: hidden;
-  animation: mastReveal 0.72s cubic-bezier(0.22, 0.76, 0.26, 1) both;
+  animation: mastReveal 0.78s cubic-bezier(0.22, 0.76, 0.26, 1) both;
 }
 .mastArt {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-position: right center;
-}
-.mastFadeTop {
   position: absolute;
-  left: 0; right: 0; top: 0;
-  height: 52px;
-  pointer-events: none;
-  background: linear-gradient(180deg, #f6f6f1 0%, rgba(246, 246, 241, 0.72) 42%, rgba(246, 246, 241, 0) 100%);
+  right: -12px;
+  bottom: -6px;
+  width: 118%;
+  height: 112%;
+  object-position: right bottom;
+  opacity: 0.94;
+}
+/* 柔雾径向晕染：文字区如置身晨雾之中，建筑轮廓、屋檐红瓦与湖面倒影完整通透地环绕其后，无任何切分线 */
+.mastMist {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 68% 72% at 24% 56%, rgba(246, 246, 242, 0.88) 0%, rgba(246, 246, 242, 0.62) 48%, rgba(246, 246, 242, 0.08) 100%),
+    linear-gradient(180deg, rgba(246, 246, 242, 0.32) 0%, rgba(246, 246, 242, 0) 24%);
 }
 .mastFadeBottom {
   position: absolute;
   left: 0; right: 0; bottom: 0;
-  height: 54px;
-  pointer-events: none;
-  background: linear-gradient(180deg, rgba(246, 246, 243, 0) 0%, rgba(246, 246, 243, 0.72) 66%, #f6f6f3 100%);
+  height: 68px;
+  background: linear-gradient(180deg, rgba(246, 246, 243, 0) 0%, rgba(246, 246, 243, 0.62) 60%, #f6f6f3 100%);
+}
+.mastContent {
+  position: relative;
+  z-index: 2;
 }
 @media (max-width: 355px) {
-  .mastCanvas { margin-top: -12px; height: 150px; }
+  .homeMast { min-height: 256px; padding-bottom: 28px; }
+  .mastArt { right: -22px; width: 126%; }
 }
 @keyframes mastReveal {
-  from { opacity: 0; transform: translateY(8px) scale(1.015); }
+  from { opacity: 0; transform: translateY(6px) scale(1.015); }
   to { opacity: 1; transform: none; }
 }
 .topRow {
@@ -641,7 +643,7 @@ function clearSearch() {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 0 0 16px;
+  padding: 0 0 22px;
 }
 .meAvatar {
   display: flex;
@@ -656,7 +658,7 @@ function clearSearch() {
   font-size: 15px;
   font-weight: 660;
   flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(15, 76, 58, 0.16);
+  box-shadow: 0 2px 10px rgba(15, 76, 58, 0.2);
 }
 .meCopy {
   display: flex;
@@ -668,10 +670,11 @@ function clearSearch() {
   font-weight: 720;
   letter-spacing: -0.2px;
   color: #102921;
+  text-shadow: 0 1px 8px rgba(246, 246, 242, 0.9);
 }
 .meMeta {
   font-size: 11.5px;
-  color: #5b6a64;
+  color: #4f615a;
 }
 .home .switchBtn::after { border: 0; }
 .home .switchBtn {
@@ -685,9 +688,9 @@ function clearSearch() {
   padding: 0 11px;
   border-radius: 999px;
   border: 1px solid rgba(16, 41, 33, 0.1);
-  background: rgba(255, 255, 255, 0.84);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  background: rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   color: #374151;
   font-size: 12px;
   font-weight: 600;
@@ -704,18 +707,19 @@ function clearSearch() {
   position: relative;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  padding: 0;
+  align-items: flex-start;
+  padding: 2px 0 0;
 }
 .heroEyebrow {
-  align-self: flex-start;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 2px 9px 2px 7px;
   border-radius: 999px;
-  background: rgba(184, 102, 80, 0.10);
-  border: 1px solid rgba(184, 102, 80, 0.15);
+  background: rgba(255, 252, 248, 0.72);
+  border: 1px solid rgba(184, 102, 80, 0.22);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
 }
 .heroDot {
   width: 5px;
@@ -735,50 +739,47 @@ function clearSearch() {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.heroMetricRow {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 14px;
-  margin-top: 8px;
+.heroLabel {
+  display: block;
+  margin-top: 12px;
+  font-size: 12.5px;
+  font-weight: 540;
+  color: #465851;
+  text-shadow: 0 1px 10px rgba(246, 246, 242, 0.95);
 }
 .heroNum {
   display: flex;
   align-items: baseline;
-  gap: 6px;
-  min-width: 0;
+  gap: 5px;
+  margin-top: 0;
 }
 .heroDigits {
-  font-size: 50px;
+  font-size: 56px;
   font-weight: 780;
-  line-height: 1.02;
-  letter-spacing: -2px;
+  line-height: 1.04;
+  letter-spacing: -2.2px;
   color: #102921;
+  text-shadow: 0 2px 16px rgba(246, 246, 242, 0.92);
 }
-.heroDenom {
-  font-size: 13px;
-  font-weight: 540;
-  color: #5f706a;
-  white-space: nowrap;
+.heroUnit {
+  font-size: 14px;
+  font-weight: 580;
+  color: #3f524b;
+  text-shadow: 0 1px 10px rgba(246, 246, 242, 0.95);
 }
-.heroSide {
+.heroMeterRow {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-  padding-bottom: 6px;
-  flex: none;
-  width: 112px;
-}
-@media (max-width: 355px) {
-  .heroDigits { font-size: 42px; }
-  .heroSide { width: 88px; }
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  width: 100%;
+  max-width: 144px;
 }
 .meter {
-  width: 100%;
-  height: 5px;
+  flex: 1;
+  height: 4px;
   border-radius: 99px;
-  background: rgba(16, 41, 33, 0.10);
+  background: rgba(16, 41, 33, 0.14);
   overflow: hidden;
 }
 .meterFill {
@@ -788,39 +789,48 @@ function clearSearch() {
   transition: width 0.5s cubic-bezier(0.22, 0.8, 0.3, 1);
 }
 .heroPct {
-  font-size: 14px;
+  font-size: 12.5px;
   font-weight: 740;
   color: #0f5d46;
   line-height: 1;
+  flex-shrink: 0;
+  text-shadow: 0 1px 8px rgba(246, 246, 242, 0.95);
 }
 .heroFoot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 8px;
+  flex-wrap: wrap;
+  gap: 7px 9px;
+  margin-top: 11px;
 }
 .heroState {
   font-size: 12.5px;
-  font-weight: 550;
-  color: #465852;
+  font-weight: 580;
+  color: #2b3f37;
   line-height: 1.35;
+  text-shadow: 0 1px 10px rgba(246, 246, 242, 0.95);
 }
 .heroGoalPill {
   display: inline-flex;
   align-items: center;
   font-size: 11.5px;
-  font-weight: 650;
+  font-weight: 660;
   color: #0f5d46;
   padding: 3px 10px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.88);
-  border: 1px solid rgba(15, 93, 70, 0.15);
+  background: rgba(255, 255, 255, 0.78);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(15, 93, 70, 0.16);
   line-height: 1.25;
   white-space: nowrap;
 }
+@media (max-width: 355px) {
+  .heroDigits { font-size: 48px; }
+  .heroMeterRow { max-width: 126px; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .mastCanvas { animation: none; }
+  .mastBg { animation: none; }
 }
 .catTile {
   display: grid;
