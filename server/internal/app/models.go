@@ -257,6 +257,9 @@ func buildActivityJSON(a *ActivityRow, viewer *User, count, pending int, enroll 
 		out["enrollment_version"] = version
 	}
 	if viewer == nil || viewer.Role != RoleStudent {
+		// 非学生视角没有本人报名行：按契约仍返回这两个字段并置 null。
+		out["enrollment_action"] = nil
+		out["enrollment_version"] = nil
 		names := make([]string, 0, len(a.Leaders))
 		for _, leader := range a.Leaders {
 			names = append(names, leader.Name)

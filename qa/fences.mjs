@@ -357,7 +357,9 @@ try {
   await shot(hp, '04-h5-after-t29')
 
   step = 'Web 真实 UI 现场设置：B 中心移到距 P 260 米（半径 200）'
-  async function openRoster() {
+  // expected 为本步通过 API 推进后的最新活动状态（in/out）：等待 Web 轮询刷新到该状态，
+  // 确保 Roster 打开“现场设置”时记录的 version 是服务端当前版本，避免脚本自身时序造成 STALE_VERSION。
+  async function openRoster(expected) {
     await wpage.locator('aside nav button').filter({ hasText: '活动管理' }).click()
     await wpage.waitForTimeout(600)
     await wpage.locator('.blockHeading input').first().fill(title)
@@ -365,10 +367,11 @@ try {
     await wpage.locator('tbody tr').filter({ hasText: title }).first().click()
     const roster = wpage.locator('.el-drawer:visible').last()
     await roster.waitFor()
+    await roster.locator('.rosterCoverHead .pill.' + expected).waitFor({ timeout: 15000 })
     await wpage.waitForTimeout(600)
     return roster
   }
-  let roster = await openRoster()
+  let roster = await openRoster('in')
   let rtext = await roster.innerText()
   ok(rtext.includes(`${A_FENCE.name} · 30 米`) && rtext.includes(`${B_FENCE.name} · 200 米`) && rtext.includes('共 2 处'), 'Roster 展示两处围栏与各自半径: ' + rtext.slice(0, 300).replace(/\n/g, ' '))
   await roster.getByRole('button', { name: '现场设置' }).click()
@@ -459,7 +462,7 @@ try {
   step = 'Web 现场设置修改两处围栏名称/半径 → 旧记录、历史与重放快照不变'
   await roster.locator('.el-drawer__close-btn').click()
   await wpage.waitForTimeout(450)
-  roster = await openRoster()
+  roster = await openRoster('out')
   await roster.getByRole('button', { name: '现场设置' }).click()
   dlg = wpage.locator('.fieldSettingsDialog:visible')
   await dlg.waitFor()

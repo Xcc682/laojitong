@@ -607,9 +607,17 @@ func TestP0ATeamAssignmentRules(t *testing.T) {
 	if msg := str(er["message"]); !strings.Contains(msg, "stu1") || !strings.Contains(msg, "待") {
 		t.Errorf("本场待审冲突提示应指明学生与原因: %s", msg)
 	}
+	if cf, _ := er["conflict"].(map[string]any); cf == nil || str(cf["account"]) != "stu1" || str(cf["type"]) != "enrollment_pending" ||
+		str(cf["activity_id"]) != aID || str(cf["activity_title"]) != "多人指派主活动" || str(cf["student_id"]) == "" {
+		t.Errorf("本场待审冲突 conflict 对象应含学生、本场活动 id/名称与类型: %v", er["conflict"])
+	}
 	er = e.fail(http.MethodPut, "/activities/"+aID+"/leader", admin, map[string]any{"accounts": []string{"s04"}, "version": v}, 409, "TIME_CONFLICT")
 	if msg := str(er["message"]); !strings.Contains(msg, "s04") || !strings.Contains(msg, "已通过") {
 		t.Errorf("本场已通过冲突提示应指明学生与原因: %s", msg)
+	}
+	if cf, _ := er["conflict"].(map[string]any); cf == nil || str(cf["account"]) != "s04" || str(cf["type"]) != "enrollment_active" ||
+		str(cf["activity_id"]) != aID || str(cf["activity_title"]) != "多人指派主活动" {
+		t.Errorf("本场已通过冲突 conflict 对象应含学生、本场活动 id/名称与类型: %v", er["conflict"])
 	}
 	e.fail(http.MethodPut, "/activities/"+aID+"/leader", admin, map[string]any{"accounts": []string{"s01", "stu1"}, "version": v}, 409, "TIME_CONFLICT")
 	if cur := findActivity(t, e.state(admin), aID); len(p0aLeaders(t, cur)) != 2 || num(cur["version"]) != v {

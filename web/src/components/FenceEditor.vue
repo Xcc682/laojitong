@@ -178,6 +178,8 @@ function addRow(focus = true) {
 function removeRow(i) {
   if (i < 0 || i >= rows.length) return
   rows.splice(i, 1)
+  // 错误数组与 rows 按位置一一对应：同步移除该项，避免删除后剩余行错挂上一行的校验错误。
+  errors.items.splice(i, 1)
   ensureErrors()
   errors.list = ''
   if (!rows.length) {

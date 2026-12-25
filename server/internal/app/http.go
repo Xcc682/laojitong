@@ -409,9 +409,13 @@ func (a *App) txRead(fn func(r *readCtx) (any, error)) gin.HandlerFunc {
 		r := &readCtx{App: a, c: c, tx: tx, now: a.now(), user: currentUser(c), requestID: rid, body: raw}
 		resp, ferr := fn(r)
 		if ferr != nil {
-			// 读事务内可能已执行到期收尾（finalizeDue：结场、待审申请转 expired 等系统兜底），
-			// 即使本次读取因权限或阶段被拒也应落库；读处理器除此以外不写业务数据。
-			_ = tx.Commit(ctx)
+			// 读事务内可能已执行到期收尾（finalizeDue：结场、待审申请转 expired 等系统兜底）。
+			// 仅当拒绝来自可预期的业务错误（*APIError）时才提交这些系统兜底；若 finalizeDue 自身
+			// 或查询出现内部错误，整个事务回滚，避免把只完成一半的结场/收尾写入数据库。
+			var apiErr *APIError
+			if errors.As(ferr, &apiErr) {
+				_ = tx.Commit(ctx)
+			}
 			writeError(c, rid, ferr)
 			return
 		}

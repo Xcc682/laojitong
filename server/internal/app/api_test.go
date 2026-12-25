@@ -488,6 +488,18 @@ func TestSeedStateByRole(t *testing.T) {
 	if str(s1["user"].(map[string]any)["class_name"]) != "24会计1班" {
 		t.Errorf("stu1 班级错误: %v", s1["user"])
 	}
+	// 非学生视角的 Activity 按契约同样带 enrollment_action / enrollment_version 字段且恒为 null。
+	ad := e.state(e.login("admin"))
+	for _, st := range []map[string]any{hs, as, ad} {
+		for _, a := range st["activities"].([]any) {
+			m := a.(map[string]any)
+			act, hasAct := m["enrollment_action"]
+			ver, hasVer := m["enrollment_version"]
+			if !hasAct || !hasVer || act != nil || ver != nil {
+				t.Errorf("非学生活动 %v 应含 enrollment_action/version 且为 null: %v", m["id"], m)
+			}
+		}
+	}
 
 	// 六场必含的未来可报名活动 + 一场正在签到
 	required := []string{"渭庄社区清扫", "校园花圃养护", "图书馆书架整理", "操场清洁", "食堂志愿服务", "自行车整理"}

@@ -205,11 +205,11 @@ async function change(){
     </template>
 
     <template v-else>
-     <view v-if="a.status==='published' && pendingApps>0" class="pendingBanner" role="button" tabindex="0" hover-class="pendingBannerTap" :hover-start-time="0" @tap="openReview">
-      <UniIcons type="notification" size="16" color="#94522A"/>
-      <text class="grow pendingText">有 {{pendingApps}} 条待审核申请</text>
+     <view v-if="a.status==='published'" class="pendingBanner" :class="{ calm: pendingApps===0 }" role="button" tabindex="0" hover-class="pendingBannerTap" :hover-start-time="0" @tap="openReview">
+      <UniIcons type="notification" size="16" :color="pendingApps>0?'#94522A':'#08644d'"/>
+      <text class="grow pendingText">{{pendingApps>0?`有 ${pendingApps} 条待审核申请`:'查看报名审核队列'}}</text>
       <text class="pendingGo">去审核</text>
-      <UniIcons type="right" size="13" color="#94522A"/>
+      <UniIcons type="right" size="13" :color="pendingApps>0?'#94522A':'#08644d'"/>
      </view>
      <view v-if="tooEarly" class="waitHero">
       <view class="waitIcon"><UniIcons type="calendar" size="26" color="#087a5e"/></view>
@@ -286,6 +286,9 @@ async function change(){
  transition:background .16s ease;
 }
 .pendingBanner:active,.pendingBannerTap {background:#f2ddc8}
+.pendingBanner.calm {background:#e7f6f1;border-color:#a9d3c6;color:#08644d}
+.pendingBanner.calm:active,.pendingBanner.calm.pendingBannerTap {background:#d3ede4}
+.pendingBanner.calm .pendingGo {color:#066e58}
 .pendingText {min-width:0}
 .pendingGo {flex:none;font-weight:720;color:#8a4c05}
 .openMask {

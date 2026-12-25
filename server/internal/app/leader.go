@@ -204,8 +204,9 @@ func teamConflictExtra(m teamMember, activityID, activityTitle, kind, field stri
 //  2. 同期已带队其他已发布/进行中活动；
 //  3. 同期已通过报名其他已发布/进行中活动。
 //
+// actTitle 为当前活动的名称，用于同一活动内报名冲突时填充 conflict.activity_title。
 // 相邻时段（首尾相接）不冲突；其他活动的待审申请不预占名额、不构成冲突。
-func checkTeamConflicts(w *writeCtx, actID string, startAt, endAt time.Time, members []teamMember, field string) error {
+func checkTeamConflicts(w *writeCtx, actID, actTitle string, startAt, endAt time.Time, members []teamMember, field string) error {
 	for _, m := range members {
 		var state string
 		err := w.tx.QueryRow(w.ctx(), `SELECT state FROM enrollments WHERE activity_id=$1 AND student_id=$2`, actID, m.ID).Scan(&state)
@@ -217,7 +218,7 @@ func checkTeamConflicts(w *writeCtx, actID string, startAt, endAt time.Time, mem
 			if state == "active" {
 				kind, label = "enrollment_active", "已通过本场报名"
 			}
-			return errConflict("TIME_CONFLICT", "时间冲突：学生「"+memberLabel(m)+"」"+label+"，不能同时担任本场带队人", teamConflictExtra(m, actID, "", kind, field))
+			return errConflict("TIME_CONFLICT", "时间冲突：学生「"+memberLabel(m)+"」"+label+"，不能同时担任本场带队人", teamConflictExtra(m, actID, actTitle, kind, field))
 		}
 		var aid, title string
 		err = w.tx.QueryRow(w.ctx(), `SELECT a.id,a.title FROM activity_leaders al JOIN activities a ON a.id=al.activity_id
@@ -372,7 +373,7 @@ func (a *App) assignLeader(w *writeCtx) (any, error) {
 		}
 	}
 	if len(members) > 0 && act.StartAt != nil && act.EndAt != nil {
-		if err := checkTeamConflicts(w, id, *act.StartAt, *act.EndAt, members, "accounts"); err != nil {
+		if err := checkTeamConflicts(w, id, act.Title, *act.StartAt, *act.EndAt, members, "accounts"); err != nil {
 			return nil, err
 		}
 	}

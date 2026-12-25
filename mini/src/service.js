@@ -250,10 +250,15 @@ export function studentView(a, at = now.value) {
   if (a.status === 'draft') return Object.assign(view, { kind: 'draft', label: '草稿' })
   if (a.status === 'cancelled') return Object.assign(view, { kind: 'cancelled', label: '活动已撤销' })
   if (a.status === 'closed') {
-    return Object.assign(
-      view,
-      r ? { kind: 'closed', label: status[r.status] || '已结束', tone: tone(r.status) } : { kind: 'closed', label: '已结束' },
-    )
+    if (r) return Object.assign(view, { kind: 'closed', label: status[r.status] || '已结束', tone: tone(r.status) })
+    // 已结束但未生成劳动记录时，保留本人报名结论（未通过 / 已撤回或取消 / 已失效 / 活动已撤销），不笼统显示“已结束”。
+    if (!leading) {
+      if (es === 'rejected') return Object.assign(view, { kind: 'rejected', label: '未通过', tone: 'red' })
+      if (es === 'left') return Object.assign(view, { kind: 'left', label: leftLabel(a), tone: 'gray' })
+      if (es === 'expired') return Object.assign(view, { kind: 'expired', label: '已失效', tone: 'gray' })
+      if (es === 'cancelled') return Object.assign(view, { kind: 'cancelled', label: '活动已撤销', tone: 'gray' })
+    }
+    return Object.assign(view, { kind: 'closed', label: '已结束' })
   }
   if (leading) return Object.assign(view, { kind: 'leading', label: '我带队', tone: 'blue' })
   if (a.status === 'in' || a.status === 'out') {

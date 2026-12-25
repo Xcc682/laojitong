@@ -10,25 +10,25 @@ import (
 )
 
 type activityInput struct {
-	Title          *string   `json:"title"`
-	Campus         *string   `json:"campus"`
-	Place          *string   `json:"place"`
-	Task           *string   `json:"task"`
-	Standard       *string   `json:"standard"`
-	Notes          *string   `json:"notes"`
-	Capacity       *int      `json:"capacity"`
-	StartAt        *string   `json:"start_at"`
-	EndAt          *string   `json:"end_at"`
-	SignupStart    *string   `json:"signup_start"`
-	LeaderAccounts *[]string `json:"leader_accounts"`
-	Deadline       *string   `json:"deadline"`
-	Publish        *bool     `json:"publish"`
-	Version        *int      `json:"version"`
-	GeoLat         *float64       `json:"geo_lat"`
-	GeoLng         *float64       `json:"geo_lng"`
-	GeoRadiusM     *int           `json:"geo_radius_m"`
-	Fences         *[]fenceInput  `json:"fences"`
-	AttendanceMode *string        `json:"attendance_mode"`
+	Title          *string       `json:"title"`
+	Campus         *string       `json:"campus"`
+	Place          *string       `json:"place"`
+	Task           *string       `json:"task"`
+	Standard       *string       `json:"standard"`
+	Notes          *string       `json:"notes"`
+	Capacity       *int          `json:"capacity"`
+	StartAt        *string       `json:"start_at"`
+	EndAt          *string       `json:"end_at"`
+	SignupStart    *string       `json:"signup_start"`
+	LeaderAccounts *[]string     `json:"leader_accounts"`
+	Deadline       *string       `json:"deadline"`
+	Publish        *bool         `json:"publish"`
+	Version        *int          `json:"version"`
+	GeoLat         *float64      `json:"geo_lat"`
+	GeoLng         *float64      `json:"geo_lng"`
+	GeoRadiusM     *int          `json:"geo_radius_m"`
+	Fences         *[]fenceInput `json:"fences"`
+	AttendanceMode *string       `json:"attendance_mode"`
 
 	// nulls 记录请求体中显式传 null 的键，
 	// 用于区分“未传（保持原值）”与“传 null/空串（清空）”，主要服务于草稿编辑。
@@ -393,7 +393,7 @@ func (a *App) createActivity(w *writeCtx) (any, error) {
 		return nil, err
 	}
 	if publish && len(members) > 0 {
-		if err := checkTeamConflicts(w, id, *f.StartAt, *f.EndAt, members, "leader_accounts"); err != nil {
+		if err := checkTeamConflicts(w, id, f.Title, *f.StartAt, *f.EndAt, members, "leader_accounts"); err != nil {
 			return nil, err
 		}
 	}
@@ -524,7 +524,7 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 			}
 			// 发布时按最终名单重新校验时段冲突；此前草稿保存不查冲突。
 			if len(students) > 0 {
-				if err := checkTeamConflicts(w, id, *f.StartAt, *f.EndAt, draftMembers, "leader_accounts"); err != nil {
+				if err := checkTeamConflicts(w, id, f.Title, *f.StartAt, *f.EndAt, draftMembers, "leader_accounts"); err != nil {
 					return nil, err
 				}
 			}
@@ -765,7 +765,7 @@ func (a *App) activityAction(w *writeCtx) (any, error) {
 		}
 		students := memberIDs(publishMembers)
 		if len(publishMembers) > 0 {
-			if err := checkTeamConflicts(w, id, *act.StartAt, *act.EndAt, publishMembers, "leader_accounts"); err != nil {
+			if err := checkTeamConflicts(w, id, act.Title, *act.StartAt, *act.EndAt, publishMembers, "leader_accounts"); err != nil {
 				return nil, err
 			}
 		}

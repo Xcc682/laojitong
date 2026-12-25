@@ -96,7 +96,7 @@ async function main() {
     } else {
       const h5log = path.join(root, '.tools', 'logs', `qa-h5-static-${H5_PORT}-${runId}.log`)
       const out = openSync(h5log, 'w')
-      h5Proc = spawn(process.execPath, [path.join(root, '.tools', 'qa-h5-static-5190.mjs')], {
+      h5Proc = spawn(process.execPath, [path.join(root, 'qa', 'h5-static.mjs')], {
         cwd: root,
         env: { ...process.env, H5_PORT: String(H5_PORT) },
         stdio: ['ignore', out, out],
