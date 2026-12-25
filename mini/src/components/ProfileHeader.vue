@@ -13,9 +13,10 @@ const rankItems=computed(()=>{
   const r=rk.value
   if(!r) return []
   return [
-    { label:'班级排名', rank:Number(r.class_rank||0), total:Number(r.class_total||0) },
-    { label:'学院排名', rank:Number(r.college_rank||0), total:Number(r.college_total||0) },
-    { label:'全校排名', rank:Number(r.school_rank||0), total:Number(r.school_total||0) },
+    { label:'班级', rank:Number(r.class_rank||0), total:Number(r.class_total||0) },
+    { label:'专业', rank:Number(r.major_rank||0), total:Number(r.major_total||0) },
+    { label:'学院', rank:Number(r.college_rank||0), total:Number(r.college_total||0) },
+    { label:'全校', rank:Number(r.school_rank||0), total:Number(r.school_total||0) },
   ].filter(x=>x.total>0)
 })
 const shownMinutes=ref(me.value.minutes || 0)
@@ -54,7 +55,7 @@ watch(()=>me.value.minutes, (next, prev)=>{
     </view>
     <view class="statRow">
       <view class="grow">
-        <text class="summaryCaption">已认定时长</text>
+        <text class="summaryCaption">有效时长</text>
         <view class="metric"><text class="summaryMinutes num">{{shownMinutes}}</text><text> / {{target}} 分钟</text></view>
         <text class="remaining">{{remaining ? '还差 '+remaining+' 分钟达标' : '已达学期目标'}}</text>
       </view>
@@ -64,7 +65,7 @@ watch(()=>me.value.minutes, (next, prev)=>{
     </view>
     <view class="creditRow">
       <text>学期学分</text>
-      <text class="creditValue">{{me.credit==='below' ? '达标可认定 '+credit.toFixed(2)+' 学分' : credits[me.credit]}}</text>
+      <text class="creditValue">{{me.credit==='below' ? '达标可获 '+credit.toFixed(2)+' 学分' : credits[me.credit]}}</text>
     </view>
     <view v-if="rankItems.length" class="rankRow" aria-label="时长排名">
       <view v-for="(item, idx) in rankItems" :key="item.label" class="rankCell" :class="{ withSep: idx > 0 }">
@@ -112,14 +113,14 @@ watch(()=>me.value.minutes, (next, prev)=>{
 .dialUnit{font-size:12.5px;margin:5px 0 0 1px;color:#6b7280}
 .creditRow{border-top:1px solid var(--line);justify-content:space-between;min-height:44px;font-size:13.5px;gap:7px}
 .creditValue{color:var(--muted);text-align:right}
-.rankRow{display:flex;align-items:stretch;border-top:1px solid var(--line);margin:0 -18px;padding:12px 6px 13px;background:rgba(246,246,241,.55);border-radius:0 0 16px 16px}
+.rankRow{display:flex;align-items:stretch;border-top:1px solid var(--line);margin:0 -18px;padding:12px 4px 13px;background:rgba(246,246,241,.55);border-radius:0 0 16px 16px}
 .rankCell{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;position:relative}
 .rankCell.withSep::before{content:'';position:absolute;left:0;top:4px;bottom:4px;width:1px;background:#e6e5de}
 .rankNumRow{display:flex;align-items:baseline;gap:2px;line-height:1.15}
-.rankHash{font-size:11px;color:var(--muted);font-weight:520}
-.rankVal{font-size:20px;font-weight:780;color:#102921;letter-spacing:-0.4px}
+.rankHash{font-size:10.5px;color:var(--muted);font-weight:520}
+.rankVal{font-size:19px;font-weight:780;color:#102921;letter-spacing:-0.4px}
 .rankVal.podium{color:#b86650}
-.rankLbl{font-size:11px;color:#6b7280;line-height:1.35;white-space:nowrap}
+.rankLbl{font-size:10.5px;color:#6b7280;line-height:1.35;white-space:nowrap}
 .pendingLink{margin-top:10px;min-height:48px;border-radius:12px;padding:11px 14px;gap:6px;background:#fef5e7;border:1px solid #f5dfc0;font-size:13.5px;color:#92400e}
 @media(max-width:355px){.idRow{gap:9px}.idAvatar{width:49px;height:49px}.idMeta,.idLink{font-size:12px}.termSummary.card{padding:16px 15px 0}.progressDial{width:78px;height:78px}.dialFace{width:64px;height:64px;font-size:21px}.summaryMinutes{font-size:35px}}
 .progressDial{animation:dialIn .46s cubic-bezier(.22,1,.36,1)}

@@ -7,7 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// loadStudentRankings 计算指定学生在某学期的真实班级、学院与全校排名（按已认定时长倒序，并列同名次）。
+// loadStudentRankings 计算指定学生在某学期的真实班级、专业、学院与全校排名（按已认定时长倒序，并列同名次）。
 // 仅返回名次与人数，不泄露其他任何学生的姓名或明细。
 func loadStudentRankings(ctx context.Context, tx pgx.Tx, termID, studentID, collegeID, classID string) (map[string]any, error) {
 	var myMinutes int
@@ -17,25 +17,51 @@ func loadStudentRankings(ctx context.Context, tx pgx.Tx, termID, studentID, coll
 	} else if err != nil {
 		return nil, err
 	}
+	var myMajor string
+	err = tx.QueryRow(ctx, `
+		SELECT CASE
+			WHEN COALESCE(u.major,'') <> '' THEN u.major
+			ELSE regexp_replace(regexp_replace(COALESCE(c.name,''), '^\d{2,4}级?', ''), '\d+班$', '')
+		END
+		FROM users u
+		LEFT JOIN classes c ON c.id = u.class_id
+		WHERE u.id = $1`, studentID).Scan(&myMajor)
+	if isNoRows(err) {
+		myMajor = ""
+	} else if err != nil {
+		return nil, err
+	}
 	var classRank, classTotal int
+	var majorRank, majorTotal int
 	var collegeRank, collegeTotal int
 	var schoolRank, schoolTotal int
 	err = tx.QueryRow(ctx, `
 		WITH all_stu AS (
-			SELECT u.id, u.college_id, COALESCE(u.class_id,'') AS class_id, COALESCE(st.minutes_total,0) AS mins
+			SELECT
+				u.id,
+				u.college_id,
+				COALESCE(u.class_id,'') AS class_id,
+				CASE
+					WHEN COALESCE(u.major,'') <> '' THEN u.major
+					ELSE regexp_replace(regexp_replace(COALESCE(c.name,''), '^\d{2,4}级?', ''), '\d+班$', '')
+				END AS major_key,
+				COALESCE(st.minutes_total,0) AS mins
 			FROM users u
+			LEFT JOIN classes c ON c.id = u.class_id
 			LEFT JOIN students_term st ON st.student_id=u.id AND st.term_id=$1
 			WHERE u.role='student'
 		)
 		SELECT
 			COALESCE(COUNT(*) FILTER (WHERE $3<>'' AND class_id=$3), 0),
 			COALESCE(1 + COUNT(*) FILTER (WHERE $3<>'' AND class_id=$3 AND mins > $4), 1),
+			COALESCE(COUNT(*) FILTER (WHERE $5<>'' AND college_id=$2 AND major_key=$5), 0),
+			COALESCE(1 + COUNT(*) FILTER (WHERE $5<>'' AND college_id=$2 AND major_key=$5 AND mins > $4), 1),
 			COALESCE(COUNT(*) FILTER (WHERE college_id=$2), 0),
 			COALESCE(1 + COUNT(*) FILTER (WHERE college_id=$2 AND mins > $4), 1),
 			COALESCE(COUNT(*), 0),
 			COALESCE(1 + COUNT(*) FILTER (WHERE mins > $4), 1)
-		FROM all_stu`, termID, collegeID, classID, myMinutes).
-		Scan(&classTotal, &classRank, &collegeTotal, &collegeRank, &schoolTotal, &schoolRank)
+		FROM all_stu`, termID, collegeID, classID, myMinutes, myMajor).
+		Scan(&classTotal, &classRank, &majorTotal, &majorRank, &collegeTotal, &collegeRank, &schoolTotal, &schoolRank)
 	if err != nil {
 		return nil, err
 	}
@@ -44,6 +70,8 @@ func loadStudentRankings(ctx context.Context, tx pgx.Tx, termID, studentID, coll
 		"minutes":       myMinutes,
 		"class_rank":    classRank,
 		"class_total":   classTotal,
+		"major_rank":    majorRank,
+		"major_total":   majorTotal,
 		"college_rank":  collegeRank,
 		"college_total": collegeTotal,
 		"school_rank":   schoolRank,

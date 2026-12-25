@@ -108,7 +108,7 @@ async function submit(){
  if(photos.value.length<1) return toast('请上传至少 1 张现场照片')
  const date=fmt(a.value.start_at,'YYYY-MM-DD')+'T'
  const draftKey=key.value
- const ok=await write('/records/'+id.value+'/case',{action:'submit',version:version.value,start_at:date+start.value+':00+08:00',end_at:date+end.value+':00+08:00',note:note.value.trim(),evidence_images:photos.value},'POST','已提交核对申请')
+ const ok=await write('/records/'+id.value+'/case',{action:'submit',version:version.value,start_at:date+start.value+':00+08:00',end_at:date+end.value+':00+08:00',note:note.value.trim(),evidence_images:photos.value},'POST','已提交补签申请')
  if(ok){version.value=null;uni.removeStorageSync(draftKey);back()}
 }
 </script>
@@ -211,7 +211,7 @@ async function submit(){
 
    <view v-if="version!==null && valid && !stale" class="actionbar applyBar">
      <view class="actionbar-inner">
-       <button role="button" :tabindex="(busy || uploading || !!warning || characters<5 || photos.length<1) ? -1 : 0" :aria-disabled="!!(busy || uploading || !!warning || characters<5 || photos.length<1)" class="btn btn-primary applySubmit" :disabled="busy || uploading || !!warning || characters<5 || photos.length<1" @tap="submit"><Sprout v-if="busy" small/>提交核对申请</button>
+       <button role="button" :tabindex="(busy || uploading || !!warning || characters<5 || photos.length<1) ? -1 : 0" :aria-disabled="!!(busy || uploading || !!warning || characters<5 || photos.length<1)" class="btn btn-primary applySubmit" :disabled="busy || uploading || !!warning || characters<5 || photos.length<1" @tap="submit"><Sprout v-if="busy" small/>提交补签申请</button>
      </view>
    </view>
  </view>

@@ -39,7 +39,7 @@
     },
     {
       "path": "pages/apply",
-      "style": { "navigationBarTitleText": "申请核对" }
+      "style": { "navigationBarTitleText": "申请补签" }
     },
     {
       "path": "pages/my-activities",

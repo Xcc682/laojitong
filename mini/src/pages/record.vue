@@ -69,9 +69,9 @@ const range = computed(() => {
 const tip = computed(() => {
   const x = r.value
   if (!x) return null
-  if (x.status === 'exception') return { tone: 'amber', text: reason.value + '，可提交核对申请' }
-  if (x.status === 'returned') return { tone: 'amber', text: '退回补充：' + (x.reason || '请补充说明与现场照片') }
-  if (x.status === 'rejected') return { tone: 'red', text: '未认定：' + (x.reason || '缺少有效依据') }
+  if (x.status === 'exception') return { tone: 'amber', text: reason.value + '，可申请补签' }
+  if (x.status === 'returned') return { tone: 'amber', text: '需补充：' + (x.reason || '请补充说明与现场照片') }
+  if (x.status === 'rejected') return { tone: 'red', text: '未通过：' + (x.reason || '缺少有效依据') }
   if (x.status === 'submitted') return { tone: 'blue', text: '申请已提交，等待审核' }
   if (x.status === 'verified') return { tone: 'blue', text: '已核实，等待入账' }
   if (x.status === 'ready') return { tone: 'blue', text: '考勤完整，等待入账' }
@@ -83,7 +83,7 @@ const geoSnapMeta = computed(() => {
   return list.length ? '已定位' : ''
 })
 const geoText = (g) => {
-  if (!g) return '未采集'
+  if (!g) return '未打卡'
   if (g.status !== 'ok') return '未记录（历史）'
   const num = (v) => (v != null && Number.isFinite(Number(v)) ? Math.round(Number(v)) : null)
   const dist = num(g.distance_m),
@@ -119,7 +119,7 @@ const canApply = computed(() => {
   if (x.status === 'approved' && x.in_at && x.out_at) return false
   return ['exception', 'returned', 'rejected'].includes(x.status) || (x.status === 'approved' && (!x.in_at || !x.out_at))
 })
-const applyLabel = computed(() => (r.value?.status === 'returned' ? '补充说明' : '申请核对'))
+const applyLabel = computed(() => (r.value?.status === 'returned' ? '补充材料' : '申请补签'))
 const evidenceUrls = computed(() => (Array.isArray(r.value?.evidence_images) ? r.value.evidence_images.filter(Boolean).map(resolveAssetUrl) : []))
 function previewEvidence(idx) {
   uni.previewImage({ current: evidenceUrls.value[idx], urls: evidenceUrls.value })
@@ -194,7 +194,7 @@ onPullDownRefresh(pullRefresh)
       <view v-if="range" class="card rangeCard fade-up">
         <view class="row between">
           <text class="section">有效计入区间</text>
-          <text class="sub">{{ r.time_source === 'verified' ? '人工核实' : '现场考勤' }} · 按整分钟</text>
+          <text class="sub">{{ r.time_source === 'verified' ? '补签' : '现场打卡' }}</text>
         </view>
         <view class="rangeHead">
           <text class="rangeTime num">{{ range.from }} – {{ range.to }}</text>
@@ -216,23 +216,23 @@ onPullDownRefresh(pullRefresh)
           <text class="num">{{ fmt(a.start_at, 'HH:mm') }} – {{ fmt(a.end_at, 'HH:mm') }}</text>
         </view>
         <view class="planRow" v-if="r.verified_start">
-          <text>人工核实</text>
+          <text>补签时段</text>
           <text class="num">{{ fmt(r.verified_start, 'HH:mm') }} – {{ fmt(r.verified_end, 'HH:mm') }}</text>
         </view>
       </view>
 
       <view class="card evCard fade-up">
         <view class="secRow">
-          <text class="section">考勤与核实</text>
+          <text class="section">考勤记录</text>
           <text class="geoMeta">{{ geoSnapMeta }}</text>
         </view>
         <view class="kv">
-          <text class="k">原始签到</text>
-          <text class="v num">{{ r.in_at ? fmt(r.in_at, 'HH:mm:ss') : '未采集' }}</text>
+          <text class="k">签到</text>
+          <text class="v num">{{ r.in_at ? fmt(r.in_at, 'HH:mm:ss') : '未签到' }}</text>
         </view>
         <view class="kv">
-          <text class="k">原始签退</text>
-          <text class="v num" :class="{ miss: !r.out_at }">{{ r.out_at ? fmt(r.out_at, 'HH:mm:ss') : '未采集' }}</text>
+          <text class="k">签退</text>
+          <text class="v num" :class="{ miss: !r.out_at }">{{ r.out_at ? fmt(r.out_at, 'HH:mm:ss') : '未签退' }}</text>
         </view>
         <view class="kv">
           <text class="k">签到定位</text>
@@ -249,7 +249,7 @@ onPullDownRefresh(pullRefresh)
           </view>
         </view>
         <view class="kv" v-if="r.verified_start">
-          <text class="k">人工核实</text>
+          <text class="k">补签时段</text>
           <text class="v num">{{ fmt(r.verified_start, 'HH:mm') }} – {{ fmt(r.verified_end, 'HH:mm') }}</text>
         </view>
         <view class="kv">
@@ -260,7 +260,7 @@ onPullDownRefresh(pullRefresh)
           >
         </view>
         <view class="kv" v-if="r.evidence">
-          <text class="k">核实依据</text>
+          <text class="k">审核备注</text>
           <text class="v">{{ r.evidence }}</text>
         </view>
         <view class="kv" v-if="r.case_note">
@@ -274,7 +274,7 @@ onPullDownRefresh(pullRefresh)
           </view>
         </view>
         <view class="kv" v-if="r.reason">
-          <text class="k">处理意见</text>
+          <text class="k">审核意见</text>
           <text class="v">{{ r.reason }}</text>
         </view>
         <view v-if="r.geo_rejection_count && !hasGeoAttendance" class="geoRej">

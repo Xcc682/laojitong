@@ -189,8 +189,8 @@ const stageHint = computed(() => {
     return scope ? `到达现场后${cur.k}，核验${scope}定位` : `到达现场后${cur.k}，现场未设置定位范围`
   }
   const miss = st.find((s) => s.s === 'miss')
-  if (miss) return `${miss.k}未采集 · 结场后可申请核对`
-  if (st.every((s) => s.s === 'done')) return '已完成认定'
+  if (miss) return `${miss.k}未打卡 · 结场后可申请补签`
+  if (st.every((s) => s.s === 'done')) return '已通过'
   return '报名已通过，等待活动开场'
 })
 // 底部操作栏：只依据 studentView 的同一套状态判断。
@@ -220,7 +220,7 @@ const barNote = computed(() => {
     if (act.status === 'out') {
       if (v.label === '已签退')
         return x?.geo_out?.status === 'ok' ? '已签退 · 定位已记录 · 等待管理员确认' : '已签退 · 等待管理员确认'
-      if (v.label === '缺签到') return '缺签到 · 结场后可申请核对'
+      if (v.label === '未签到' || v.label === '缺签到') return '未签到 · 结场后可申请补签'
       return ''
     }
     if (act.status === 'published' && !v.canCancel) return '已报名 · 报名已截止，不能取消报名，等待活动开场'
@@ -247,7 +247,7 @@ const barNote = computed(() => {
   return ''
 })
 const noteWarn = computed(
-  () => ['缺签到', '缺签退'].includes(label.value) || ['rejected', 'expired'].includes(kind.value),
+  () => ['未签到', '未签退', '缺签到', '缺签退'].includes(label.value) || ['rejected', 'expired'].includes(kind.value),
 )
 const closedTip = computed(() => {
   if (view.value.leading || view.value.active || a.value.status !== 'closed') return ''

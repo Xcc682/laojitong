@@ -159,7 +159,7 @@ function statusText(x){
  const r=record(x.id)
  if(x.status==='published')return '等待开场'
  if(r?.out_at)return '已签退'
- if(x.status==='out' && !r?.in_at)return '缺签到，结场后可申请核对'
+ if(x.status==='out' && !r?.in_at)return '未签到，结场后可申请补签'
  return '已签到，等待开放签退'
 }
 function choose(x){
@@ -712,7 +712,7 @@ function geoGuide() {
           <view class="checkLocation" :class="'geo-' + geoState.tone">
             <view class="geoCheckRow">
               <view class="geoStateDot"></view>
-              <text class="geoCheckText">{{geoState.text}} · 自动匹配已报名活动</text>
+              <text class="geoCheckText">{{geoState.text}}</text>
             </view>
           </view>
           <view v-if="issue" class="alert inputAlert" role="alert">{{issue}}</view>

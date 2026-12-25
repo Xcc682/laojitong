@@ -55,27 +55,27 @@ function classify(it) {
   const as = it.activity_status
   if (rs === 'approved') {
     const span = it.in_at && it.out_at
-      ? `${fmt(it.in_at, 'HH:mm')}–${fmt(it.out_at, 'HH:mm')} · 已认定`
-      : '已认定'
+      ? `${fmt(it.in_at, 'HH:mm')}–${fmt(it.out_at, 'HH:mm')} · 已计入`
+      : '已计入'
     return { cat: 'done', pill: '+' + (it.minutes || 0) + ' 分钟', tone: 'pine', note: span }
   }
   if (rs === 'returned' || rs === 'exception') {
-    const miss = !it.in_at ? '缺签到' : !it.out_at ? '缺签退' : rs === 'returned' ? '待补充' : '异常'
+    const miss = !it.in_at ? '未签到' : !it.out_at ? '未签退' : rs === 'returned' ? '需补充' : '异常'
     const note = !it.in_at
-      ? '未采集记录 · 点击申请核对'
+      ? '点击申请补签'
       : !it.out_at
-        ? `签到 ${fmt(it.in_at, 'HH:mm')} · 点击申请核对`
-        : '点击补充核对材料'
+        ? `签到 ${fmt(it.in_at, 'HH:mm')} · 点击申请补签`
+        : '点击补充材料'
     return { cat: 'todo', pill: miss, tone: !it.in_at ? 'red' : 'amber', note, warn: true }
   }
   if (rs === 'submitted' || rs === 'verified' || rs === 'ready') {
     const note = it.in_at
       ? `签到 ${fmt(it.in_at, 'HH:mm')}${it.out_at ? ' · 已签退' : ' · 未签退'}`
-      : '核对申请已提交'
+      : '补签申请已提交'
     return { cat: 'pending', pill: recStatusLabel[rs] || '审核中', tone: 'amber', note }
   }
   if (rs === 'rejected') {
-    return { cat: 'done', pill: '未认定', tone: 'gray', note: '未通过时长认定' }
+    return { cat: 'done', pill: '未通过', tone: 'gray', note: '未通过审核' }
   }
   if (rs === 'active' || es === 'active') {
     if (as === 'in') {
@@ -203,7 +203,7 @@ onPullDownRefresh(() => finishPullRefresh(load))
 <template>
   <view class="wrap histPage">
     <view class="histBar">
-      <text class="histMeta num">共 {{ items.length }} 项 · 已认 {{ approvedCount }} 场</text>
+      <text class="histMeta num">共 {{ items.length }} 项 · 已通过 {{ approvedCount }} 场</text>
       <view class="termPill" role="button" tabindex="0" @tap="termSheet = true">
         <UniIcons type="calendar" size="12" color="#0f5d46" />
         <text>{{ activeTermLabel }}</text>

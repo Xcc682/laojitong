@@ -105,20 +105,20 @@ export const lastError = ref(null),
 export const fmt = (d, f = 'M月D日 HH:mm') => (d ? dayjs(d).format(f) : '—')
 export const when = (a) => fmt(a.start_at) + ' – ' + fmt(a.end_at, 'HH:mm')
 export const status = {
-  active: '未结束',
-  exception: '待核实',
-  submitted: '待核实',
-  returned: '待补充',
-  verified: '待学院审核',
-  ready: '待认定',
-  approved: '已认定',
-  rejected: '未认定',
+  active: '进行中',
+  exception: '待补签',
+  submitted: '审核中',
+  returned: '需补充',
+  verified: '审核中',
+  ready: '待确认',
+  approved: '已通过',
+  rejected: '未通过',
 }
 export const credits = {
   below: '未达标',
-  eligible: '达标待认定',
-  granted: '已认定 0.50 学分',
-  pending: '学分待复核',
+  eligible: '已达标待确认',
+  granted: '已获 0.50 学分',
+  pending: '学分复核中',
   revoked: '学分已撤销',
 }
 export const me = computed(
@@ -343,7 +343,7 @@ export function studentView(a, at = now.value) {
       }
       if (r?.out_at) return Object.assign(view, { label: '已签退', tone: 'blue' })
       if (r?.in_at) return Object.assign(view, { label: '去签退', tone: 'amber' })
-      return Object.assign(view, { label: '缺签到', tone: 'red' })
+      return Object.assign(view, { label: '未签到', tone: 'red' })
     }
     if (es === 'pending') return Object.assign(view, { kind: 'pending', label: '待带队人审核', tone: 'amber' })
     if (es === 'rejected') return Object.assign(view, { kind: 'rejected', label: '未通过', tone: 'red' })

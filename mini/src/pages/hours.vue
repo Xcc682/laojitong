@@ -22,7 +22,7 @@ const items = ref([])
 const terms = ref([])
 
 const termOptions = computed(() => [
-  { value: '', label: '全部学期', hint: '累计全部已认定时长' },
+  { value: '', label: '全部学期', hint: '累计全部有效时长' },
   ...terms.value.map((t) => ({
     value: t.id,
     label: termLabel(t),
@@ -47,7 +47,7 @@ const rows = computed(() =>
       let chipText = ''
       let chipTone = ''
       if (isTodo) {
-        chipText = !it.in_at ? '缺签到' : !it.out_at ? '缺签退' : '待补充'
+        chipText = !it.in_at ? '未签到' : !it.out_at ? '未签退' : '需补充'
         chipTone = 'amber'
       } else if (isPending) {
         chipText = recStatusLabel[it.record_status] || '审核中'
@@ -106,7 +106,7 @@ onPullDownRefresh(() => finishPullRefresh(load))
     <view class="hoursHero fade-up">
       <view class="hoursHeroArt" aria-hidden="true"></view>
       <view class="hoursHeroTop">
-        <text class="hoursHeroEyebrow">已认定劳动时长</text>
+        <text class="hoursHeroEyebrow">累计有效时长</text>
         <view class="hoursScope" role="button" tabindex="0" @tap="termSheet = true">
           <text>{{ activeTermLabel }}</text>
           <UniIcons type="down" size="11" color="rgba(255,255,255,0.85)" />
@@ -120,7 +120,7 @@ onPullDownRefresh(() => finishPullRefresh(load))
       <view class="hoursStatsRow">
         <view class="hoursMini">
           <text class="hoursMiniNum num">{{ approvedCount }}</text>
-          <text class="hoursMiniLbl">已认定场次</text>
+          <text class="hoursMiniLbl">已完成场次</text>
         </view>
         <view class="hoursSep"></view>
         <view class="hoursMini">

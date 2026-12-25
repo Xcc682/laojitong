@@ -122,11 +122,11 @@ const ledgerItems = computed(() => {
     let badgeMain = '', badgeSub = '', badgeTone = 'gray', cat = 'all'
     if (r.status === 'approved') {
       badgeMain = '+' + (r.minutes || 0) + ' 分钟'
-      badgeSub = '已认定'
+      badgeSub = '已通过'
       badgeTone = 'pine'
       cat = 'approved'
     } else if (isTodo) {
-      badgeMain = !r.in_at ? '缺签到' : !r.out_at ? '缺签退' : r.status === 'returned' ? '需修改' : '异常'
+      badgeMain = !r.in_at ? '未签到' : !r.out_at ? '未签退' : r.status === 'returned' ? '需补充' : '异常'
       badgeSub = '去核对 ›'
       badgeTone = !r.in_at ? 'red' : 'amber'
       cat = 'todo'
@@ -389,7 +389,7 @@ function clearSearch() {
             <text class="heroTerm">{{ (isPastTerm ? '往期 · ' : '') + termLabel(db.term) }}</text>
             <UniIcons v-if="canSwitchTerm" type="down" size="10" :color="isPastTerm ? '#4b5563' : '#8f4734'" />
           </view>
-          <text class="heroLabel">已认定劳动时长</text>
+          <text class="heroLabel">有效劳动时长</text>
           <view class="heroNum">
             <text class="num heroDigits">{{ me.minutes }}</text>
             <text class="heroUnit">分钟</text>
@@ -530,7 +530,7 @@ function clearSearch() {
         </view>
         <view class="statusSlot" role="button" tabindex="0" @tap="go('history', 'approved')">
           <text class="statusNum num">{{ statApproved }}</text>
-          <text class="statusLbl">已认定</text>
+          <text class="statusLbl">已完成</text>
         </view>
       </view>
       <view class="hubGrid fade-up">
@@ -581,13 +581,13 @@ function clearSearch() {
         </view>
         <view class="svcRow" role="button" tabindex="0" hover-class="svcHover" :hover-start-time="0" @tap="openRuleInfo">
           <view class="svcIc sage"><SvgIcon name="info" size="17" color="#0f5d46" /></view>
-          <text class="svcLabel">学时与认定规则</text>
+          <text class="svcLabel">学时规则</text>
           <text class="svcMeta">{{ target }} 分钟达标</text>
           <UniIcons type="right" size="14" color="#9ca3af" />
         </view>
       </view>
       <view class="mineFootNote">
-        <text class="mineFootBrand">劳纪通 · 莆田学院紫霄校区</text>
+        <text class="mineFootBrand">劳纪通 · 莆田学院</text>
       </view>
     </template>
 
