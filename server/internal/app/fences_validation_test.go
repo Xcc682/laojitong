@@ -36,12 +36,6 @@ func TestFencePublishValidationAndDraftRules(t *testing.T) {
 		{"零处围栏", func() map[string]any { return publishBody([]map[string]any{}) }, "fences", "至少"},
 		{"围栏为 null", func() map[string]any { b := publishBody(nil); b["fences"] = nil; return b }, "fences", "至少"},
 		{"未传 fences 且无旧坐标（兼容旧字段 geo_lat）", func() map[string]any { b := publishBody(nil); delete(b, "fences"); return b }, "geo_lat", "经度"},
-		{"第1处缺名称", func() map[string]any {
-			fs := mk()
-			delete(fs[0], "name")
-			return publishBody(fs)
-		}, "fences[0].name", "名称"},
-		{"第1处名称为空串", func() map[string]any { fs := mk(); fs[0]["name"] = ""; return publishBody(fs) }, "fences[0].name", "名称"},
 		{"第1处名称超 30 字", func() map[string]any {
 			fs := mk()
 			fs[0]["name"] = strings.Repeat("界", 31)
@@ -71,11 +65,6 @@ func TestFencePublishValidationAndDraftRules(t *testing.T) {
 		{"第1处半径 20", func() map[string]any { fs := mk(); fs[0]["radius_m"] = 20; return publishBody(fs) }, "fences[0].radius_m", "30"},
 		{"第1处半径 501", func() map[string]any { fs := mk(); fs[0]["radius_m"] = 501; return publishBody(fs) }, "fences[0].radius_m", "500"},
 		{"第1处半径非整数", func() map[string]any { fs := mk(); fs[0]["radius_m"] = 150.5; return publishBody(fs) }, "fences[0].radius_m", "整数"},
-		{"第2处缺名称精确定位到项", func() map[string]any {
-			fs := mk()
-			delete(fs[1], "name")
-			return publishBody(fs)
-		}, "fences[1].name", "名称"},
 		{"第2处半径 501 精确定位到项", func() map[string]any { fs := mk(); fs[1]["radius_m"] = 501; return publishBody(fs) }, "fences[1].radius_m", "500"},
 		{"重复名称", func() map[string]any { fs := mk(); fs[1]["name"] = "北门"; return publishBody(fs) }, "fences[1].name", "重复"},
 		{"重复名称忽略大小写", func() map[string]any {
@@ -102,6 +91,30 @@ func TestFencePublishValidationAndDraftRules(t *testing.T) {
 	}
 	if n := p0bCount(e, `SELECT count(*) FROM activities WHERE title=$1`, "发布校验"); n != 0 {
 		t.Fatalf("非法围栏发布不应留下半成品活动，实际 %d", n)
+	}
+	// 名称留空或缺失时自动命名为「签到点 N」，并验证 /activities/:id/fences 按需返回坐标而 /state 不泄露。
+	autoFs := []map[string]any{fencePt("", lat1, lng1, 120), {"lat": lat2, "lng": lng2, "radius_m": 200}}
+	autoBody := e.fenceBody("自动命名测试", "集合点", []string{"s02"}, autoFs)
+	autoBody["start_at"] = FormatTime(e.now().Add(48*time.Hour), e.loc)
+	autoBody["end_at"] = FormatTime(e.now().Add(50*time.Hour), e.loc)
+	autoBody["deadline"] = FormatTime(e.now().Add(47*time.Hour), e.loc)
+	ra := e.req(http.MethodPost, "/activities", admin, autoBody)
+	if ra.Status != 200 {
+		t.Fatalf("留空围栏名称应允许发布并自动命名，实际 %d %s", ra.Status, string(ra.Raw))
+	}
+	autoAct := ra.Body["activity"].(map[string]any)
+	gotFs := autoAct["fences"].([]any)
+	if str(gotFs[0].(map[string]any)["name"]) != "签到点 1" || str(gotFs[1].(map[string]any)["name"]) != "签到点 2" {
+		t.Fatalf("自动命名结果不正确: %v", gotFs)
+	}
+	stu := e.login("stu1")
+	rf := e.req(http.MethodGet, "/activities/"+str(autoAct["id"])+"/fences", stu, nil)
+	if rf.Status != 200 {
+		t.Fatalf("同院学生应可按需获取签到范围地图接口，实际 %d %s", rf.Status, string(rf.Raw))
+	}
+	mapFs := rf.Body["fences"].([]any)
+	if len(mapFs) != 2 || mapFs[0].(map[string]any)["lat"] == nil || mapFs[0].(map[string]any)["lng"] == nil {
+		t.Fatalf("签到范围地图接口应返回坐标与半径: %v", mapFs)
 	}
 	// 名称恰好 30 字与半径边界值 30/500 允许发布。
 	okFences := []map[string]any{

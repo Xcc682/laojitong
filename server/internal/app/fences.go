@@ -87,8 +87,9 @@ func validIntegerRadius(v float64) bool {
 }
 
 // buildFencesFromInput 按提交顺序校验并构造围栏列表：
-//   - 名称 trim 后 1–30 字必填；lat∈[-90,90]、lng∈[-180,180]，不可 (0,0)；radius_m∈[30,500] 整数；
-//   - 名称（忽略大小写）或中心坐标重复时，精确定位到 fences[i].name / fences[i].lat；
+//   - 名称可选：留空时自动命名为「签到点 N」；若填写则 trim 后须 1–30 字；
+//   - lat∈[-90,90]、lng∈[-180,180]，不可 (0,0)；radius_m∈[30,500] 整数；
+//   - 显式填写的名称（忽略大小写）或中心坐标重复时，精确定位到 fences[i].name / fences[i].lat；
 //   - id 可选：仅当回传本活动已有围栏的 id 且未在本批重复使用时沿用，否则生成新 id。
 func buildFencesFromInput(items []fenceInput, existing []Fence) ([]Fence, *APIError) {
 	existingIDs := make(map[string]bool, len(existing))
@@ -99,12 +100,30 @@ func buildFencesFromInput(items []fenceInput, existing []Fence) ([]Fence, *APIEr
 	out := make([]Fence, 0, len(items))
 	for i, item := range items {
 		prefix := fmt.Sprintf("fences[%d]", i)
-		if item.Name == nil {
-			return nil, errValidation(prefix+".name", "请填写围栏名称（1–30 个字）")
+		name := ""
+		if item.Name != nil {
+			name = strings.TrimSpace(*item.Name)
 		}
-		name := strings.TrimSpace(*item.Name)
-		if n := utf8.RuneCountInString(name); n < MinFenceNameRunes || n > MaxFenceNameRunes {
-			return nil, errValidation(prefix+".name", "围栏名称须为 1–30 个字")
+		autoNamed := name == ""
+		if autoNamed {
+			seq := i + 1
+			for {
+				cand := fmt.Sprintf("签到点 %d", seq)
+				taken := false
+				for j := 0; j < i; j++ {
+					if strings.EqualFold(cand, out[j].Name) {
+						taken = true
+						break
+					}
+				}
+				if !taken {
+					name = cand
+					break
+				}
+				seq++
+			}
+		} else if n := utf8.RuneCountInString(name); n > MaxFenceNameRunes {
+			return nil, errValidation(prefix+".name", "围栏名称最多 %d 个字", MaxFenceNameRunes)
 		}
 		if item.Lat == nil {
 			return nil, errValidation(prefix+".lat", "请填写围栏纬度（-90 至 90）")
@@ -159,6 +178,38 @@ func buildFencesFromInput(items []fenceInput, existing []Fence) ([]Fence, *APIEr
 		out = append(out, Fence{ID: id, Name: name, Lat: lat, Lng: lng, RadiusM: radius, SortOrder: i})
 	}
 	return out, nil
+}
+
+// activityFences 返回本场活动有效签到范围的坐标与半径，供客户端“签到范围”地图页按需可视化展示。
+// /state 仍保持对普通学生隐藏原始坐标；本接口仅向同院且可见该活动的登录用户开放。
+func (r *readCtx) activityFences() (any, error) {
+	id := strings.TrimSpace(r.c.Param("id"))
+	act, err := loadActivity(r.ctx(), r.tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if act == nil || act.CollegeID != r.user.CollegeID {
+		return nil, errNotFound("活动不存在")
+	}
+	if r.user.Role == "student" && act.Status == "draft" {
+		return nil, errNotFound("活动不存在")
+	}
+	list := make([]map[string]any, 0, len(act.Fences))
+	for _, f := range activeFences(act) {
+		list = append(list, map[string]any{
+			"id":       f.ID,
+			"name":     f.Name,
+			"lat":      f.Lat,
+			"lng":      f.Lng,
+			"radius_m": f.RadiusM,
+		})
+	}
+	return map[string]any{
+		"activity_id": act.ID,
+		"title":       act.Title,
+		"place":       act.Place,
+		"fences":      list,
+	}, nil
 }
 
 // validateLegacyGeoForFence 校验旧版单点入参（geo_lat/geo_lng/geo_radius_m），保持既有字段名与中文提示。

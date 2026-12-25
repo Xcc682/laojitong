@@ -420,11 +420,11 @@ onPullDownRefresh(pullRefresh)
             <UniIcons type="location" size="19" color="#0f5d46" />
             <text class="grow" selectable>{{ placeOf(a) }}</text>
           </view>
-          <view class="factRow" aria-label="可签到地点" v-if="fences.length">
+          <view class="factRow fenceLinkRow" role="button" tabindex="0" aria-label="签到范围，点击查看地图" v-if="fences.length" @tap="go('fence-map', a.id)">
             <UniIcons type="flag" size="19" color="#0f5d46" />
-            <view class="grow fenceFacts">
-              <text v-for="f in fences" :key="f.id" class="fenceFact">{{ f.name }} · {{ f.radius_m }} 米内</text>
-            </view>
+            <text class="grow">签到范围</text>
+            <text class="factHint fenceLinkHint">共 {{ fences.length }} 处 · 地图查看</text>
+            <UniIcons type="right" size="14" color="#6b7280" />
           </view>
           <view class="factRow" aria-label="报名名额">
             <UniIcons type="staff" size="19" color="#0f5d46" />
@@ -629,6 +629,8 @@ onPullDownRefresh(pullRefresh)
 .signupCol { display: flex; flex-direction: column; gap: 1px; }
 .signupHint { font-size: 12px; line-height: 1.45; color: var(--muted); }
 .signupHint.hot { color: var(--blue); font-weight: 650; }
+.fenceLinkRow:active { opacity: 0.72; }
+.fenceLinkHint { color: #0f5d46; font-weight: 600; }
 .fenceFacts { display: flex; flex-direction: column; gap: 2px; }
 .fenceFact { display: block; font-size: 14.5px; font-weight: 620; line-height: 1.5; color: var(--ink); }
 .deadlineClock {

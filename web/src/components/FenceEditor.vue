@@ -162,18 +162,11 @@ function selectRow(i) {
   active.value = i
   nextTick(() => geoRef.value?.focusKey?.(rows[i]?.key))
 }
-function addRow(focus = true) {
+function addRow() {
   rows.push(blankRow())
   ensureErrors()
   active.value = rows.length - 1
   errors.list = ''
-  if (focus) {
-    nextTick(() => {
-      const el = document.querySelector(`#fence-${active.value}-name input`)
-      el?.focus({ preventScroll: true })
-      document.querySelector('.fenceEditor')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-    })
-  }
 }
 function removeRow(i) {
   if (i < 0 || i >= rows.length) return
@@ -347,8 +340,7 @@ function validate(requireAtLeastOne = true, opts = {}) {
     const row = rows[i]
     const e = errors.items[i]
     const name = String(row.name || '').trim()
-    if (!name) e.name = '请填写围栏名称（1–30 个字）'
-    else if (charLen(name) > NAME_MAX) e.name = '围栏名称须为 1–30 个字'
+    if (name && charLen(name) > NAME_MAX) e.name = '围栏名称最多 30 个字'
 
     const latT = String(row.latText ?? '').trim()
     const lngT = String(row.lngText ?? '').trim()
@@ -556,12 +548,12 @@ defineExpose({ validate, payload: buildPayload, applyServerError, focusFirstErro
           {{ sourceText(activeRow) }}<template v-if="activeRow.source === 'locate' && activeRow.accuracy"> ±{{ Math.round(activeRow.accuracy) }} 米</template>
         </span>
       </div>
-      <el-form-item label="地点名称" :error="errors.items[active]?.name" :id="`fence-${active}-name`" class="feField">
+      <el-form-item label="地点名称（选填）" :error="errors.items[active]?.name" :id="`fence-${active}-name`" class="feField">
         <el-input
           v-model="activeRow.name"
           maxlength="30"
           show-word-limit
-          placeholder="如：食堂北门、食堂南门"
+          placeholder="留空自动命名为「签到点」"
           aria-label="地点名称"
           @input="onNameInput(active)"
         />

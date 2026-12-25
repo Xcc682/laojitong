@@ -46,6 +46,10 @@
       "style": { "navigationBarTitleText": "现场管理", "enablePullDownRefresh": true }
     },
     {
+      "path": "pages/fence-map",
+      "style": { "navigationBarTitleText": "签到范围" }
+    },
+    {
       "path": "pages/login",
       "style": {
         "navigationBarTitleText": "登录",

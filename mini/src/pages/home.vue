@@ -90,6 +90,12 @@ const stateText = computed(() =>
     : '还差 ' + (target.value - me.value.minutes) + ' 分钟达标',
 )
 const leaders = computed(() => db.activities.filter(a => a.leading))
+const leaderReviewTargets = computed(() => leaders.value.filter(a => a.status === 'published'))
+const leaderPendingCount = computed(() => leaderReviewTargets.value.reduce((n, a) => n + (Number(a.pending_count) || 0), 0))
+function openLeaderReviews() {
+  if (leaderReviewTargets.value.length === 1) go('review-applications', leaderReviewTargets.value[0].id)
+  else go('my-activities')
+}
 const capPct = (a) => Math.min(100, Math.round((100 * a.count) / Math.max(1, a.capacity)))
 const todo = (r) => ['returned', 'exception'].includes(r.status)
 const count = computed(() => db.records.filter(todo).length)
@@ -400,6 +406,14 @@ function clearSearch() {
         <view class="myCalendar"><UniIcons type="calendar" size="19" color="#0f5d46" /></view>
         <text class="grow">我的活动</text>
         <text class="myTotal">{{ leaders.length }} 场</text>
+        <UniIcons type="right" size="16" color="#697972" />
+      </view>
+      <view v-if="leaderReviewTargets.length" class="card item myEntry fade-up" role="button" tabindex="0"
+        hover-class="tapHighlight" :hover-start-time="0" @tap="openLeaderReviews">
+        <view class="myCalendar"><UniIcons type="checkbox" size="19" color="#0f5d46" /></view>
+        <text class="grow">报名审核</text>
+        <text v-if="leaderPendingCount" class="reviewDotBadge num">{{ leaderPendingCount }} 待审</text>
+        <text v-else class="myTotal">{{ leaderReviewTargets.length }} 场待开始</text>
         <UniIcons type="right" size="16" color="#697972" />
       </view>
       <view class="card item myEntry fade-up" role="button" tabindex="0"
@@ -1118,4 +1132,5 @@ function clearSearch() {
 .myEntry {display:flex;align-items:center;gap:10px;margin-top:12px;padding:13px 15px;font-size:16px;font-weight:650}
 .myCalendar {display:flex;align-items:center;justify-content:center;width:32px;height:32px;background:#f4f5f6;border-radius:9px}
 .myTotal {font-size:14px;font-weight:500;color:var(--muted)}
+.reviewDotBadge {display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;background:#fef5e7;border:1px solid #f5dfc0;color:#92400e;font-size:12px;font-weight:650;line-height:1}
 </style>

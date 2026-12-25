@@ -46,6 +46,7 @@ func (a *App) Router() *gin.Engine {
 	auth.PATCH("/activities/:id", a.write(true, a.patchActivity))
 	auth.PUT("/activities/:id/leader", a.write(true, a.assignLeader))
 	auth.POST("/activities/:id/actions", a.write(true, a.activityAction))
+	auth.GET("/activities/:id/fences", a.txRead((*readCtx).activityFences))
 	auth.GET("/activities/:id/applications", a.txRead((*readCtx).applications))
 	auth.POST("/activities/:id/applications/:eid", a.write(true, a.reviewEnrollment))
 	auth.PUT("/activities/:id/enrollment", a.write(true, a.enrollment))

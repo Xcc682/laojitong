@@ -205,35 +205,23 @@ async function change(){
     </template>
 
     <template v-else>
-     <view v-if="a.status==='published'" class="pendingBanner" :class="{ calm: pendingApps===0 }" role="button" tabindex="0" hover-class="pendingBannerTap" :hover-start-time="0" @tap="openReview">
-      <UniIcons type="notification" size="16" :color="pendingApps>0?'#94522A':'#08644d'"/>
-      <text class="grow pendingText">{{pendingApps>0?`有 ${pendingApps} 条待审核申请`:'查看报名审核队列'}}</text>
-      <text class="pendingGo">去审核</text>
-      <UniIcons type="right" size="13" :color="pendingApps>0?'#94522A':'#08644d'"/>
-     </view>
      <view v-if="tooEarly" class="waitHero">
       <view class="waitIcon"><UniIcons type="calendar" size="26" color="#0f5d46"/></view>
       <text class="waitTitle">等待开放签到</text>
       <text class="waitSub">开场前 15 分钟可开启</text>
      </view>
      <view class="liveStrip mellow">
-      <view class="stripStat"><text class="stripK">已通过</text><view class="stripVal"><text class="stripV num">{{a.count}}</text><text class="stripTotal num">/{{a.capacity}} 人</text></view></view>
+      <view class="stripStat"><text class="stripK">已报名</text><view class="stripVal"><text class="stripV num">{{a.count}}</text><text class="stripTotal num">/{{a.capacity}} 人</text></view></view>
       <view class="stripDivider"></view>
-      <view class="stripStat"><text class="stripK">签到地点</text><view class="stripVal"><text class="stripV num">{{fences.length}}</text><text class="stripTotal">处</text></view></view>
-      <view class="stripDivider"></view>
-      <view class="stripStat"><text class="stripK">待开始</text><view class="stripVal"><text class="stripV num">{{Math.max(0,Math.ceil((Date.parse(a.start_at)-now.valueOf())/60000))}}</text><text class="stripTotal">分钟</text></view></view>
+      <view class="stripStat"><text class="stripK">距开场</text><view class="stripVal"><text class="stripV num">{{Math.max(0,Math.ceil((Date.parse(a.start_at)-now.valueOf())/60000))}}</text><text class="stripTotal">分钟</text></view></view>
      </view>
     </template>
 
-    <!-- 场地范围列表：逐处展示地点名称与各自半径，替代旧的单一半径文案 -->
-    <view class="fcHint fcHintList">
-     <UniIcons type="location" size="13" color="#0f5d46"/>
-     <view class="grow">
-      <text class="fcHintLead">{{fenceLead}}</text>
-      <view v-if="fences.length" class="fcFenceList">
-       <text v-for="f in fences" :key="f.id" class="fcFence">{{f.name}} · {{f.radius_m}} 米内</text>
-      </view>
-     </view>
+    <view v-if="fences.length" class="rangeRow" role="button" tabindex="0" aria-label="签到范围，点击查看地图" hover-class="rangeRowTap" :hover-start-time="0" @tap="go('fence-map', a.id)">
+     <UniIcons type="location" size="16" color="#0f5d46"/>
+     <text class="grow rangeRowLabel">签到范围</text>
+     <text class="rangeRowMeta">共 {{fences.length}} 处 · 地图查看</text>
+     <UniIcons type="right" size="13" color="#6b7280"/>
     </view>
 
     <button role="button" :tabindex="(busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at))) ? -1 : 0" :aria-disabled="!!(busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at)))" v-if="a.status!=='out'" class="btn btn-primary fieldBtn" :loading="busy" :disabled="busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at))" @tap="change">{{a.status==='in'?'切换签退':'开场签到'}}</button>
@@ -369,6 +357,10 @@ async function change(){
 .liveBarFill {height:100%;border-radius:99px;background:linear-gradient(90deg,#0f5d46,#1cb890);transition:width .45s cubic-bezier(.22,.8,.3,1)}
 
 .fcHint {display:flex;align-items:flex-start;justify-content:center;gap:5px;margin:11px 0 13px;padding:0 2px;font-size:12px;line-height:1.5;color:var(--muted);text-align:center}
+.rangeRow {display:flex;align-items:center;gap:8px;margin:12px 0 14px;padding:12px 13px;border-radius:12px;background:#fafaf7;border:1px solid #e6e6e0;transition:background .14s ease}
+.rangeRow:active,.rangeRowTap {background:#f0f2ef}
+.rangeRowLabel {font-size:14px;font-weight:600;color:var(--ink)}
+.rangeRowMeta {font-size:12.5px;font-weight:600;color:#0f5d46;white-space:nowrap}
 .fcHint .uni-icons {flex:none;margin-top:2px}
 .fcHintList {justify-content:flex-start;gap:6px;text-align:left}
 .fcHintLead {display:block;font-size:12px;line-height:1.5;color:var(--muted)}
