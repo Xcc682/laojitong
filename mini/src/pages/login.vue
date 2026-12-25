@@ -162,7 +162,7 @@ onShow(() => {
 
       <!-- 学号登录 -->
       <template v-if="mode === 'login'">
-        <view class="flField" :class="{ focused: focused === 'account', floated: isUp('account', account) }">
+        <view class="flField" :class="{ focused: focused === 'account', floated: isUp('account', account) }" @touchstart="onFocus('account')" @tap="onFocus('account')">
           <text class="flLabel">学号 / 账号</text>
           <input
             v-model="account"
@@ -172,7 +172,7 @@ onShow(() => {
             @blur="onBlur('account')"
           />
         </view>
-        <view class="flField" :class="{ focused: focused === 'password', floated: isUp('password', password) }">
+        <view class="flField" :class="{ focused: focused === 'password', floated: isUp('password', password) }" @touchstart="onFocus('password')" @tap="onFocus('password')">
           <text class="flLabel">密码</text>
           <input
             v-model="password"
@@ -200,7 +200,7 @@ onShow(() => {
 
       <!-- 学生注册 -->
       <template v-else-if="mode === 'register'">
-        <view class="flField" :class="{ focused: focused === 'stuNo', floated: isUp('stuNo', stuNo) }">
+        <view class="flField" :class="{ focused: focused === 'stuNo', floated: isUp('stuNo', stuNo) }" @touchstart="onFocus('stuNo')" @tap="onFocus('stuNo')">
           <text class="flLabel">学号</text>
           <input
             v-model="stuNo"
@@ -223,7 +223,7 @@ onShow(() => {
         </view>
         <text v-else-if="stuNoError" class="fieldErr">{{ stuNoError }}</text>
 
-        <view class="flField" :class="{ focused: focused === 'name', floated: isUp('name', realName) }">
+        <view class="flField" :class="{ focused: focused === 'name', floated: isUp('name', realName) }" @touchstart="onFocus('name')" @tap="onFocus('name')">
           <text class="flLabel">姓名</text>
           <input
             v-model="realName"
@@ -245,7 +245,7 @@ onShow(() => {
           <text class="flValue">{{ collegeName }}</text>
           <UniIcons type="down" size="13" color="#6b7280" />
         </view>
-        <view class="flField" :class="{ focused: focused === 'major', floated: isUp('major', majorName) }">
+        <view class="flField" :class="{ focused: focused === 'major', floated: isUp('major', majorName) }" @touchstart="onFocus('major')" @tap="onFocus('major')">
           <text class="flLabel">专业</text>
           <input
             v-model="majorName"
@@ -260,7 +260,7 @@ onShow(() => {
           <UniIcons type="checkmarkempty" size="13" color="#0f5d46" />
           <text>自动绑定班级：<text class="bindStrong">{{ classPreview }}</text></text>
         </view>
-        <view class="flField" :class="{ focused: focused === 'regPw', floated: isUp('regPw', regPassword) }">
+        <view class="flField" :class="{ focused: focused === 'regPw', floated: isUp('regPw', regPassword) }" @touchstart="onFocus('regPw')" @tap="onFocus('regPw')">
           <text class="flLabel">密码（至少 6 位）</text>
           <input
             v-model="regPassword"
@@ -435,7 +435,7 @@ onShow(() => {
   border-radius: 13px;
   border: 1px solid #d7d7cf;
   background: #ffffff;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color 130ms ease, box-shadow 130ms ease;
 }
 .flField.focused {
   border-color: #0f5d46;
@@ -453,12 +453,13 @@ onShow(() => {
   background: transparent;
   pointer-events: none;
   z-index: 2;
+  will-change: transform;
   transform-origin: left center;
   transform: translateY(-50%) scale(1);
   transition:
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    color 200ms ease,
-    background-color 200ms ease;
+    transform 150ms cubic-bezier(0.2, 0.9, 0.25, 1),
+    color 120ms ease,
+    background-color 120ms ease;
 }
 .flField.floated .flLabel {
   transform: translateY(-33px) scale(0.8);
