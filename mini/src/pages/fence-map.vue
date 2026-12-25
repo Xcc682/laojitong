@@ -3,7 +3,7 @@ import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import Sprout from '../components/Sprout.vue'
-import { request, locate } from '../service'
+import { request, locate, toast } from '../service'
 import { wgs84ToGcj02 } from '../mapPoint'
 // #ifdef H5
 import { loadMap } from '../attendanceMap'
@@ -59,8 +59,8 @@ const userNearCampus = computed(() => {
 
 const statusInfo = computed(() => {
   if (!gcjFences.value.length) return { ok: false, tone: 'neutral', text: '暂未设置签到范围' }
+  if (locating.value) return { ok: false, tone: 'neutral', text: '正在更新位置…' }
   if (!position.value) {
-    if (locating.value) return { ok: false, tone: 'neutral', text: '定位中…' }
     return { ok: false, tone: 'warn', text: locProblem.value || '暂未获取位置' }
   }
   const acc = Math.max(0, Number(position.value.accuracy) || 0)
@@ -97,13 +97,23 @@ async function fetchFences() {
   }
 }
 
-async function fetchLoc() {
+async function fetchLoc(manual = false) {
+  if (locating.value) return
   locating.value = true
   locProblem.value = ''
+  const started = Date.now()
   try {
     position.value = await locate()
+    if (manual) {
+      // 确保旋转动画至少可见一小会儿，让用户一眼确认刷新已完成
+      const wait = Math.max(0, 420 - (Date.now() - started))
+      if (wait) await new Promise(r => setTimeout(r, wait))
+      toast('位置已更新')
+    }
   } catch (e) {
-    locProblem.value = e?.code === 'PERMISSION' ? '未开启定位权限' : e?.code === 'INSECURE' ? '定位需要 HTTPS' : '暂时无法定位'
+    const msg = e?.code === 'PERMISSION' ? '未开启定位权限' : e?.code === 'INSECURE' ? '定位需要 HTTPS' : '暂时无法定位'
+    locProblem.value = msg
+    if (manual) toast(msg)
   } finally {
     locating.value = false
   }
@@ -341,8 +351,10 @@ onShow(() => {
             <button class="fmIconBtn" @tap="toggleMyPos" :aria-label="focusMode === 'me' ? '看全景' : '看我的位置'">
               <UniIcons :type="focusMode === 'me' ? 'location-filled' : 'location'" size="18" :color="focusMode === 'me' ? '#2563eb' : '#374151'" />
             </button>
-            <button class="fmIconBtn" :disabled="locating" @tap="fetchLoc" aria-label="刷新定位">
-              <UniIcons type="refreshempty" size="18" color="#0f5d46" />
+            <button class="fmIconBtn" :class="{ spinning: locating }" :disabled="locating" @tap="fetchLoc(true)" aria-label="刷新定位">
+              <view class="fmSpinWrap" :class="{ on: locating }">
+                <UniIcons type="refreshempty" size="18" color="#0f5d46" />
+              </view>
             </button>
           </view>
         </view>
@@ -493,7 +505,12 @@ onShow(() => {
   margin: 0;
 }
 .fmIconBtn::after { border: 0; }
-.fmIconBtn:active { background: #e8ebe6; }
+.fmIconBtn:active { background: #e8ebe6; transform: scale(0.92); }
+.fmIconBtn.spinning { background: #edf5f1; border-color: rgba(15, 93, 70, 0.2); }
+.fmSpinWrap { display: flex; align-items: center; justify-content: center; }
+.fmSpinWrap.on { animation: fmSpin 0.72s linear infinite; }
+@keyframes fmSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .fmSpinWrap.on { animation: none; } }
 .fmChips {
   margin-top: 12px;
   white-space: nowrap;
