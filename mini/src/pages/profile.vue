@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 import {onShow} from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
-import {db, me, refresh, ask, logout, error, go, title, when, badge} from '../service'
+import Sprout from '../components/Sprout.vue'
+import {db, me, loaded, refresh, ask, logout, error, go, title, when, badge} from '../service'
 import AppSheet from '../components/AppSheet.vue'
 onShow(() => {
  refresh()
@@ -30,6 +31,7 @@ async function switchUser(){
 <template>
  <view class="wrap profilePage">
    <view v-if="error" class="alert" role="button" tabindex="0" @tap="refresh">{{error}} · 重试</view>
+   <Sprout v-if="!loaded && !db.user && !error" />
    <template v-if="db.user">
     <view class="profileHero fade-up">
       <view class="heroGlow" aria-hidden="true"></view>

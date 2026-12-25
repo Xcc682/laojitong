@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { onLoad, onShow, onPullDownRefresh } from '@dcloudio/uni-app'
+import { onLoad, onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import AppSheet from '../components/AppSheet.vue'
 import Sprout from '../components/Sprout.vue'
@@ -14,6 +14,7 @@ import {
   fmt,
   when,
   refresh, pullRefresh,
+  releasePullRefresh, resumePullRefresh,
   go,
   error,
   title,
@@ -122,10 +123,15 @@ const dotClass = (h) =>
       : /报名|签到|签退|核实|申请/.test(h.action)
         ? 'blue'
         : 'gray'
+let pageRef
 onLoad((p) => (id.value = decodeURIComponent(p.id)))
 onShow(() => {
+  pageRef = getCurrentPages().slice(-1)[0]
+  resumePullRefresh(pageRef)
   refresh()
 })
+onHide(() => releasePullRefresh(pageRef))
+onUnload(() => releasePullRefresh(pageRef, true))
 onPullDownRefresh(pullRefresh)
 </script>
 <template>

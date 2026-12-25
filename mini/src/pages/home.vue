@@ -14,6 +14,8 @@ import {
   me,
   refresh,
   finishPullRefresh,
+  releasePullRefresh,
+  resumePullRefresh,
   now,
   when,
   action,
@@ -158,7 +160,7 @@ function navigateTab(index) {
 // #ifdef H5
 const returningFromQuick = ref(false)
 // #endif
-let timer, opening = 0, searchTimer
+let timer, opening = 0, searchTimer, pageRef
 function applySearchNow() {
   clearTimeout(searchTimer)
   searching.value = false
@@ -198,6 +200,8 @@ function startHome() {
   timer = setInterval(() => refresh(), 4500)
 }
 onShow(() => {
+  pageRef = getCurrentPages().slice(-1)[0]
+  resumePullRefresh(pageRef)
   // #ifdef H5
   returningFromQuick.value = !!opening
   // #endif
@@ -205,6 +209,7 @@ onShow(() => {
   startHome()
 })
 onHide(() => {
+  releasePullRefresh(pageRef)
   // #ifdef H5
   returningFromQuick.value = false
   // #endif
@@ -212,6 +217,7 @@ onHide(() => {
   clearInterval(timer)
 })
 onUnload(() => {
+  releasePullRefresh(pageRef, true)
   clearInterval(timer)
   clearTimeout(searchTimer)
 })

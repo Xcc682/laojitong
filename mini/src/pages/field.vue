@@ -5,7 +5,7 @@ import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import QRCode from 'qrcode-generator'
 import AppSheet from '../components/AppSheet.vue'
 import Sprout from '../components/Sprout.vue'
-import { activity, refresh, pullRefresh, loaded, request, busy, error, ask, now, title, when, placeOf, cover, go, toast, fencesOf, legacyGeoRadius } from '../service'
+import { activity, refresh, pullRefresh, releasePullRefresh, resumePullRefresh, loaded, request, busy, error, ask, now, title, when, placeOf, cover, go, toast, fencesOf, legacyGeoRadius } from '../service'
 const id=ref(''), a=computed(()=>activity(id.value))
 const fences=computed(()=>fencesOf(a.value))
 const fenceLead=computed(()=>{
@@ -29,7 +29,7 @@ const progressPct=computed(()=>{
   const total=Number(stageTotal.value)
   return total>0 ? Math.min(100,Math.round(100*doneCount.value/total)) : 0
 })
-let timer, poll, deadline=0, epoch=0, fetching=false, visible=false
+let timer, poll, deadline=0, epoch=0, fetching=false, visible=false, pageRef
 function clearCode(){
  epoch++
  deadline=0
@@ -80,6 +80,8 @@ function stop(){
 onLoad(p=>{id.value=decodeURIComponent(p.id)})
 onShow(async()=>{
  stop()
+ pageRef=getCurrentPages().slice(-1)[0]
+ resumePullRefresh(pageRef)
  pendingPrompt.value=0
  visible=true
  await refresh()
@@ -89,8 +91,8 @@ onShow(async()=>{
  tick()
 })
 onPullDownRefresh(pullRefresh)
-onHide(stop)
-onUnload(stop)
+onHide(()=>{releasePullRefresh(pageRef);stop()})
+onUnload(()=>{releasePullRefresh(pageRef,true);stop()})
 function goBack(){
  if(getCurrentPages().length>1) uni.navigateBack()
  else uni.reLaunch({url:'/pages/home'})

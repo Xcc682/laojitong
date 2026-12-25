@@ -511,14 +511,68 @@ async function fetchState(auth) {
     if (v === seq && auth === getToken()) error.value = e.message
   }
 }
-// 只由页面下拉手势结束刷新，后台轮询和写入回读不干预当前页面。
+// 下拉刷新手势归属：只结束本页本次手势开启的原生刷新，后台轮询/写入回读与其它页面的下拉都不调用 stopPullDownRefresh。
+const pullStates = new WeakMap()
+function topPage() {
+  const pages = getCurrentPages()
+  return pages && pages.length ? pages[pages.length - 1] : null
+}
+function stopNativePull() {
+  try {
+    uni.stopPullDownRefresh()
+  } catch {}
+}
+// 结束一次手势：仅当该页当前记录的令牌仍是这次手势时才处理；较新的手势已接管时不误停它。
+// 页面仍可见时立即结束；页面隐藏时先尽力停止并保留 pending，回到 onShow 由 resumePullRefresh 再清一次，
+// 避免在 onHide 转场中调用 stopPullDownRefresh 被宿主忽略而留下常驻指示器。
+function settlePull(page, token, done) {
+  const st = page && pullStates.get(page)
+  if (!st || (token && st.token !== token)) return false
+  const current = topPage()
+  if (done && current === page) {
+    pullStates.delete(page)
+    stopNativePull()
+    return true
+  }
+  st.pending = true
+  if (!pullStates.get(current)) stopNativePull()
+  if (done && current !== page) return true
+  return false
+}
+// 只由页面自己的 onPullDownRefresh 手势调用。
 export async function finishPullRefresh(read = refresh) {
-  const page = getCurrentPages().slice(-1)[0]
+  const page = topPage()
+  if (!page) {
+    await read()
+    return
+  }
+  const token = {}
+  pullStates.set(page, { token, pending: false })
   try {
     await read()
   } finally {
-    if (page === getCurrentPages().slice(-1)[0]) uni.stopPullDownRefresh()
+    settlePull(page, token, true)
   }
+}
+// 页面 onHide / onUnload：本次下拉仍在进行时立即清理并保留 pending；没有本次手势的页面不触碰原生刷新状态。
+export function releasePullRefresh(page, unload = false) {
+  const st = page && pullStates.get(page)
+  if (!st) return false
+  if (unload) {
+    const current = topPage()
+    pullStates.delete(page)
+    if (current === page || !pullStates.get(current)) stopNativePull()
+    return true
+  }
+  return settlePull(page)
+}
+// 页面 onShow：清理隐藏期间延后的停止（仅在 pending 时执行一次）；在途读取仍由完成回调结束。
+export function resumePullRefresh(page) {
+  const st = page && pullStates.get(page)
+  if (!st || !st.pending || topPage() !== page) return false
+  pullStates.delete(page)
+  stopNativePull()
+  return true
 }
 export const pullRefresh = () => finishPullRefresh()
 export async function login(account, password) {

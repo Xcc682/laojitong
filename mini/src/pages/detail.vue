@@ -11,6 +11,7 @@ import {
   when,
   fmt,
   refresh, pullRefresh,
+  releasePullRefresh, resumePullRefresh,
   record,
   studentView,
   activity,
@@ -364,19 +365,23 @@ function geoHelp() {
     showCancel: false,
   })
 }
-let timer
+let timer, pageRef
 onLoad((p) => {
   id.value = decodeURIComponent(p.id || '')
 })
 onShow(() => {
+  pageRef = getCurrentPages().slice(-1)[0]
+  resumePullRefresh(pageRef)
   refresh()
   clearInterval(timer)
   timer = setInterval(refresh, 4000)
 })
 onHide(() => {
+  releasePullRefresh(pageRef)
   clearInterval(timer)
 })
 onUnload(() => {
+  releasePullRefresh(pageRef, true)
   clearInterval(timer)
 })
 onPullDownRefresh(pullRefresh)

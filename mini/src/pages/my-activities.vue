@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import Sprout from '../components/Sprout.vue'
-import { db, loaded, refresh, pullRefresh, error, busy, go, title, when, placeOf, cover } from '../service'
+import { db, loaded, refresh, pullRefresh, releasePullRefresh, resumePullRefresh, error, busy, go, title, when, placeOf, cover } from '../service'
 
 const stages = { published: '待开始', in: '签到中', out: '签退中', closed: '已结束', cancelled: '已撤销' }
 const groups = computed(() => {
@@ -16,15 +16,17 @@ const groups = computed(() => {
 })
 const pendingTotal = computed(() => db.activities.filter(a => a.leading && a.status === 'published').reduce((n, a) => n + (Number(a.pending_count) || 0), 0))
 function openReview(a) { go('review-applications', a.id) }
-let timer
+let timer, pageRef
 function stop() { clearInterval(timer) }
 onShow(() => {
   stop()
+  pageRef = getCurrentPages().slice(-1)[0]
+  resumePullRefresh(pageRef)
   refresh()
   timer = setInterval(() => { if (!busy.value) refresh() }, 4000)
 })
-onHide(stop)
-onUnload(stop)
+onHide(() => { releasePullRefresh(pageRef); stop() })
+onUnload(() => { releasePullRefresh(pageRef, true); stop() })
 onPullDownRefresh(pullRefresh)
 </script>
 

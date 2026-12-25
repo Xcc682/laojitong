@@ -3,7 +3,7 @@ import { ref, reactive, computed } from 'vue'
 import { onLoad, onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import Sprout from '../components/Sprout.vue'
-import { refresh, finishPullRefresh, request, fmt, title as actTitle, activity, toast } from '../service'
+import { refresh, finishPullRefresh, releasePullRefresh, resumePullRefresh, request, fmt, title as actTitle, activity, toast } from '../service'
 
 const id = ref('')
 const data = ref(null)
@@ -22,6 +22,7 @@ let gen = 0
 let seq = 0
 let inFlight = false
 let timer = null
+let pageRef = null
 
 const items = computed(() => data.value?.items || [])
 const heading = computed(() => {
@@ -167,6 +168,8 @@ onLoad((p) => {
   id.value = decodeURIComponent((p && p.id) || '')
 })
 onShow(() => {
+  pageRef = getCurrentPages().slice(-1)[0]
+  resumePullRefresh(pageRef)
   visible = true
   gen++
   revoked.value = false
@@ -178,11 +181,13 @@ onShow(() => {
   startPolling()
 })
 onHide(() => {
+  releasePullRefresh(pageRef)
   visible = false
   gen++
   stopPolling()
 })
 onUnload(() => {
+  releasePullRefresh(pageRef, true)
   visible = false
   gen++
   stopPolling()

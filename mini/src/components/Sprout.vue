@@ -16,14 +16,23 @@ defineProps({small:Boolean})
   </view>
 </template>
 <style>
+/* 全页首屏加载：唯一可用高度基准 = 页面视口（已扣原生导航 --window-top 与底部 --window-bottom）再扣底部安全区。
+   整组内容用 flex 居中后，底部多留 6vh（相当于上移 3% 高度），让可见包围盒中心落在可用高度的 45%–50%（约 47%）。
+   底栏可见时由页面（如 AttendancePanel 的 .withDock）把 bottom 抬高，不重复扣安全区。内联 small 不受影响。 */
 .budLoading {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--window-top, 0px);
+  bottom: calc(var(--window-bottom, 0px) + env(safe-area-inset-bottom, 0px));
+  z-index: 6;
   display: flex;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  width: 100%;
-  min-height: calc(100vh - var(--window-top, 0px) - 80px);
-  padding: 20px 16px;
+  width: auto;
+  padding: 20px 16px calc(20px + 6vh);
+  background: var(--bg);
 }
 .budInline { display: inline-flex; align-items: center; margin-right: 6px; }
 .budInline .sproutMotion { width: 23px; height: 23px; }

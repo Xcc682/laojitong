@@ -1,16 +1,20 @@
 <script setup>
 import {ref, getCurrentInstance} from 'vue'
-import {onLoad,onShow,onHide,onPullDownRefresh} from '@dcloudio/uni-app'
+import {onLoad,onShow,onHide,onUnload,onPullDownRefresh} from '@dcloudio/uni-app'
 import AttendancePanel from '../components/AttendancePanel.vue'
-import {finishPullRefresh} from '../service'
+import {finishPullRefresh,releasePullRefresh,resumePullRefresh} from '../service'
 
 const vm=getCurrentInstance().proxy
 const query=ref(null), active=ref(false), panel=ref(null)
+let pageRef
 onLoad(p=>{ query.value=p || {} })
 onShow(()=>{
+ pageRef=getCurrentPages().slice(-1)[0]
+ resumePullRefresh(pageRef)
  active.value=true
 })
-onHide(()=>{ active.value=false })
+onHide(()=>{ releasePullRefresh(pageRef); active.value=false })
+onUnload(()=>{ releasePullRefresh(pageRef,true); active.value=false })
 onPullDownRefresh(()=>finishPullRefresh(()=>panel.value?.load()))
 
 function leave(target){

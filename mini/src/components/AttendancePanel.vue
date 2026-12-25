@@ -879,8 +879,8 @@ function geoGuide() {
 .pendingResult .btn {width:100%;margin-top:10px}
 .pendingHint {color:var(--muted);font-size:14px}
 .pendingTitle {color:var(--ink);font-size:15px;font-weight:650;line-height:1.4}
-.geoNotice {padding:14px;border-radius:16px;border:1px solid #f1d5ae;background:#fffaf3}
-.geoNotice.tone-lock {background:#fef7f6;border-color:#f0c8c4}
+/* 结果与操作共用外层 .visitSheet 这一张白卡：这里不再叠加第二层边框/底色。 */
+.geoNotice {padding:0;border:0;border-radius:0;background:transparent}
 .geoNHead {display:flex;align-items:flex-start;gap:9px}
 .geoNIcon {width:25px;height:25px;flex-shrink:0;margin-top:1px;border-radius:9px;background:#f9e2bd;color:#8a4b05;font-size:15px;font-weight:800;display:flex;align-items:center;justify-content:center}
 .geoNotice.tone-lock .geoNIcon {background:#f8d9d5;color:#a2332b}
@@ -913,13 +913,15 @@ function geoGuide() {
 .geoNotice .geoNClose::after, .geoNActs .geoBtnGhost::after {border:none}
 .geoNotice .geoNTip {font-size:13px}
 
-/* 输入现场码：全屏地图 + 缩小居中的悬浮卡片 */
+/* 输入现场码：全屏地图 + 缩小居中的悬浮卡片。
+   地图用绝对定位铺满面板（从导航栏下沿到可用区域底部），顶部不再留 104px 空白；
+   卡片只按底部安全区/可见底栏(80px)留出让位，避免重复计算。 */
 .attendancePage.inputMode.wrap {
  position:relative;max-width:none;display:flex;flex-direction:column;
- padding:104px 0 calc(54px + env(safe-area-inset-bottom));
+ padding:0 0 env(safe-area-inset-bottom, 0px);
  background:#e4f4eb;
 }
-.attendancePage.inputMode.withDock.wrap {padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+.attendancePage.inputMode.withDock.wrap {padding-bottom:calc(80px + env(safe-area-inset-bottom, 0px))}
 /* 微信自定义组件有独立宿主节点，由面板自己的 view 决定地图占位。 */
 .mapLayer {position:relative;flex:1 0 190px;min-height:190px}
 @media(max-height:730px){.mapLayer{flex-basis:150px;min-height:150px}}
@@ -939,7 +941,7 @@ function geoGuide() {
 @media(max-width:355px){
  .attendancePage.inputMode .codeHeading:has(.headingAct){justify-content:flex-start}
 }
-.attendancePage.withDock .budLoading {padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+.attendancePage.withDock .budLoading {bottom:calc(80px + env(safe-area-inset-bottom, 0px))}
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
  .attendancePage.inputMode.wrap .visitSheet {background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}
 }
