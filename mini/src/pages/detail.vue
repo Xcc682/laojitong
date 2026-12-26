@@ -242,7 +242,7 @@ async function apply() {
       desc: `与你已${c.leading ? '带队' : '报名'}的活动时间重叠，无法同时参加`,
       card: {
         title: title(c),
-        badge: c.leading ? '我带队' : '已报名',
+        badge: c.leading ? '负责人' : '已报名',
         meta: `${when(c)} · ${placeOf(c)}`,
       },
       confirmText: '查看冲突活动',

@@ -111,6 +111,36 @@ function openLeaderReviews() {
   else go('my-activities')
 }
 const capPct = (a) => Math.min(100, Math.round((100 * a.count) / Math.max(1, a.capacity)))
+function cardStage(a) {
+  if (a.status === 'in') return { text: '签到中', tone: 'live', live: true }
+  if (a.status === 'out') return { text: '签退中', tone: 'live', live: true }
+  if (a.status === 'closed') return { text: '已结束', tone: 'gray' }
+  if (a.status === 'cancelled') return { text: '已撤销', tone: 'gray' }
+  const b = badge(a)[0]
+  if (b === '可报名') return { text: '报名中', tone: 'open' }
+  if (b === '未开放') return { text: '待开放', tone: 'wait' }
+  return { text: '待开始', tone: 'wait' }
+}
+function cardCta(a) {
+  const b = badge(a)[0]
+  if (a.leading) return { text: '现场管理', kind: 'lead' }
+  if (b === '可报名') return { text: '立即报名', kind: 'primary' }
+  if (b === '去签到' || b === '去签退') return { text: b, kind: 'primary' }
+  if (b === '已报名' || b === '已签到' || b === '已签退') return { text: b, kind: 'joined' }
+  if (b === '待带队人审核') return { text: '待审核', kind: 'pending' }
+  if (b === '未开放') return { text: '尚未开放', kind: 'muted' }
+  if (b === '已截止') return { text: '报名已截止', kind: 'muted' }
+  if (b === '已满员') return { text: '名额已满', kind: 'muted' }
+  return { text: b || '查看详情', kind: 'muted' }
+}
+const cardActTime = (a) => {
+  if (!a?.start_at) return '—'
+  const sameDay = a.end_at && fmt(a.start_at, 'YYYY-MM-DD') === fmt(a.end_at, 'YYYY-MM-DD')
+  if (!a.end_at) return fmt(a.start_at, 'MM.DD HH:mm')
+  return sameDay
+    ? `${fmt(a.start_at, 'MM.DD HH:mm')} — ${fmt(a.end_at, 'HH:mm')}`
+    : `${fmt(a.start_at, 'MM.DD HH:mm')} — ${fmt(a.end_at, 'MM.DD HH:mm')}`
+}
 const todo = (r) => ['returned', 'exception'].includes(r.status)
 const count = computed(() => db.records.filter(todo).length)
 // 统一「活动与学时」账单列表：把报名申请（待审/未通过/已撤回）与正式活动/劳动记录合到一处，右侧一眼看清结果。
@@ -472,30 +502,55 @@ function clearSearch() {
             <view class="tile">
               <image class="tileImg" :src="cover(a)" mode="aspectFill" />
             </view>
-            <view class="grow">
-              <view class="actHead">
-                <text class="actTitle">{{ title(a) }}</text>
-                <view class="pill" :class="[badge(a)[1], { livePill: ['去签到', '去签退'].includes(badge(a)[0]) }]">
-                  <view v-if="['去签到', '去签退'].includes(badge(a)[0])" class="liveDot" aria-hidden="true"></view>
-                  <text>{{ badge(a)[0] }}</text>
+            <view class="actInfo">
+              <text class="actTitle">{{ title(a) }}</text>
+              <view class="actTags">
+                <text class="actChip">{{ minutes(a) }} 分钟</text>
+                <text class="actChip outline">{{ a.audience_scope && a.audience_scope !== 'all' && a.audience_summary ? a.audience_summary : '全校' }}</text>
+                <text v-if="a.leading" class="actChip lead">负责人</text>
+              </view>
+              <view class="actStageRow">
+                <view class="stageChip" :class="'st-' + cardStage(a).tone">
+                  <view v-if="cardStage(a).live" class="stageDot" aria-hidden="true"></view>
+                  <text>{{ cardStage(a).text }}</text>
                 </view>
               </view>
-              <view class="metaLine">
-                <UniIcons type="calendar" size="14" color="#59595E" /><text class="metaText">{{ when(a) }}</text>
-              </view>
-              <view class="metaLine">
-                <UniIcons type="location" size="14" color="#59595E" /><text class="metaText ellipsis">{{ placeOf(a) }}</text>
+              <view class="actLoc">
+                <UniIcons type="location" size="13" color="#8e8e93" />
+                <text class="ellipsis">{{ placeOf(a) }}</text>
               </view>
             </view>
           </view>
+
+          <view class="actSchedule">
+            <view class="schRow">
+              <UniIcons type="clock" size="13" color="#9ca3af" />
+              <text class="schKey">报名开始</text>
+              <text class="schVal num">{{ a.signup_start ? fmt(a.signup_start, 'MM.DD HH:mm') : '发布即开放' }}</text>
+            </view>
+            <view class="schRow">
+              <UniIcons type="clock" size="13" color="#9ca3af" />
+              <text class="schKey">报名截止</text>
+              <text class="schVal num">{{ a.deadline ? fmt(a.deadline, 'MM.DD HH:mm') : '—' }}</text>
+            </view>
+            <view class="schRow">
+              <UniIcons type="calendar" size="13" color="#9ca3af" />
+              <text class="schKey">活动时间</text>
+              <text class="schVal num">{{ cardActTime(a) }}</text>
+            </view>
+          </view>
+
           <view class="actFoot">
             <view class="capWrap">
-              <text class="capText">已通过 {{ a.count }} / {{ a.capacity }} 人</text>
-              <view class="capBar"><view class="capFill" :style="{ width: capPct(a) + '%' }"></view></view>
+              <view class="capNums num">
+                <text class="capCur">{{ a.count }}</text>
+                <text class="capMax"> / {{ a.capacity }} 人</text>
+              </view>
+              <view class="capBar"><view class="capFill" :class="{ full: a.count >= a.capacity }" :style="{ width: capPct(a) + '%' }"></view></view>
             </view>
-            <view class="footMeta">
-              <text v-if="a.audience_scope && a.audience_scope !== 'all' && a.audience_summary" class="audPill">定向 · {{ a.audience_summary }}</text>
-              <text class="dur">最长 {{ minutes(a) }} 分钟</text>
+            <view class="actBtn" :class="'ab-' + cardCta(a).kind">
+              <text>{{ cardCta(a).text }}</text>
+              <UniIcons type="right" size="12" :color="cardCta(a).kind === 'primary' ? '#ffffff' : '#6b7280'" />
             </view>
           </view>
         </view>
@@ -1106,24 +1161,26 @@ function clearSearch() {
   color: var(--muted);
 }
 .act {
-  padding: 13px 14px 11px;
-  margin-bottom: 9px;
-  border-radius: 16px;
+  padding: 16px 16px 14px;
+  margin-bottom: 12px;
+  border-radius: 18px;
+  border: 1px solid #ecebe5;
+  box-shadow: 0 2px 10px rgba(16, 41, 33, 0.035);
 }
 .card.act + .card.act {
   margin-top: 0;
 }
 .actTop {
   display: flex;
-  gap: 12px;
+  gap: 13px;
   align-items: flex-start;
 }
 .tile {
   position: relative;
-  width: 72px;
-  height: 72px;
+  width: 74px;
+  height: 74px;
   flex-shrink: 0;
-  border-radius: 12px;
+  border-radius: 14px;
   border: 0.5px solid rgba(16, 41, 33, 0.06);
   overflow: hidden;
   background: #f4f5f6;
@@ -1132,94 +1189,211 @@ function clearSearch() {
   display: block;
   width: 100%;
   height: 100%;
-  filter: saturate(0.84);
 }
-.actHead {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-.actTitle {
+.actInfo {
   flex: 1;
   min-width: 0;
-  font-size: 16px;
-  font-weight: 720;
-  line-height: 1.38;
+  display: flex;
+  flex-direction: column;
+}
+.actTitle {
+  font-size: 16.5px;
+  font-weight: 700;
+  line-height: 1.35;
   letter-spacing: -0.2px;
-  color: var(--ink);
+  color: #111827;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.metaLine {
+.actTags {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin-top: 5px;
-  font-size: 12.5px;
-  color: var(--muted);
-  line-height: 1.45;
+  margin-top: 7px;
 }
-.metaLine .metaText {
-  flex: 1;
+.actChip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: #f2f2ef;
+  color: #4b5563;
+  font-size: 11.5px;
+  font-weight: 520;
+  line-height: 1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.actChip.outline {
+  background: #ffffff;
+  border: 1px solid #e4e4de;
+}
+.actChip.lead {
+  background: #f0eff8;
+  border: 1px solid #c8c4e0;
+  color: #1c1c1e;
+  font-weight: 580;
+}
+.actStageRow {
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+}
+.stageChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 580;
+  color: #1c1c1e;
+  line-height: 1;
+}
+.stageChip.st-open {
+  background: #eaf5ef;
+  border: 1px solid #b3dac8;
+}
+.stageChip.st-live {
+  background: #e4f4ee;
+  border: 1px solid #8ecbb4;
+}
+.stageChip.st-wait {
+  background: #fdf3dc;
+  border: 1px solid #ebd09a;
+}
+.stageChip.st-gray {
+  background: #f2f2ef;
+  border: 1px solid #e0e0da;
+  color: #6b7280;
+}
+.stageDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #0f5d46;
+}
+.actLoc {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 7px;
+  font-size: 12.5px;
+  color: #6b7280;
+  line-height: 1.4;
+}
+.actSchedule {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 13px;
+  padding: 12px 0;
+  border-top: 1px solid #f2f2ee;
+  border-bottom: 1px solid #f2f2ee;
+}
+.schRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.schKey {
+  color: #6b7280;
+  flex-shrink: 0;
+}
+.schVal {
+  color: #374151;
+  font-weight: 500;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .actFoot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  margin-top: 10px;
-  padding-top: 9px;
-  border-top: 1px solid #f0efe9;
-}
-.footMeta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  margin-left: auto;
-}
-.geoHint {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 22px;
-  padding: 0 7px;
-  border-radius: 6px;
-  background: #f4f5f6;
-  color: #4b5563;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
+  gap: 10px;
+  margin-top: 12px;
 }
 .capWrap {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
 }
-.capText {
-  font-size: 12px;
-  font-weight: 550;
-  color: var(--ink-2);
+.capNums {
+  display: inline-flex;
+  align-items: baseline;
   white-space: nowrap;
+  font-size: 13px;
+}
+.capCur {
+  font-weight: 700;
+  color: #111827;
+}
+.capMax {
+  color: #8e8e93;
+  font-weight: 500;
 }
 .capBar {
-  width: 52px;
+  width: 44px;
   height: 4px;
   border-radius: 99px;
-  background: #ebedf0;
+  background: #e9e9e4;
   overflow: hidden;
 }
 .capFill {
   height: 100%;
   border-radius: 99px;
-  background: var(--control);
+  background: #0f5d46;
+}
+.capFill.full {
+  background: #a1a1aa;
+}
+.actBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.actBtn.ab-primary {
+  background: #0f5d46;
+  color: #ffffff;
+}
+.actBtn.ab-lead {
+  background: #ffffff;
+  border: 1px solid #c8c4e0;
+  color: #1c1c1e;
+}
+.actBtn.ab-joined {
+  background: #ffffff;
+  border: 1px solid #b4cbe4;
+  color: #1c1c1e;
+}
+.actBtn.ab-pending {
+  background: #fdf6ec;
+  border: 1px solid #e7cb8f;
+  color: #1c1c1e;
+}
+.actBtn.ab-muted {
+  background: #f4f4f2;
+  border: 1px solid #e4e4de;
+  color: #52525b;
 }
 .dur {
   font-size: 12px;

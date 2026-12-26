@@ -338,7 +338,7 @@ export function studentView(a, at = now.value, records = db.records) {
     }
     return Object.assign(view, { kind: 'closed', label: '已结束' })
   }
-  if (leading) return Object.assign(view, { kind: 'leading', label: '我带队', tone: 'blue' })
+  if (leading) return Object.assign(view, { kind: 'leading', label: '负责人', tone: 'slate' })
   if (a.status === 'in' || a.status === 'out') {
     if (active) {
       Object.assign(view, { kind: 'active', canAttend: a.status === 'in' ? !r?.in_at : !!r?.in_at && !r?.out_at })

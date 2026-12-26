@@ -126,29 +126,34 @@ text {
   white-space: nowrap;
 }
 .pill.green {
-  background: #f1f8f5;
-  border-color: #b7d7ca;
+  background: #eaf5ef;
+  border-color: #9fceb9;
   color: #1c1c1e;
 }
 .pill.blue {
-  background: #f1f8f5;
-  border-color: #b7d7ca;
+  background: #edf3fa;
+  border-color: #b4cbe4;
+  color: #1c1c1e;
+}
+.pill.slate {
+  background: #f0eff8;
+  border-color: #c8c4e0;
   color: #1c1c1e;
 }
 .pill.amber {
-  background: #fdf6ec;
-  border-color: #e6cba1;
+  background: #fdf3dc;
+  border-color: #e7cb8f;
   color: #1c1c1e;
 }
 .pill.red {
   background: #fdf1f1;
-  border-color: #e9b9b9;
+  border-color: #e7b5b5;
   color: #1c1c1e;
 }
 .pill.gray {
-  background: #f4f4f2;
-  border-color: #e2e2dc;
-  color: #52525b;
+  background: #f3f3f0;
+  border-color: #dfdfd8;
+  color: #6b7280;
 }
 .pill.solid {
   background: var(--ink);
