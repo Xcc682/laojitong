@@ -233,14 +233,23 @@ const staleToast = () => toast('状态已更新')
 async function apply() {
   if (busy.value) return
   if (conflict.value) {
-    askSheet({
-      title: '时间冲突',
+    const c = conflict.value
+    const goConflict = await askSheet({
+      title: '报名时间冲突',
       icon: 'info',
       tone: 'amber',
-      message: `与「${title(conflict.value)}」（${when(conflict.value)}）时间重叠，无法同时报名。`,
-      confirmText: '知道了',
-      showCancel: false,
+      center: true,
+      desc: `与你已${c.leading ? '带队' : '报名'}的活动时间重叠，无法同时参加`,
+      card: {
+        title: title(c),
+        badge: c.leading ? '我带队' : '已报名',
+        meta: `${when(c)} · ${placeOf(c)}`,
+      },
+      confirmText: '查看冲突活动',
+      cancelText: '知道了',
+      showCancel: true,
     })
+    if (goConflict) go('detail', c.id)
     return
   }
   submitting.value = 'apply'
@@ -254,6 +263,19 @@ async function apply() {
     if (e.code === 'STATE_CHANGED' || e.code === 'STALE_VERSION') {
       await refresh(true)
       staleToast()
+      return
+    }
+    if (e.code === 'TIME_CONFLICT' || e.code === 'LEADER_CONFLICT') {
+      await refresh(true)
+      await askSheet({
+        title: '报名时间冲突',
+        icon: 'info',
+        tone: 'amber',
+        center: true,
+        desc: e.message || '与已有活动时间重叠，无法同时参加',
+        confirmText: '知道了',
+        showCancel: false,
+      })
       return
     }
     toast(e.message || '提交失败，请重试')

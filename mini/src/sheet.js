@@ -5,6 +5,7 @@ export const sheet = reactive({
   open: false,
   title: '',
   desc: '',
+  card: null,
   points: [],
   confirmText: '确定',
   cancelText: '取消',
@@ -12,7 +13,7 @@ export const sheet = reactive({
   tone: 'pine',
   icon: '',
   confirmKind: 'primary',
-  center: false,
+  center: true,
   _resolve: null,
 })
 
@@ -23,6 +24,7 @@ export function askSheet(opts = {}) {
       open: true,
       title: opts.title || '',
       desc: opts.desc || '',
+      card: opts.card || null,
       points: Array.isArray(opts.points) ? opts.points : [],
       confirmText: opts.confirmText || '确定',
       cancelText: opts.cancelText || '取消',
@@ -30,7 +32,7 @@ export function askSheet(opts = {}) {
       tone: opts.tone || 'pine',
       icon: opts.icon || '',
       confirmKind: opts.confirmKind || 'primary',
-      center: opts.center === true,
+      center: opts.center !== false,
       _resolve: resolve,
     })
   })

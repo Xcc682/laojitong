@@ -59,6 +59,13 @@ const iconColor = (tone) => ({ pine: '#0f5d46', amber: '#94522A', red: '#A94438'
       </view>
       <text class="sheetTitle">{{ sheet.title }}</text>
       <text v-if="sheet.desc" class="sheetDesc">{{ sheet.desc }}</text>
+      <view v-if="sheet.card" class="sheetCard">
+        <view class="sheetCardTop">
+          <text class="sheetCardTitle">{{ sheet.card.title }}</text>
+          <text v-if="sheet.card.badge" class="sheetCardBadge">{{ sheet.card.badge }}</text>
+        </view>
+        <text v-if="sheet.card.meta" class="sheetCardMeta num">{{ sheet.card.meta }}</text>
+      </view>
       <view v-if="sheet.points.length" class="sheetPoints">
         <view v-for="(p, i) in sheet.points" :key="i" class="sheetPoint">
           <view class="sheetPointNum">{{ i + 1 }}</view>
@@ -154,6 +161,46 @@ const iconColor = (tone) => ({ pine: '#0f5d46', amber: '#94522A', red: '#A94438'
   line-height: 1.65;
   color: var(--ink-2);
   white-space: pre-line;
+}
+.sheetCard {
+  margin-top: 14px;
+  padding: 12px 13px;
+  border-radius: 14px;
+  background: #fafaf8;
+  border: 1px solid #e6e6e0;
+  text-align: left;
+}
+.sheetCardTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sheetCardTitle {
+  flex: 1;
+  min-width: 0;
+  font-size: 14.5px;
+  font-weight: 660;
+  color: #111827;
+  line-height: 1.35;
+}
+.sheetCardBadge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f1f8f5;
+  border: 1px solid #b7d7ca;
+  color: #1c1c1e;
+  font-size: 11px;
+  font-weight: 580;
+  line-height: 1.35;
+}
+.sheetCardMeta {
+  display: block;
+  margin-top: 5px;
+  font-size: 12.5px;
+  color: #6b7280;
+  line-height: 1.45;
 }
 .sheetPoints {
   margin-top: 16px;
