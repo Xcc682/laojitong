@@ -76,7 +76,7 @@ func (a *App) closeActivityTx(ctx context.Context, tx pgx.Tx, act *ActivityRow, 
 		if err := a.stopCodes(ctx, tx, act.ID, closedAt); err != nil {
 			return err
 		}
-		if err := a.finalizeRecordsAtClose(ctx, tx, act, closedAt, actorName); err != nil {
+		if err := a.finalizeRecordsAtClose(ctx, tx, act, closedAt, actorID, actorName, requestID); err != nil {
 			return err
 		}
 		// 提前结束/正常结场：若仍有待审申请（异常或旧数据），同步结束为 cancelled/release，不建记录、不记缺勤。
@@ -144,8 +144,37 @@ type candInterval struct {
 	ok         bool
 }
 
-// finalizeRecordsAtClose 对活动内所有仍在 active 状态的记录执行结场判定，写入 ready / exception。
-func (a *App) finalizeRecordsAtClose(ctx context.Context, tx pgx.Tx, act *ActivityRow, closedAt time.Time, actorName string) error {
+// approveRecordImmediate 将正常考勤完整或带队补签核实通过的记录直接写入生效决定并更新为 approved（不需重复人工认定）。
+func (a *App) approveRecordImmediate(ctx context.Context, tx pgx.Tx, term *Term, act *ActivityRow, rID, studentID string, curRevision int, startAt, endAt time.Time, source string, minutes int, reason, actorID, actorName string, caseID *string, now time.Time, requestID string) (string, error) {
+	decID := newID("D")
+	newRev := curRevision + 1
+	if _, err := tx.Exec(ctx, `INSERT INTO decisions(id,record_id,activity_id,student_id,term_id,revision,action,start_at,end_at,source,minutes,rule_version,reason,case_id,actor_id,actor_name,created_at)
+		VALUES($1,$2,$3,$4,$5,$6,'approve',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+		decID, rID, act.ID, studentID, term.ID, newRev, startAt, endAt, source, minutes, term.RuleVersion, reason, caseID, actorID, actorName, now); err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE records SET status='approved', current_decision_id=$2, minutes=$3, revision=$4, anomaly='', reason=$5, active_case_id=NULL, updated_at=$6, version=version+1 WHERE id=$1`,
+		rID, decID, minutes, newRev, reason, now); err != nil {
+		return "", err
+	}
+	histAction := "自动计入时长"
+	if caseID != nil {
+		histAction = "带队核实通过"
+	}
+	note := fmt.Sprintf("直接计入 %d 分钟（规则 %s，决定 %s）", minutes, term.RuleVersion, decID)
+	if reason != "" {
+		note += "；" + reason
+	}
+	if err := addHistory(ctx, tx, rID, now, actorName, histAction, note); err != nil {
+		return "", err
+	}
+	_ = writeAudit(ctx, tx, now, actorID, actorName, "decision_approve", "record", rID, map[string]any{"decision_id": decID, "minutes": minutes, "case_id": caseID, "auto": caseID == nil}, requestID)
+	return decID, nil
+}
+
+// finalizeRecordsAtClose 对活动内所有仍在 active 状态的记录执行结场判定：
+// 正常签到签退完整且无重叠的记录直接自动计入有效时长（approved）；缺卡/未完成/重叠标记为 exception 交由带队学生核实。
+func (a *App) finalizeRecordsAtClose(ctx context.Context, tx pgx.Tx, act *ActivityRow, closedAt time.Time, actorID, actorName, requestID string) error {
 	rows, err := tx.Query(ctx, `SELECT id FROM records WHERE activity_id=$1 AND status='active' ORDER BY id FOR UPDATE`, act.ID)
 	if err != nil {
 		return err
@@ -173,11 +202,15 @@ func (a *App) finalizeRecordsAtClose(ctx context.Context, tx pgx.Tx, act *Activi
 	if act.StartAt == nil || act.EndAt == nil {
 		return fmt.Errorf("activity %s missing schedule", act.ID)
 	}
-	// 第一遍：计算每个记录的候选区间。
+	term, err := a.loadTerm(ctx, tx, act.TermID)
+	if err != nil {
+		return err
+	}
+	// 第一遍：计算每个记录的候选区间（签到签退齐全且未标记未完成时自动计算时长）。
 	cands := make(map[string]candInterval, len(list))
 	for _, r := range list {
 		ci := candInterval{}
-		if r.completion == "done" && r.inAt != nil && r.outAt != nil {
+		if r.completion != "fail" && r.inAt != nil && r.outAt != nil {
 			s, e, ok := EffectiveInterval(*r.inAt, *r.outAt, *act.StartAt, *act.EndAt, &closedAt)
 			if ok {
 				m := EffectiveMinutes(s, e)
@@ -188,11 +221,12 @@ func (a *App) finalizeRecordsAtClose(ctx context.Context, tx pgx.Tx, act *Activi
 		}
 		cands[r.id] = ci
 	}
-	// 第二遍：逐条判定。
+	// 第二遍：逐条判定并记录需要重算学分的学生。
 	approvedCache := map[string][]effectiveInterval{}
+	dirtyStudents := make([]string, 0)
 	for _, r := range list {
 		ci := cands[r.id]
-		anomaly, status := "", "ready"
+		anomaly, status := "", "approved"
 		switch {
 		case r.inAt == nil && r.outAt == nil:
 			anomaly = "缺签到和签退"
@@ -200,12 +234,10 @@ func (a *App) finalizeRecordsAtClose(ctx context.Context, tx pgx.Tx, act *Activi
 			anomaly = "缺签退"
 		case r.inAt == nil:
 			anomaly = "缺签到"
-		case !ci.ok:
-			anomaly = "有效时长为零"
 		case r.completion == "fail":
 			anomaly = "未完成任务"
-		case r.completion != "done":
-			anomaly = "未确认任务完成"
+		case !ci.ok:
+			anomaly = "有效时长为零"
 		default:
 			// 与本人已有有效记录重叠？
 			effs, ok := approvedCache[r.studentID]
@@ -242,20 +274,41 @@ func (a *App) finalizeRecordsAtClose(ctx context.Context, tx pgx.Tx, act *Activi
 		if anomaly != "" {
 			status = "exception"
 		}
-		reason := ""
-		note := "任务完成且考勤完整，进入待认定"
-		if status == "exception" {
-			reason = anomaly
-			note = "标记异常：" + anomaly + "，待核对"
-			if anomaly == "未完成任务" && r.completionNote != "" {
-				note = "标记异常：未完成任务（" + r.completionNote + "）"
+		if status == "approved" {
+			if r.completion != "done" {
+				if _, err := tx.Exec(ctx, `UPDATE records SET completion='done', completion_note=CASE WHEN completion_note='' THEN '考勤完整自动完成' ELSE completion_note END WHERE id=$1`, r.id); err != nil {
+					return err
+				}
 			}
+			var curRev int
+			if err := tx.QueryRow(ctx, `SELECT revision FROM records WHERE id=$1`, r.id).Scan(&curRev); err != nil {
+				return err
+			}
+			if _, err := a.approveRecordImmediate(ctx, tx, term, act, r.id, r.studentID, curRev, ci.start, ci.end, "scan", ci.minutes, "考勤完整，自动计入有效时长", actorID, actorName, nil, closedAt, requestID); err != nil {
+				return err
+			}
+			approvedCache[r.studentID] = append(approvedCache[r.studentID], effectiveInterval{recordID: r.id, start: ci.start, end: ci.end})
+			dirtyStudents = append(dirtyStudents, r.studentID)
+			continue
 		}
-		if _, err := tx.Exec(ctx, `UPDATE records SET status=$2, anomaly=$3, reason=$4, updated_at=$5, version=version+1 WHERE id=$1`,
-			r.id, status, anomaly, reason, closedAt); err != nil {
+		note := "标记异常：" + anomaly + "，可提交补签由带队学生核实"
+		if anomaly == "未完成任务" && r.completionNote != "" {
+			note = "标记异常：未完成任务（" + r.completionNote + "）"
+		}
+		if _, err := tx.Exec(ctx, `UPDATE records SET status='exception', anomaly=$2, reason=$3, updated_at=$4, version=version+1 WHERE id=$1`,
+			r.id, anomaly, anomaly, closedAt); err != nil {
 			return err
 		}
 		if err := addHistory(ctx, tx, r.id, closedAt, actorName, "结场核对", note); err != nil {
+			return err
+		}
+	}
+	if len(dirtyStudents) > 0 {
+		locked, err := lockStudentTerms(ctx, tx, term.ID, dirtyStudents)
+		if err != nil {
+			return err
+		}
+		if err := recomputeStudents(ctx, tx, term, locked, closedAt); err != nil {
 			return err
 		}
 	}

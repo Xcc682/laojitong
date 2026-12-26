@@ -50,6 +50,10 @@
       "style": { "navigationBarTitleText": "报名审核", "enablePullDownRefresh": true }
     },
     {
+      "path": "pages/review-cases",
+      "style": { "navigationBarTitleText": "补签核实", "enablePullDownRefresh": true }
+    },
+    {
       "path": "pages/field",
       "style": { "navigationBarTitleText": "现场管理", "enablePullDownRefresh": true }
     },

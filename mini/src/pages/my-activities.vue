@@ -16,6 +16,7 @@ const groups = computed(() => {
 })
 const pendingTotal = computed(() => db.activities.filter(a => a.leading && a.status === 'published').reduce((n, a) => n + (Number(a.pending_count) || 0), 0))
 function openReview(a) { go('review-applications', a.id) }
+function openCases(a) { go('review-cases', a.id) }
 let timer, pageRef
 function stop() { clearInterval(timer) }
 onShow(() => {
@@ -62,12 +63,18 @@ onPullDownRefresh(pullRefresh)
           <text class="assignedLink">{{ group.active ? '现场管理' : '活动详情' }}</text>
           <UniIcons type="right" size="14" color="#0f5d46" />
         </view>
-        <view v-if="a.status === 'published'" class="reviewRow">
-          <button role="button" tabindex="0" class="reviewBtn" hover-class="reviewBtnTap" :hover-start-time="0"
+        <view v-if="a.status === 'published' || a.status === 'closed'" class="reviewRow">
+          <button v-if="a.status === 'published'" role="button" tabindex="0" class="reviewBtn" hover-class="reviewBtnTap" :hover-start-time="0"
             @tap.stop="openReview(a)">
             <UniIcons type="notification" size="14" color="#0f5d46" />
             <text>报名审核</text>
             <text v-if="a.pending_count" class="reviewBadge num">{{ a.pending_count }}</text>
+          </button>
+          <button v-if="a.status === 'closed'" role="button" tabindex="0" class="reviewBtn" hover-class="reviewBtnTap" :hover-start-time="0"
+            @tap.stop="openCases(a)">
+            <UniIcons type="compose" size="14" color="#0f5d46" />
+            <text>补签核实</text>
+            <text v-if="a.pending_cases" class="reviewBadge num">{{ a.pending_cases }}</text>
           </button>
         </view>
       </view>

@@ -1,17 +1,27 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { Clock3, MapPin, ArrowRight, ChevronLeft, ChevronRight, Search, Check } from 'lucide-vue-next'
-import { data, now, page, status, time, fmt, signupText, pending, activity, title, coverOf, canAudit } from '../store'
+import {
+  Clock3,
+  MapPin,
+  Users,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Search,
+  CalendarDays,
+  CheckCircle2,
+} from 'lucide-vue-next'
+import { data, now, page, status, time, fmt, signupText, activity, title, coverOf } from '../store'
 const kpis = computed(() => {
   const liveCount = all.value.filter(live).length
   const openCount = all.value.filter((a) => status(a) === '报名中').length
-  const verifyCount = data.records.filter((r) => ['submitted', 'exception'].includes(r.status)).length
-  const auditCount = data.records.filter((r) => ['verified', 'ready'].includes(r.status)).length
+  const closedCount = all.value.filter((a) => a.status === 'closed').length
+  const totalJoins = all.value.filter((a) => !['draft', 'cancelled'].includes(a.status)).reduce((n, a) => n + Number(a.count || 0), 0)
   return [
-    { label: '进行中', value: liveCount, sub: '现场签到/签退', tone: 'pine', click: () => { tab.value = '进行中' } },
-    { label: '报名中', value: openCount, sub: '可开放申请', tone: 'sage', click: () => { tab.value = '报名中' } },
-    { label: '异常补签', value: verifyCount, sub: '缺卡与申诉', tone: verifyCount ? 'amber' : 'neutral', click: () => emit('go', 'reviews') },
-    { label: '待确认时长', value: auditCount, sub: canAudit.value ? '待确认入账' : '已核实', tone: auditCount ? 'gold' : 'neutral', click: () => emit('go', canAudit.value ? 'audit' : 'reviews') },
+    { label: '进行中', value: liveCount, sub: '现场签到/签退', tone: 'pine', icon: Clock3, click: () => { tab.value = '进行中' } },
+    { label: '报名中', value: openCount, sub: '可开放申请', tone: 'sage', icon: CalendarDays, click: () => { tab.value = '报名中' } },
+    { label: '已结束', value: closedCount, sub: '时长已自动统计', tone: 'neutral', icon: CheckCircle2, click: () => { tab.value = '已结束' } },
+    { label: '累计报名', value: totalJoins, sub: '本学期正式人次', tone: 'gold', icon: Users, click: () => emit('go', 'reports') },
   ]
 })
 const emit = defineEmits(['open', 'go', 'edit', 'review'])
@@ -70,27 +80,38 @@ watch(list, (v) => (pg.value = Math.min(pg.value, Math.max(1, Math.ceil(v.length
   <div :class="{ dashboard: home }">
     <div class="maincol">
       <section v-if="home" class="cover">
+        <img class="coverArt" src="/zixiao-library-front.jpg" alt="" aria-hidden="true" />
+        <div class="coverMist" aria-hidden="true"></div>
         <div class="coverBody" v-if="current">
-          <div class="live"><i />{{ live(current) ? '正在进行 · ' + status(current) : '即将开始' }}</div>
+          <div class="live" :class="{ isLive: live(current) }"><i />{{ live(current) ? '正在进行 · ' + status(current) : '即将开始' }}</div>
           <h2>{{ title(current) }}</h2>
           <div class="coverMeta">
             <span><Clock3 />{{ time(current) }}</span
-            ><span><MapPin />{{ current.place }}</span>
+            ><span><MapPin />{{ current.place }}</span
+            ><span><Users />{{ current.count }} / {{ current.capacity }} 人</span>
           </div>
           <button class="action" @click="emit('open', current.id)">
-            {{ live(current) ? '进入现场' : '查看活动' }}<ArrowRight />
+            <span>{{ live(current) ? '进入现场' : '查看活动' }}</span><ArrowRight />
           </button>
         </div>
         <div class="coverBody" v-else>
+          <div class="live"><i />PTU 劳动教育工作台</div>
           <h2>暂无进行中的活动</h2>
-          <button class="action" @click="emit('edit', {})">新建活动 <ArrowRight /></button>
+          <p class="coverEmptySub">点击新建活动，快速发布校园劳动任务与多点签到围栏</p>
+          <button class="action" @click="emit('edit', {})"><span>新建活动</span><ArrowRight /></button>
         </div>
       </section>
       <section v-if="home" class="kpiStrip" aria-label="关键运行概览">
         <button v-for="k in kpis" :key="k.label" class="kpiCard" :class="k.tone" @click="k.click">
-          <span class="kpiLabel">{{ k.label }}</span>
+          <div class="kpiTop">
+            <span class="kpiLabel">{{ k.label }}</span>
+            <span class="kpiIc" aria-hidden="true"><component :is="k.icon" /></span>
+          </div>
           <strong class="kpiVal">{{ k.value }}</strong>
-          <small class="kpiSub">{{ k.sub }}</small>
+          <div class="kpiFoot">
+            <small class="kpiSub">{{ k.sub }}</small>
+            <ChevronRight class="kpiArrow" aria-hidden="true" />
+          </div>
         </button>
       </section>
       <section class="paper activityList">
@@ -233,31 +254,6 @@ watch(list, (v) => (pg.value = Math.min(pg.value, Math.max(1, Math.ceil(v.length
           </button>
           <p class="none" v-if="!at(date).length">当天暂无安排</p>
         </div>
-      </section>
-      <section class="paper todo">
-        <div class="line">
-          <h2>
-            待核实<small>{{ pending.length }}</small>
-          </h2>
-          <button class="link" @click="emit('go', 'reviews')">全部 <ChevronRight /></button>
-        </div>
-        <button v-for="r in pending.slice(0, 4)" :key="r.id" class="todoLine" @click="emit('review', r.id)">
-          <b>{{ r.name[0] }}</b>
-          <div>
-            {{ r.name }} ·
-            {{
-              r.status === 'submitted'
-                ? '核对申请'
-                : !r.in_at
-                  ? '缺签到'
-                  : !r.out_at
-                    ? '缺签退'
-                    : '任务核实'
-            }}<small>{{ title(activity(r.activity_id)) }}</small>
-          </div>
-          <ChevronRight />
-        </button>
-        <p v-if="!pending.length" class="none"><Check /> 暂无待核实记录</p>
       </section>
     </div>
   </div>

@@ -34,6 +34,11 @@ func (act *ActivityRow) canRunField(u *User) bool {
 		(u.Role == RoleStudent && act.isLeader(u.ID) && u.CollegeID == act.CollegeID))
 }
 
+// canReviewCases 判断是否可作为本场带队学生核实补签与更正申请（跨院学生参与场次同样允许）。
+func (act *ActivityRow) canReviewCases(u *User) bool {
+	return act != nil && u != nil && u.Role == RoleStudent && act.isLeader(u.ID)
+}
+
 func leaderAccountsOf(act *ActivityRow) []string {
 	out := make([]string, 0, len(act.Leaders))
 	for _, l := range act.Leaders {

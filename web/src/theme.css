@@ -195,6 +195,10 @@ aside {
 }
 .brand img {
   width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  object-fit: cover;
+  box-shadow: 0 2px 8px rgba(15, 93, 70, 0.2);
 }
 .brand strong {
   font-weight: 700;
@@ -3168,4 +3172,645 @@ header button .spin {
   .kpiStrip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .kpiCard { padding: 12px 14px; }
   .kpiVal { font-size: 22px; }
+}
+
+/* ===== 2026-12-26 水墨松笺管理端 UI 全面同步升级（对齐学生端视觉语汇） ===== */
+
+/* 1. 登录页：宣纸水墨校园画卷 + 轻透现代表单 */
+.login {
+  background:
+    radial-gradient(900px 520px at 14% 10%, rgba(15, 93, 70, 0.055), transparent 62%),
+    radial-gradient(760px 480px at 88% 92%, rgba(196, 150, 74, 0.06), transparent 60%),
+    #f6f6f3;
+  padding: 28px;
+}
+.loginPanel {
+  width: min(1000px, 100%);
+  grid-template-columns: 1.18fr 0.82fr;
+  border-radius: 24px;
+  border: 1px solid rgba(16, 41, 33, 0.08);
+  background: #ffffff;
+  box-shadow:
+    0 2px 6px rgba(16, 41, 33, 0.03),
+    0 24px 60px rgba(16, 41, 33, 0.08);
+}
+.loginPic {
+  position: relative;
+  min-height: 556px;
+  padding: 34px 36px 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  background: #f5f5ef;
+  border-right: 1px solid rgba(16, 41, 33, 0.06);
+}
+.loginArtImg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center bottom;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0.98;
+}
+.loginArtMist {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(245, 245, 239, 0.94) 0%, rgba(245, 245, 239, 0.62) 22%, rgba(245, 245, 239, 0) 44%, rgba(245, 245, 239, 0) 82%, rgba(245, 245, 239, 0.5) 100%),
+    radial-gradient(ellipse 60% 42% at 14% 12%, rgba(245, 245, 239, 0.92) 0%, rgba(245, 245, 239, 0) 100%);
+}
+.loginPicTop {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+.loginPic .loginBrand {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  padding-top: 0;
+  border-top: 0;
+  color: #102921;
+  gap: 13px;
+}
+.loginPic .loginLock {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: #0f5d46;
+  box-shadow: 0 6px 18px rgba(15, 93, 70, 0.22);
+  flex-shrink: 0;
+}
+.loginPic .loginBrand strong {
+  font-size: 28px;
+  line-height: 1.15;
+  color: #102921;
+  text-shadow: none;
+  letter-spacing: 2px;
+}
+.loginPic .loginBrand span {
+  margin-top: 4px;
+  font-size: 12.5px;
+  font-weight: 520;
+  letter-spacing: 0.04em;
+  color: #4a5e56;
+  text-shadow: none;
+}
+.loginDemoBadge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(15, 93, 70, 0.18);
+  color: #0f5d46;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  backdrop-filter: blur(8px);
+}
+.loginFootBar {
+  position: relative;
+  z-index: 2;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(16, 41, 33, 0.08);
+  box-shadow: 0 4px 16px rgba(16, 41, 33, 0.06);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font-size: 12.5px;
+  font-weight: 560;
+  color: #243b33;
+}
+.loginFootBar span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.loginFootBar em {
+  font-style: normal;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #0f5d46;
+}
+.loginFootBar i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: rgba(16, 41, 33, 0.22);
+}
+.loginForm {
+  padding: 46px 40px 36px !important;
+  gap: 18px !important;
+  background: #ffffff;
+}
+.loginTitleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.loginHead .demo {
+  margin: 0;
+}
+.loginHead h2 {
+  font-size: 26px;
+  font-weight: 740;
+  letter-spacing: -0.6px;
+  color: #102921;
+}
+.loginSub {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #6b7280;
+}
+.loginField .el-input__wrapper {
+  min-height: 44px;
+  border-radius: 12px;
+  background: #fafaf7;
+  box-shadow: 0 0 0 1px #dadad2 inset;
+  padding-inline: 13px;
+  transition: background 0.16s ease, box-shadow 0.16s ease;
+}
+.loginField .el-input__wrapper.is-focus {
+  background: #ffffff;
+  box-shadow: 0 0 0 1.5px #0f5d46 inset, 0 0 0 4px rgba(15, 93, 70, 0.1);
+}
+.loginSubmit {
+  height: 46px !important;
+  border-radius: 12px !important;
+  background: linear-gradient(180deg, #13684f 0%, #0d523d 100%) !important;
+  border-color: #0d523d !important;
+  box-shadow: 0 4px 14px rgba(15, 93, 70, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+}
+.loginSubmit:hover,
+.loginSubmit:focus {
+  background: linear-gradient(180deg, #105b45 0%, #0a4534 100%) !important;
+  border-color: #0a4534 !important;
+}
+.loginSubmit > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.loginSubmit svg.lucide {
+  margin: 0 !important;
+  width: 16px;
+  height: 16px;
+}
+.loginLinks {
+  padding-top: 12px;
+  border-top: 1px solid #f0efe9;
+  justify-content: flex-end;
+}
+.loginLinks a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #f5f5f1;
+  color: #374151;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+.loginLinks a:hover {
+  background: #eaf4f0;
+  color: #0f5d46;
+}
+
+/* 2. 侧边栏与宣纸毛玻璃吸顶栏 */
+aside {
+  background: #fcfcfa;
+  border-right: 1px solid rgba(16, 41, 33, 0.075);
+}
+.brandText {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.1;
+}
+.brandText small {
+  margin-top: 3px;
+  font-size: 10.5px;
+  font-weight: 560;
+  letter-spacing: 0.08em;
+  color: #6b7d75;
+}
+.compact .brandText {
+  display: none;
+}
+nav {
+  gap: 4px;
+}
+nav button {
+  position: relative;
+  height: 41px;
+  border-radius: 10px;
+}
+nav button:hover,
+.sideLink:hover {
+  background: #f2f3ef;
+}
+nav .active {
+  background: #ebf4f0;
+  color: #0f5d46;
+  font-weight: 640;
+}
+nav .active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: #0f5d46;
+}
+nav small {
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 11px;
+  background: #f3eee4;
+  color: #8a5614;
+}
+nav .active small {
+  background: #d8ebe3;
+  color: #0f5d46;
+}
+.identity b {
+  background: linear-gradient(135deg, #166e54 0%, #0b4735 100%);
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(15, 93, 70, 0.22);
+}
+header {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: rgba(252, 252, 250, 0.86);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(16, 41, 33, 0.075);
+}
+.school {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #f4f5f0;
+  border: 1px solid rgba(16, 41, 33, 0.06);
+  color: #243b33;
+  font-weight: 560;
+}
+.school svg.lucide {
+  width: 15px;
+  height: 15px;
+  color: #0f5d46;
+}
+.demo {
+  color: #8a5614;
+  background: #fbf5e8;
+  border: 1px solid #ead9b9;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-weight: 600;
+}
+
+/* 3. 总览水墨校园晴日横幅（完整展示建筑与倒影，零裁切 + 宣纸柔融） */
+.cover {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #f5f5ef;
+  border: 1px solid rgba(15, 93, 70, 0.12);
+  min-height: 228px;
+  box-shadow:
+    0 1px 2px rgba(16, 41, 33, 0.03),
+    0 10px 28px rgba(16, 41, 33, 0.055);
+}
+.coverArt {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100%;
+  width: auto;
+  max-width: none;
+  object-fit: contain;
+  object-position: right bottom;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0.99;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.65) 18%, #000 38%);
+  mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.65) 18%, #000 38%);
+}
+.coverMist {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(245, 245, 239, 0.92) 0%, rgba(245, 245, 239, 0.55) 28%, rgba(245, 245, 239, 0) 48%);
+}
+.coverBody {
+  position: relative;
+  z-index: 2;
+  padding: 28px 32px;
+  min-height: 228px;
+  background: transparent;
+}
+.cover .live {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(15, 93, 70, 0.09);
+  border: 1px solid rgba(15, 93, 70, 0.14);
+  color: #0f5d46;
+  font-size: 12px;
+  font-weight: 650;
+}
+.cover .live i {
+  width: 7px;
+  height: 7px;
+  background: #0f5d46;
+  box-shadow: 0 0 0 3px rgba(15, 93, 70, 0.18);
+}
+.cover .live.isLive {
+  background: rgba(15, 93, 70, 0.11);
+}
+.cover .live.isLive i {
+  animation: livePulse 2s ease-in-out infinite;
+}
+@keyframes livePulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(15, 93, 70, 0.24); }
+  50% { box-shadow: 0 0 0 5px rgba(15, 93, 70, 0.08); }
+}
+.cover h2 {
+  font-size: clamp(22px, 1.9vw, 28px);
+  font-weight: 760;
+  color: #102921;
+  letter-spacing: -0.025em;
+  max-width: 60%;
+  margin: 10px 0 8px;
+}
+.coverEmptySub {
+  max-width: 52%;
+  font-size: 13px;
+  color: #54665f;
+  line-height: 1.55;
+}
+.coverMeta {
+  color: #445850;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 6px 18px;
+  max-width: 62%;
+}
+.coverMeta svg.lucide {
+  color: #0f5d46;
+  opacity: 0.9;
+}
+.cover .action {
+  margin-top: 18px;
+  padding: 9px 18px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, #13684f 0%, #0d523d 100%);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 620;
+  gap: 8px;
+  box-shadow: 0 4px 14px rgba(15, 93, 70, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+.cover .action:hover {
+  background: linear-gradient(180deg, #105b45 0%, #0a4534 100%);
+  color: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(15, 93, 70, 0.28);
+}
+
+/* 4. KPI 卡片升级：柔色图标底块 + 交互微提示 */
+.kpiStrip {
+  gap: 14px;
+}
+.kpiCard {
+  padding: 15px 17px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(16, 41, 33, 0.075);
+  box-shadow: 0 1px 2px rgba(16, 41, 33, 0.025), 0 4px 14px rgba(16, 41, 33, 0.025);
+}
+.kpiCard:hover {
+  border-color: rgba(15, 93, 70, 0.26);
+  box-shadow: 0 6px 20px rgba(16, 41, 33, 0.07);
+  transform: translateY(-1.5px);
+}
+.kpiTop {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.kpiIc {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: #f3f4f6;
+  color: #6b7280;
+  flex-shrink: 0;
+}
+.kpiIc svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.kpiCard.pine .kpiIc { background: #eaf4f0; color: #0f5d46; }
+.kpiCard.sage .kpiIc { background: #edf5ef; color: #1b6b4d; }
+.kpiCard.amber .kpiIc { background: #fef4e4; color: #b45309; }
+.kpiCard.gold .kpiIc { background: #fbf3e2; color: #9a6318; }
+.kpiVal {
+  margin-top: 8px;
+  font-size: 28px;
+  line-height: 1.1;
+}
+.kpiFoot {
+  width: 100%;
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.kpiSub {
+  margin-top: 0;
+}
+.kpiArrow {
+  width: 14px !important;
+  height: 14px !important;
+  color: #c2c8c4;
+  transition: transform 0.16s ease, color 0.16s ease;
+}
+.kpiCard:hover .kpiArrow {
+  color: #0f5d46;
+  transform: translateX(2px);
+}
+
+/* 5. 全局卡片、胶囊、表格、日历与控件精修（对齐学生端 16px 圆角与松墨暖笺） */
+.paper {
+  border-radius: 16px;
+  border: 1px solid rgba(16, 41, 33, 0.075);
+  box-shadow: 0 1px 2px rgba(16, 41, 33, 0.025), 0 4px 16px rgba(16, 41, 33, 0.025);
+}
+.pageTitle h1 {
+  color: #102921;
+  font-weight: 740;
+}
+.pill {
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+th {
+  background: #f9f9f6;
+  color: #6b7280;
+  font-weight: 560;
+}
+tbody tr:hover {
+  background: #f7f9f8;
+}
+td .link + .link {
+  margin-left: 12px;
+}
+.pic {
+  border-radius: 10px;
+  border: 1px solid rgba(16, 41, 33, 0.07);
+}
+.dates .todayNum {
+  background: #edf5f2;
+  color: #0f5d46;
+}
+.dates .picked,
+.dates .picked:hover {
+  background: #0f5d46;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(15, 93, 70, 0.26);
+}
+.todoLine > b {
+  background: #edf5f2;
+  color: #0f5d46;
+  font-weight: 650;
+}
+.todoLine {
+  border-radius: 10px;
+  padding: 11px 8px;
+  margin-inline: -8px;
+  width: calc(100% + 16px);
+  transition: background 0.14s ease;
+}
+.todoLine:hover {
+  background: #f6f8f7;
+  color: inherit;
+}
+.events button {
+  border-radius: 10px;
+  padding: 9px 8px;
+  margin-inline: -8px;
+  width: calc(100% + 16px);
+  transition: background 0.14s ease;
+}
+.events button:hover {
+  background: #f6f8f7;
+  color: inherit;
+}
+.summary {
+  background: #fafaf7;
+}
+.summary.kpi > div {
+  border-right-color: #ecece6;
+}
+.summary.kpi b {
+  color: #102921;
+}
+.rateBar {
+  background: #e9ece8;
+}
+.rateBar i {
+  background: linear-gradient(90deg, #167256, #0f5d46);
+}
+.el-input__wrapper,
+.el-select__wrapper {
+  border-radius: 10px;
+}
+.el-button {
+  border-radius: 10px;
+}
+.el-drawer__header {
+  background: #fcfcfa;
+}
+
+/* 响应式适配水墨画幅与横幅 */
+@media (max-width: 1170px) {
+  .brandText { display: none; }
+  .coverArt { width: 76%; opacity: 0.85; }
+}
+@media (max-width: 900px) {
+  .loginPanel { grid-template-columns: 1fr; border-radius: 20px; }
+  .loginPic { min-height: 240px; height: auto; padding: 20px 22px 18px; border-right: 0; border-bottom: 1px solid rgba(16, 41, 33, 0.06); }
+  .loginArtImg { inset: 0; width: 100%; height: 100%; object-position: center 72%; }
+  .loginFootBar { display: none; }
+  .loginForm { padding: 24px 22px !important; gap: 15px !important; }
+  .loginHead { display: block; }
+}
+@media (max-width: 720px) {
+  nav .active::before { display: none; }
+  .shell aside { padding: 5px 7px; }
+  .shell nav { padding-inline: 2px; scroll-padding-inline: 4px; }
+  .shell nav button { flex: 1 0 56px; }
+  .cover { min-height: 216px; border-radius: 16px; }
+  .coverArt {
+    height: 76%;
+    width: auto;
+    right: -14px;
+    top: auto;
+    bottom: 0;
+    opacity: 0.96;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.35) 22%, #000 50%), linear-gradient(180deg, transparent 0%, #000 28%);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.35) 22%, #000 50%), linear-gradient(180deg, transparent 0%, #000 28%);
+    mask-composite: intersect;
+  }
+  .coverMist {
+    background: linear-gradient(180deg, rgba(245, 245, 239, 0.88) 0%, rgba(245, 245, 239, 0.42) 40%, rgba(245, 245, 239, 0) 64%);
+  }
+  .coverBody { padding: 18px 18px 20px; min-height: 216px; justify-content: flex-start; }
+  .cover h2 {
+    max-width: 100%;
+    text-shadow: 0 1px 10px rgba(245, 245, 239, 0.96);
+  }
+  .coverMeta {
+    max-width: 72%;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    text-shadow: 0 1px 8px rgba(245, 245, 239, 0.96);
+  }
+  .cover .action { margin-top: 14px; }
+  .coverEmptySub { max-width: 100%; }
+  .school { padding: 3px 9px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cover .live.isLive i { animation: none; }
 }

@@ -3,7 +3,6 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import {
   CalendarDays,
-  ClipboardList,
   ChartNoAxesColumn,
   PanelLeft,
   Plus,
@@ -12,7 +11,6 @@ import {
   LayoutDashboard,
   School,
   ArrowUpRight,
-  UserRoundCheck,
   ChevronRight,
 } from 'lucide-vue-next'
 import {
@@ -33,7 +31,6 @@ import {
 import Activities from './components/Activities.vue'
 import Editor from './components/Editor.vue'
 import Roster from './components/Roster.vue'
-import Reviews from './components/Reviews.vue'
 import Statistics from './components/Statistics.vue'
 import Review from './components/Review.vue'
 const compact = ref(false),
@@ -48,17 +45,12 @@ const menus = computed(() => [
     ['home', '总览', LayoutDashboard],
     ['activities', '活动管理', CalendarDays],
     ['roster', '现场签到', QrCode],
-    ['reviews', '补签核实', ClipboardList],
   ] : []),
   ...(canAudit.value ? [
-    [admin.value ? 'audit' : 'home', '时长确认', UserRoundCheck],
     ['reports', '学期统计', ChartNoAxesColumn],
   ] : []),
 ])
-const counts = computed(() => ({
-  reviews: data.records.filter(r => ['submitted', 'exception'].includes(r.status)).length,
-  [admin.value ? 'audit' : 'home']: canAudit.value ? data.records.filter(r => ['verified', 'ready'].includes(r.status)).length : 0,
-}))
+const counts = computed(() => ({}))
 const title = computed(() => menus.value.find((i) => i[0] === page.value)?.[1])
 const mini = import.meta.env.VITE_STUDENT_URL || 'http://' + location.hostname + ':5187/'
 function openActivity(id) {
@@ -119,47 +111,32 @@ function editSelected() {
   <main v-else-if="!data.user" class="login">
     <div class="loginPanel">
       <div class="loginPic">
-        <div class="loginPicShade"></div>
-        <div class="loginEyebrow">
-          <span>PTU · 劳动教育管理平台</span>
-          <b v-if="demo">DEMO-1</b>
-        </div>
-        <div class="loginPillars">
-          <div class="loginPillar">
-            <em>01</em>
+        <img class="loginArtImg" src="/zixiao-zhong3.jpg" alt="" aria-hidden="true" />
+        <div class="loginArtMist" aria-hidden="true"></div>
+        <div class="loginPicTop">
+          <div class="loginBrand">
+            <div class="loginLock"><img src="/mark.png" alt="劳纪通" /></div>
             <div>
-              <strong>报名与带队审核闭环</strong>
-              <small>活动发布即指派多名学生带队，申请经本场审核后生效</small>
-            </div>
-          </div>
-          <div class="loginPillar">
-            <em>02</em>
-            <div>
-              <strong>多围栏定位与动态核验</strong>
-              <small>支持多地点独立半径、现场码与 15 秒轮换二维码</small>
-            </div>
-          </div>
-          <div class="loginPillar">
-            <em>03</em>
-            <div>
-              <strong>异常核实与学时认定留痕</strong>
-              <small>考勤快照、审批审计与学期统计口径全链路一致</small>
+              <strong>劳纪通</strong>
+              <span>PTU · 劳动教育管理平台</span>
             </div>
           </div>
         </div>
-        <div class="loginBrand">
-          <div class="loginLock"><img src="/mark.png" alt="劳纪通" /></div>
-          <div>
-            <strong>劳纪通</strong>
-            <span>校园公益劳动数智协同平台</span>
-          </div>
+        <div class="loginFootBar" aria-hidden="true">
+          <span><em>01</em> 报名审核</span>
+          <i></i>
+          <span><em>02</em> 围栏考勤</span>
+          <i></i>
+          <span><em>03</em> 学时认定</span>
         </div>
       </div>
       <form @submit.prevent="submit" class="loginForm">
         <div class="loginHead">
-          <span v-if="demo" class="demo">模拟数据</span>
-          <h2>管理员登录</h2>
-
+          <div class="loginTitleRow">
+            <h2>管理员登录</h2>
+            <span v-if="demo" class="demo">模拟数据</span>
+          </div>
+          <p class="loginSub">管理活动发布、现场核验与学分认定</p>
         </div>
           <label class="loginField">
             <span>账号</span>
@@ -171,10 +148,10 @@ function editSelected() {
           </label>
         <p v-if="error" role="alert" class="warn loginWarn">{{ error }}</p>
         <el-button class="loginSubmit" native-type="submit" type="primary" size="large" :loading="busy"
-          >进入工作台 <ChevronRight
+          ><span>进入工作台</span><ChevronRight
         /></el-button>
         <div class="loginLinks">
-          <a :href="mini" target="_blank">学生端 <ArrowUpRight /></a>
+          <a :href="mini" target="_blank"><span>前往学生端</span><ArrowUpRight /></a>
         </div>
 
       </form>
@@ -182,7 +159,10 @@ function editSelected() {
   </main>
   <div class="shell" v-else :class="{ compact }">
     <aside>
-      <button aria-label="劳纪通首页" class="brand" @click="go('home')"><img src="/mark-pine.svg" alt="" /><strong>劳纪通</strong></button>
+      <button aria-label="劳纪通首页" class="brand" @click="go('home')">
+        <img src="/mark.png" alt="" class="brandMark" />
+        <span class="brandText"><strong>劳纪通</strong><small>PTU 管理端</small></span>
+      </button>
       <nav>
         <button
           v-for="[key, label, icon] in menus"
@@ -226,15 +206,14 @@ function editSelected() {
           <span v-if="!verifying" class="muted">本学期 · {{ data.term?.rule_version }}</span>
         </div>
         <Activities
-          v-if="verifying && page !== 'reviews'"
+          v-if="page !== 'reports'"
           :key="page"
           @open="openActivity"
           @edit="edit = $event"
           @go="go"
           @review="rid = $event"
         />
-        <Statistics v-else-if="page === 'reports'" @review="rid = $event" />
-        <Reviews v-else :key="page" @review="rid = $event" />
+        <Statistics v-else @review="rid = $event" />
       </section>
     </main>
     <Editor v-if="edit" :initial="edit" @close="edit = null" />

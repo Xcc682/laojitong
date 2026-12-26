@@ -127,6 +127,13 @@ func (a *App) buildStateForTerm(ctx context.Context, tx pgx.Tx, u *User, now tim
 			}
 			entry["arrived"], entry["departed"] = arrived, left
 		}
+		if u.Role == RoleStudent && act.isLeader(u.ID) {
+			var pc int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM records WHERE activity_id=$1 AND status='submitted'`, act.ID).Scan(&pc); err != nil {
+				return nil, err
+			}
+			entry["pending_cases"] = pc
+		}
 		actJSON = append(actJSON, entry)
 	}
 
