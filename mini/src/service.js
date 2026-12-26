@@ -344,11 +344,11 @@ export function studentView(a, at = now.value, records = db.records) {
       Object.assign(view, { kind: 'active', canAttend: a.status === 'in' ? !r?.in_at : !!r?.in_at && !r?.out_at })
       if (a.status === 'in') {
         return r?.in_at
-          ? Object.assign(view, { label: '已签到', tone: 'blue' })
-          : Object.assign(view, { label: '去签到', tone: 'amber' })
+          ? Object.assign(view, { label: '已签到', tone: 'green' })
+          : Object.assign(view, { label: '去签到', tone: 'green' })
       }
-      if (r?.out_at) return Object.assign(view, { label: '已签退', tone: 'blue' })
-      if (r?.in_at) return Object.assign(view, { label: '去签退', tone: 'amber' })
+      if (r?.out_at) return Object.assign(view, { label: '已签退', tone: 'green' })
+      if (r?.in_at) return Object.assign(view, { label: '去签退', tone: 'green' })
       return Object.assign(view, { label: '未签到', tone: 'red' })
     }
     if (es === 'pending') return Object.assign(view, { kind: 'pending', label: '待带队人审核', tone: 'amber' })
@@ -356,7 +356,7 @@ export function studentView(a, at = now.value, records = db.records) {
     if (es === 'left') return Object.assign(view, { kind: 'left', label: leftLabel(a), tone: 'gray' })
     if (es === 'expired') return Object.assign(view, { kind: 'expired', label: '已失效', tone: 'gray' })
     if (es === 'cancelled') return Object.assign(view, { kind: 'cancelled', label: '活动已撤销', tone: 'gray' })
-    return Object.assign(view, { kind: 'started', label: a.status === 'in' ? '签到中' : '签退中', tone: 'blue' })
+    return Object.assign(view, { kind: 'started', label: a.status === 'in' ? '签到中' : '签退中', tone: 'green' })
   }
   // status === 'published'
   if (es === 'pending') return Object.assign(view, { kind: 'pending', label: '待带队人审核', tone: 'amber' })
@@ -367,11 +367,11 @@ export function studentView(a, at = now.value, records = db.records) {
     return Object.assign(view, { kind: 'left', label: leftLabel(a), tone: 'gray', canApply: openSeat, reapply: openSeat })
   if (es === 'expired') return Object.assign(view, { kind: 'expired', label: '已失效', tone: 'gray' })
   if (es === 'cancelled') return Object.assign(view, { kind: 'cancelled', label: '活动已撤销', tone: 'gray' })
-  if (phase === 'upcoming') return Object.assign(view, { kind: 'upcoming', label: '未开放', tone: 'blue' })
-  if (phase === 'open' && !view.full && a.has_leader === false) return Object.assign(view, { kind: 'paused', label: '暂停报名' })
+  if (phase === 'upcoming') return Object.assign(view, { kind: 'upcoming', label: '未开放', tone: 'amber' })
+  if (phase === 'open' && !view.full && a.has_leader === false) return Object.assign(view, { kind: 'paused', label: '暂停报名', tone: 'amber' })
   if (phase === 'open') {
     return view.full
-      ? Object.assign(view, { kind: 'full', label: '已满员', tone: 'amber' })
+      ? Object.assign(view, { kind: 'full', label: '已满员', tone: 'red' })
       : Object.assign(view, { kind: 'open', label: '可报名', tone: 'green', canApply: true })
   }
   return Object.assign(view, { kind: 'ended', label: '已截止', tone: 'gray' })

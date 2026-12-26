@@ -116,44 +116,44 @@ text {
   flex-shrink: 0;
   padding: 2px 9px;
   border-radius: 999px;
-  background: #f4f4f2;
-  border: 1px solid #e2e2dc;
-  color: #1c1c1e;
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  color: #4b5563;
   font-size: 11.5px;
-  font-weight: 580;
+  font-weight: 600;
   line-height: 1.5;
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
 .pill.green {
-  background: #eaf5ef;
-  border-color: #9fceb9;
-  color: #1c1c1e;
+  background: #ecfdf3;
+  border-color: #bbf7d0;
+  color: #166534;
 }
 .pill.blue {
-  background: #edf3fa;
-  border-color: #b4cbe4;
-  color: #1c1c1e;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
 }
 .pill.slate {
-  background: #f0eff8;
-  border-color: #c8c4e0;
-  color: #1c1c1e;
+  background: #262629;
+  border-color: #262629;
+  color: #ffffff;
 }
 .pill.amber {
-  background: #fdf3dc;
-  border-color: #e7cb8f;
-  color: #1c1c1e;
+  background: #fef3c7;
+  border-color: #fde68a;
+  color: #92400e;
 }
 .pill.red {
-  background: #fdf1f1;
-  border-color: #e7b5b5;
-  color: #1c1c1e;
+  background: #fff1f2;
+  border-color: #fecdd3;
+  color: #be123c;
 }
 .pill.gray {
-  background: #f3f3f0;
-  border-color: #dfdfd8;
-  color: #6b7280;
+  background: #f3f4f6;
+  border-color: #e5e7eb;
+  color: #4b5563;
 }
 .pill.solid {
   background: var(--ink);

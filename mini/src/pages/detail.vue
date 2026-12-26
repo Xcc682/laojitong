@@ -195,30 +195,31 @@ const bar = computed(() => {
   if (act.status === 'closed' && r.value) return 'record'
   return ''
 })
-const barNote = computed(() => {
-  if (bar.value) return ''
-  if (archived.value) return '往期归档'
-  if (kind.value === 'pending') return '待带队人审核'
-  if (kind.value === 'paused') return '暂停报名'
+const barState = computed(() => {
+  if (bar.value) return null
+  if (archived.value) return { text: '往期归档', tone: 'closed' }
+  if (kind.value === 'pending') return { text: '待审核', tone: 'pending' }
+  if (kind.value === 'paused') return { text: '暂停报名', tone: 'pending' }
   const v = view.value,
     act = a.value
   if (v.kind === 'active') {
-    if (act.status === 'in') return v.label === '已签到' ? '已签到' : ''
+    if (act.status === 'in') return v.label === '已签到' ? { text: '已签到', tone: 'signed' } : null
     if (act.status === 'out') {
-      if (v.label === '已签退') return '已签退'
-      if (v.label === '未签到' || v.label === '缺签到') return '未签到，结束后可补签'
-      return ''
+      if (v.label === '已签退') return { text: '已签退', tone: 'signed' }
+      if (v.label === '未签到' || v.label === '缺签到') return { text: '未签到 · 结束后可补签', tone: 'full' }
+      return null
     }
-    if (act.status === 'published') return '已报名'
-    return ''
+    if (act.status === 'published') return { text: '已报名', tone: 'joined' }
+    return null
   }
-  if (v.kind === 'rejected') return '报名未通过'
-  if (v.kind === 'left') return v.label
-  if (v.kind === 'expired') return '申请已失效'
-  if (v.kind === 'full') return '名额已满'
-  if (v.kind === 'ended' || v.kind === 'started') return '报名已截止'
-  return ''
+  if (v.kind === 'rejected') return { text: '报名未通过', tone: 'full' }
+  if (v.kind === 'left') return { text: v.label, tone: 'closed' }
+  if (v.kind === 'expired') return { text: '申请已失效', tone: 'closed' }
+  if (v.kind === 'full') return { text: '名额已满', tone: 'full' }
+  if (v.kind === 'ended' || v.kind === 'started') return { text: '报名已截止', tone: 'closed' }
+  return null
 })
+const barNote = computed(() => barState.value?.text || '')
 const enrollPath = () => '/activities/' + encodeURIComponent(id.value) + '/enrollment'
 const staleToast = () => toast('状态已更新')
 
@@ -482,23 +483,22 @@ onPullDownRefresh(pullRefresh)
       <text>活动可能已结束下架，或不在当前账号可见范围</text>
     </view>
 
-    <view v-if="bar || barNote" class="actionbar">
+    <view v-if="bar || barState" class="actionbar">
       <view class="actionbar-inner">
-        <button role="button" tabindex="0" v-if="bar === 'field'" class="btn btn-primary" @tap="go('field', a.id)">现场管理</button>
+        <button role="button" tabindex="0" v-if="bar === 'field'" class="btn btn-lead" @tap="go('field', a.id)">现场管理</button>
         <template v-else-if="bar === 'upcoming'">
           <view class="seatCount soon"><text class="num">{{ fmt(a.signup_start, 'M月D日 HH:mm') }}</text><text> 开放报名</text></view>
-          <button role="button" tabindex="-1" aria-disabled="true" class="btn btn-primary enrollBtn soonBtn" disabled>报名未开放</button>
+          <button role="button" tabindex="-1" aria-disabled="true" class="btn stateBtn st-upcoming soonBtn" disabled>即将开放</button>
         </template>
         <template v-else-if="bar === 'pending'">
           <view class="bar-note pendingNote">
-            <UniIcons type="notification" size="17" color="#94522A" />
-            <text>待带队人审核</text>
+            <text class="pill amber">待审核</text>
           </view>
           <button role="button" :tabindex="busy ? -1 : 0" :aria-disabled="busy" class="btn btn-ghost side-btn" :disabled="busy" @tap="withdraw"><Sprout v-if="busy" small />撤回申请</button>
         </template>
         <template v-else-if="bar === 'join' || bar === 'reapply'">
           <view class="seatCount">剩余 <text class="num">{{ view.seatLeft }}</text> 席</view>
-          <button role="button" :tabindex="busy ? -1 : 0" :aria-disabled="busy" class="btn btn-primary enrollBtn" :disabled="busy" @tap="apply"><Sprout v-if="busy" small />{{ bar === 'reapply' ? '重新申请' : '申请报名' }}</button>
+          <button role="button" :tabindex="busy ? -1 : 0" :aria-disabled="busy" class="btn btn-primary enrollBtn" :disabled="busy" @tap="apply"><Sprout v-if="busy" small />{{ bar === 'reapply' ? '重新申请' : '立即报名' }}</button>
         </template>
         <template v-else-if="bar === 'record'">
           <button role="button" tabindex="0" class="btn btn-primary" @tap="go('record', r.id, '', state.term.id)">查看劳动记录</button>
@@ -511,8 +511,8 @@ onPullDownRefresh(pullRefresh)
             <UniIcons type="compose" color="#ffffff" size="20" />输入现场码
           </button>
         </template>
-        <view v-else class="bar-note calmNote">
-          <text>{{ barNote }}</text>
+        <view v-else class="stateBarBtn" :class="'st-' + barState.tone">
+          <text>{{ barState.text }}</text>
         </view>
       </view>
     </view>
@@ -661,15 +661,32 @@ onPullDownRefresh(pullRefresh)
 .detailEmpty { margin-top: 14vh; }
 
 .actionbar .side-btn { width: auto; flex: 0 0 auto; }
-.bar-note.calmNote { justify-content: center; width: 100%; color: var(--muted); font-size: 14px; font-weight: 560; }
 .bar-note.pendingNote { color: var(--ink); font-weight: 600; font-size: 14px; gap: 6px; white-space: nowrap; }
-.actionbar-inner .btn.enrollBtn {
-  flex: 0 0 55%; max-width: 235px; height: 46px; margin: 0; padding: 0 12px; border-radius: 99px;
-  color: var(--control-text); background: var(--control-fill); box-shadow: var(--control-edge);
-  font-size: 16px; font-weight: 690;
+.actionbar-inner .btn.btn-lead {
+  background: #262629; color: #ffffff; box-shadow: 0 3px 10px rgba(24, 24, 27, 0.16);
 }
-.actionbar-inner .btn.enrollBtn:active { background: #076c53; }
-.actionbar-inner .btn.enrollBtn.soonBtn { flex: 0 0 50%; font-size: 15px; }
+.actionbar-inner .btn.btn-lead:active { background: #18181b; }
+.actionbar-inner .btn.enrollBtn {
+  flex: 0 0 55%; max-width: 235px; height: 46px; margin: 0; padding: 0 12px; border-radius: 12px;
+  color: var(--control-text); background: var(--control-fill); box-shadow: var(--control-edge);
+  font-size: 15.5px; font-weight: 650;
+}
+.actionbar-inner .btn.enrollBtn:active { background: #0a4534; }
+.actionbar-inner .btn.stateBtn.soonBtn {
+  flex: 0 0 48%; max-width: 210px; height: 46px; margin: 0; padding: 0 12px; border-radius: 12px;
+  font-size: 15px; font-weight: 620; opacity: 1;
+}
+.stateBarBtn,
+.actionbar-inner .btn.stateBtn {
+  display: flex; align-items: center; justify-content: center; width: 100%; height: 46px;
+  border-radius: 12px; border: 1px solid transparent; font-size: 15px; font-weight: 620;
+}
+.stateBarBtn.st-signed { background: #ecfdf3; border-color: #bbf7d0; color: #166534; }
+.stateBarBtn.st-joined { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+.stateBarBtn.st-pending,
+.actionbar-inner .btn.stateBtn.st-upcoming { background: #fef3c7; border-color: #fde68a; color: #92400e; }
+.stateBarBtn.st-full { background: #fff1f2; border-color: #fecdd3; color: #be123c; }
+.stateBarBtn.st-closed { background: #f3f4f6; border-color: #e5e7eb; color: #4b5563; }
 .seatCount { flex: 1; display: flex; align-items: baseline; gap: 5px; padding-left: 4px; color: var(--muted); font-size: 14px; min-width: 0; }
 .seatCount.soon { align-items: center; flex-wrap: wrap; gap: 2px 4px; font-size: 13px; line-height: 1.35; }
 .seatCount.soon .num { font-size: 14px; font-weight: 700; color: var(--ink); }

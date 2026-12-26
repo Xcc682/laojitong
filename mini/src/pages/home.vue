@@ -123,15 +123,17 @@ function cardStage(a) {
 }
 function cardCta(a) {
   const b = badge(a)[0]
-  if (a.leading) return { text: '现场管理', kind: 'lead' }
-  if (b === '可报名') return { text: '立即报名', kind: 'primary' }
-  if (b === '去签到' || b === '去签退') return { text: b, kind: 'primary' }
-  if (b === '已报名' || b === '已签到' || b === '已签退') return { text: b, kind: 'joined' }
-  if (b === '待带队人审核') return { text: '待审核', kind: 'pending' }
-  if (b === '未开放') return { text: '即将开放', kind: 'pending' }
-  if (b === '已满员') return { text: '名额已满', kind: 'full' }
-  if (b === '已截止') return { text: '报名已截止', kind: 'muted' }
-  return { text: b || '查看详情', kind: 'muted' }
+  if (a.leading) return { text: '现场管理', kind: 'lead', icon: '#ffffff' }
+  if (b === '可报名') return { text: '立即报名', kind: 'open', icon: '#ffffff' }
+  if (b === '去签到' || b === '去签退') return { text: b, kind: 'open', icon: '#ffffff' }
+  if (b === '已签到' || b === '已签退' || b === '已通过') return { text: b, kind: 'signed', icon: '#166534' }
+  if (b === '已报名') return { text: '已报名', kind: 'joined', icon: '#1d4ed8' }
+  if (b === '待带队人审核') return { text: '待审核', kind: 'pending', icon: '#92400e' }
+  if (b === '未开放') return { text: '即将开放', kind: 'upcoming', icon: '#92400e' }
+  if (b === '已满员') return { text: '名额已满', kind: 'full', icon: '#be123c' }
+  if (b === '未通过' || b === '未签到') return { text: b, kind: 'full', icon: '#be123c' }
+  if (b === '已截止') return { text: '报名已截止', kind: 'closed', icon: '#4b5563' }
+  return { text: b || '查看详情', kind: 'closed', icon: '#4b5563' }
 }
 const cardActTime = (a) => {
   if (!a?.start_at) return '—'
@@ -546,7 +548,7 @@ function clearSearch() {
             </view>
             <view class="actBtn" :class="'ab-' + cardCta(a).kind">
               <text>{{ cardCta(a).text }}</text>
-              <UniIcons type="right" size="12" :color="cardCta(a).kind === 'primary' || cardCta(a).kind === 'lead' ? '#ffffff' : '#6b7280'" />
+              <UniIcons type="right" size="12" :color="cardCta(a).icon" />
             </view>
           </view>
         </view>
@@ -1250,21 +1252,19 @@ function clearSearch() {
   padding: 0 7px;
   border-radius: 5px;
   font-size: 11px;
-  font-weight: 580;
-  color: #18181b;
+  font-weight: 600;
   line-height: 1;
 }
-.stageChip.st-open {
+.stageChip.st-open,
+.stageChip.st-live {
   background: #ecfdf3;
   border: 1px solid #bbf7d0;
-}
-.stageChip.st-live {
-  background: #e4f4ee;
-  border: 1px solid #8ecbb4;
+  color: #166534;
 }
 .stageChip.st-wait {
   background: #fef3c7;
   border: 1px solid #fde68a;
+  color: #92400e;
 }
 .stageChip.st-gray {
   background: #f3f4f6;
@@ -1275,7 +1275,7 @@ function clearSearch() {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #0f5d46;
+  background: #166534;
 }
 .actLoc {
   display: flex;
@@ -1364,38 +1364,47 @@ function clearSearch() {
   height: 36px;
   padding: 0 13px;
   border-radius: 10px;
+  border: 1px solid transparent;
   font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
 }
-.actBtn.ab-primary {
+.actBtn.ab-open {
   background: #0f5d46;
+  border-color: #0f5d46;
   color: #ffffff;
 }
 .actBtn.ab-lead {
   background: #262629;
+  border-color: #262629;
   color: #ffffff;
+}
+.actBtn.ab-signed {
+  background: #ecfdf3;
+  border-color: #bbf7d0;
+  color: #166534;
 }
 .actBtn.ab-joined {
   background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #18181b;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
 }
+.actBtn.ab-upcoming,
 .actBtn.ab-pending {
   background: #fef3c7;
-  border: 1px solid #fde68a;
-  color: #18181b;
+  border-color: #fde68a;
+  color: #92400e;
 }
 .actBtn.ab-full {
   background: #fff1f2;
-  border: 1px solid #fecdd3;
-  color: #18181b;
+  border-color: #fecdd3;
+  color: #be123c;
 }
-.actBtn.ab-muted {
+.actBtn.ab-closed {
   background: #f3f4f6;
-  border: 1px solid #e5e7eb;
-  color: #6b7280;
+  border-color: #e5e7eb;
+  color: #4b5563;
 }
 .dur {
   font-size: 12px;

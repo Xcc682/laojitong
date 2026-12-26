@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import Sprout from '../components/Sprout.vue'
+import SvgIcon from '../components/SvgIcon.vue'
 import { db, request, finishPullRefresh, releasePullRefresh, resumePullRefresh, busy, go, title, when, placeOf, cover, termLabel } from '../service'
 
 const stages = { published: '待开始', in: '签到中', out: '签退中', closed: '已结束', cancelled: '已撤销' }
@@ -78,19 +79,21 @@ onPullDownRefresh(() => finishPullRefresh(loadLed))
           <image :src="cover(a)" mode="aspectFill" class="assignedCover" />
           <view class="grow">
             <text class="assignedTitle">{{ title(a) }}</text>
-            <view class="assignedMeta"><UniIcons type="clock" size="14" color="#566960" />{{ when(a) }}</view>
-            <view class="assignedMeta"><UniIcons type="location" size="14" color="#566960" />{{ placeOf(a) }}</view>
+            <view class="assignedMeta"><SvgIcon name="clock" size="13" color="#71717a" />{{ when(a) }}</view>
+            <view class="assignedMeta"><SvgIcon name="location" size="13" color="#71717a" />{{ placeOf(a) }}</view>
             <text v-if="!group.active && a.term_name" class="assignedTerm">{{ termLabel({ name: a.term_name }) }}</text>
           </view>
         </view>
         <view class="assignedFoot">
-          <text class="pill" :class="group.active ? (a.status === 'published' ? 'blue' : 'green') : 'gray'">{{ stages[a.status] }}</text>
+          <text class="pill" :class="group.active ? (a.status === 'published' ? 'amber' : 'green') : 'gray'">{{ stages[a.status] }}</text>
           <text class="grow assignedStat" v-if="a.status === 'published'">已通过 {{ a.count }} / {{ a.capacity }} · 待审核 {{ a.pending_count || 0 }}</text>
           <text class="grow assignedStat" v-else-if="a.status === 'in'">{{ (a.arrived || 0) + '/' + a.count + ' 人签到' }}</text>
           <text class="grow assignedStat" v-else-if="a.status === 'out'">{{ (a.departed || 0) + '/' + (a.arrived || 0) + ' 人签退' }}</text>
           <text class="grow assignedStat" v-else>已通过 {{ a.count }} / {{ a.capacity }}</text>
-          <text class="assignedLink">{{ group.active ? '现场管理' : '活动详情' }}</text>
-          <UniIcons type="right" size="14" color="#0f5d46" />
+          <view class="assignedActBtn" :class="group.active ? 'lead' : 'muted'">
+            <text>{{ group.active ? '现场管理' : '活动详情' }}</text>
+            <UniIcons type="right" size="12" :color="group.active ? '#ffffff' : '#4b5563'" />
+          </view>
         </view>
         <view v-if="a.status === 'published' || (a.status === 'closed' && isCurrentTerm(a))" class="reviewRow">
           <button v-if="a.status === 'published'" role="button" tabindex="0" class="reviewBtn" hover-class="reviewBtnTap" :hover-start-time="0"
@@ -124,8 +127,12 @@ onPullDownRefresh(() => finishPullRefresh(loadLed))
 .assignedTerm {display:inline-block;margin-top:5px;font-size:11px;color:#7c8680}
 .assignedFoot {border-top:1px solid #e5eeeb;margin-top:13px;padding-top:12px;font-size:12px;color:var(--muted);gap:5px}
 .assignedStat {min-width:0;font-size:12.5px;color:var(--ink-2);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.assignedLink {color:var(--muted);font-weight:560;font-size:13.5px;flex:none}
-.assignedFoot .uni-icons {flex:none}
+.assignedActBtn {
+  display: inline-flex; align-items: center; gap: 3px; height: 32px; padding: 0 11px;
+  border-radius: 9px; border: 1px solid transparent; font-size: 12px; font-weight: 600; flex: none;
+}
+.assignedActBtn.lead { background: #262629; border-color: #262629; color: #ffffff; }
+.assignedActBtn.muted { background: #f3f4f6; border-color: #e5e7eb; color: #4b5563; }
 .reviewRow {display:flex;justify-content:flex-end;margin-top:9px}
 .reviewBtn {
   display:inline-flex;align-items:center;gap:5px;margin:0;height:36px;padding:0 13px;border-radius:12px;
