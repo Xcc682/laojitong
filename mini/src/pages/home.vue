@@ -128,9 +128,9 @@ function cardCta(a) {
   if (b === '去签到' || b === '去签退') return { text: b, kind: 'primary' }
   if (b === '已报名' || b === '已签到' || b === '已签退') return { text: b, kind: 'joined' }
   if (b === '待带队人审核') return { text: '待审核', kind: 'pending' }
-  if (b === '未开放') return { text: '尚未开放', kind: 'muted' }
+  if (b === '未开放') return { text: '即将开放', kind: 'pending' }
+  if (b === '已满员') return { text: '名额已满', kind: 'full' }
   if (b === '已截止') return { text: '报名已截止', kind: 'muted' }
-  if (b === '已满员') return { text: '名额已满', kind: 'muted' }
   return { text: b || '查看详情', kind: 'muted' }
 }
 const cardActTime = (a) => {
@@ -505,18 +505,14 @@ function clearSearch() {
             <view class="actInfo">
               <text class="actTitle">{{ title(a) }}</text>
               <view class="actTags">
-                <text class="actChip">{{ minutes(a) }} 分钟</text>
-                <text class="actChip outline">{{ a.audience_scope && a.audience_scope !== 'all' && a.audience_summary ? a.audience_summary : '全校' }}</text>
-                <text v-if="a.leading" class="actChip lead">负责人</text>
-              </view>
-              <view class="actStageRow">
+                <text class="actChip pts num">{{ minutes(a) }} 分钟</text>
                 <view class="stageChip" :class="'st-' + cardStage(a).tone">
                   <view v-if="cardStage(a).live" class="stageDot" aria-hidden="true"></view>
                   <text>{{ cardStage(a).text }}</text>
                 </view>
               </view>
               <view class="actLoc">
-                <UniIcons type="location" size="13" color="#8e8e93" />
+                <SvgIcon name="location" size="13" color="#8b8b95" />
                 <text class="ellipsis">{{ placeOf(a) }}</text>
               </view>
             </view>
@@ -524,17 +520,17 @@ function clearSearch() {
 
           <view class="actSchedule">
             <view class="schRow">
-              <UniIcons type="clock" size="13" color="#9ca3af" />
+              <SvgIcon name="clock" size="13" color="#a1a1aa" />
               <text class="schKey">报名开始</text>
               <text class="schVal num">{{ a.signup_start ? fmt(a.signup_start, 'MM.DD HH:mm') : '发布即开放' }}</text>
             </view>
             <view class="schRow">
-              <UniIcons type="clock" size="13" color="#9ca3af" />
+              <SvgIcon name="clock" size="13" color="#a1a1aa" />
               <text class="schKey">报名截止</text>
               <text class="schVal num">{{ a.deadline ? fmt(a.deadline, 'MM.DD HH:mm') : '—' }}</text>
             </view>
             <view class="schRow">
-              <UniIcons type="calendar" size="13" color="#9ca3af" />
+              <SvgIcon name="calendar" size="13" color="#a1a1aa" />
               <text class="schKey">活动时间</text>
               <text class="schVal num">{{ cardActTime(a) }}</text>
             </view>
@@ -550,7 +546,7 @@ function clearSearch() {
             </view>
             <view class="actBtn" :class="'ab-' + cardCta(a).kind">
               <text>{{ cardCta(a).text }}</text>
-              <UniIcons type="right" size="12" :color="cardCta(a).kind === 'primary' ? '#ffffff' : '#6b7280'" />
+              <UniIcons type="right" size="12" :color="cardCta(a).kind === 'primary' || cardCta(a).kind === 'lead' ? '#ffffff' : '#6b7280'" />
             </view>
           </view>
         </view>
@@ -1161,11 +1157,11 @@ function clearSearch() {
   color: var(--muted);
 }
 .act {
-  padding: 16px 16px 14px;
+  padding: 15px 15px 13px;
   margin-bottom: 12px;
   border-radius: 18px;
-  border: 1px solid #ecebe5;
-  box-shadow: 0 2px 10px rgba(16, 41, 33, 0.035);
+  border: 1px solid #e9e9ed;
+  box-shadow: 0 2px 8px rgba(24, 24, 27, 0.03);
 }
 .card.act + .card.act {
   margin-top: 0;
@@ -1177,13 +1173,13 @@ function clearSearch() {
 }
 .tile {
   position: relative;
-  width: 74px;
-  height: 74px;
+  width: 78px;
+  height: 80px;
   flex-shrink: 0;
-  border-radius: 14px;
-  border: 0.5px solid rgba(16, 41, 33, 0.06);
+  border-radius: 12px;
+  border: 0.5px solid rgba(24, 24, 27, 0.06);
   overflow: hidden;
-  background: #f4f5f6;
+  background: #f4f4f5;
 }
 .tileImg {
   display: block;
@@ -1197,11 +1193,11 @@ function clearSearch() {
   flex-direction: column;
 }
 .actTitle {
-  font-size: 16.5px;
-  font-weight: 700;
-  line-height: 1.35;
+  font-size: 16px;
+  font-weight: 680;
+  line-height: 1.45;
   letter-spacing: -0.2px;
-  color: #111827;
+  color: #18181b;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -1211,67 +1207,68 @@ function clearSearch() {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px 6px;
   margin-top: 7px;
 }
 .actChip {
   display: inline-flex;
   align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 6px;
-  background: #f2f2ef;
-  color: #4b5563;
-  font-size: 11.5px;
-  font-weight: 520;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 5px;
+  background: #f5f5f7;
+  color: #52525b;
+  font-size: 11px;
+  font-weight: 500;
   line-height: 1;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.actChip.pts {
+  background: #eeeef1;
+  color: #27272a;
+  font-weight: 550;
+}
 .actChip.outline {
   background: #ffffff;
-  border: 1px solid #e4e4de;
+  border: 1px solid #e9e9ed;
+  color: #71717a;
 }
 .actChip.lead {
   background: #f0eff8;
   border: 1px solid #c8c4e0;
-  color: #1c1c1e;
+  color: #18181b;
   font-weight: 580;
-}
-.actStageRow {
-  display: flex;
-  align-items: center;
-  margin-top: 6px;
 }
 .stageChip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 6px;
-  font-size: 11.5px;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-size: 11px;
   font-weight: 580;
-  color: #1c1c1e;
+  color: #18181b;
   line-height: 1;
 }
 .stageChip.st-open {
-  background: #eaf5ef;
-  border: 1px solid #b3dac8;
+  background: #ecfdf3;
+  border: 1px solid #bbf7d0;
 }
 .stageChip.st-live {
   background: #e4f4ee;
   border: 1px solid #8ecbb4;
 }
 .stageChip.st-wait {
-  background: #fdf3dc;
-  border: 1px solid #ebd09a;
+  background: #fef3c7;
+  border: 1px solid #fde68a;
 }
 .stageChip.st-gray {
-  background: #f2f2ef;
-  border: 1px solid #e0e0da;
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
   color: #6b7280;
 }
 .stageDot {
@@ -1284,9 +1281,9 @@ function clearSearch() {
   display: flex;
   align-items: center;
   gap: 5px;
-  margin-top: 7px;
-  font-size: 12.5px;
-  color: #6b7280;
+  margin-top: 8px;
+  font-size: 12px;
+  color: #8b8b95;
   line-height: 1.4;
 }
 .actSchedule {
@@ -1294,23 +1291,24 @@ function clearSearch() {
   flex-direction: column;
   gap: 7px;
   margin-top: 13px;
-  padding: 12px 0;
-  border-top: 1px solid #f2f2ee;
-  border-bottom: 1px solid #f2f2ee;
+  padding: 11px 0;
+  border-top: 1px solid #f1f1f3;
+  border-bottom: 1px solid #f1f1f3;
 }
 .schRow {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 12.5px;
-  line-height: 1.35;
+  font-size: 12px;
+  line-height: 1.45;
 }
 .schKey {
-  color: #6b7280;
+  color: #71717a;
+  min-width: 48px;
   flex-shrink: 0;
 }
 .schVal {
-  color: #374151;
+  color: #3f3f46;
   font-weight: 500;
   min-width: 0;
   overflow: hidden;
@@ -1334,39 +1332,39 @@ function clearSearch() {
   display: inline-flex;
   align-items: baseline;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 12.5px;
 }
 .capCur {
-  font-weight: 700;
-  color: #111827;
+  font-weight: 680;
+  color: #27272a;
 }
 .capMax {
-  color: #8e8e93;
-  font-weight: 500;
+  color: #8b8b95;
+  font-weight: 450;
 }
 .capBar {
-  width: 44px;
+  width: 42px;
   height: 4px;
-  border-radius: 99px;
-  background: #e9e9e4;
+  border-radius: 3px;
+  background: #efeff2;
   overflow: hidden;
 }
 .capFill {
   height: 100%;
-  border-radius: 99px;
+  border-radius: 3px;
   background: #0f5d46;
 }
 .capFill.full {
-  background: #a1a1aa;
+  background: #b4b4be;
 }
 .actBtn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   height: 36px;
-  padding: 0 14px;
-  border-radius: 11px;
-  font-size: 13px;
+  padding: 0 13px;
+  border-radius: 10px;
+  font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
@@ -1376,24 +1374,28 @@ function clearSearch() {
   color: #ffffff;
 }
 .actBtn.ab-lead {
-  background: #ffffff;
-  border: 1px solid #c8c4e0;
-  color: #1c1c1e;
+  background: #262629;
+  color: #ffffff;
 }
 .actBtn.ab-joined {
-  background: #ffffff;
-  border: 1px solid #b4cbe4;
-  color: #1c1c1e;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #18181b;
 }
 .actBtn.ab-pending {
-  background: #fdf6ec;
-  border: 1px solid #e7cb8f;
-  color: #1c1c1e;
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+  color: #18181b;
+}
+.actBtn.ab-full {
+  background: #fff1f2;
+  border: 1px solid #fecdd3;
+  color: #18181b;
 }
 .actBtn.ab-muted {
-  background: #f4f4f2;
-  border: 1px solid #e4e4de;
-  color: #52525b;
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  color: #6b7280;
 }
 .dur {
   font-size: 12px;

@@ -163,32 +163,24 @@ const stageHint = computed(() => {
   const x = r.value,
     st = steps.value
   if (!st.length) return ''
-  if (x?.status === 'exception') return '考勤待核实 · 可查看记录并申请核对'
+  if (x?.status === 'exception') return '考勤异常 · 可申请补签'
   if (x?.status === 'returned') return '材料已退回 · 请补充后重新提交'
-  if (x?.status === 'submitted') return '已提交申请 · 等待管理员核实'
-  if (x?.status === 'verified') return '已核实 · 等待学院认定'
-  if (x?.status === 'ready') return '考勤完整 · 等待学院认定'
-  if (x?.status === 'rejected') return '本次未获认定 · 可申请复核'
+  if (x?.status === 'submitted') return '补签申请已提交 · 等待负责人核实'
+  if (x?.status === 'verified' || x?.status === 'ready') return '考勤已核实'
+  if (x?.status === 'rejected') return '未通过审核'
   const doneIn = !!x?.in_at,
     doneOut = !!x?.out_at
-  if (x?.status === 'active' && doneIn && !doneOut && a.value.status !== 'out') return '已签到 · 等待带队人切换签退'
-  if (x?.status === 'active' && doneIn && doneOut) return '已签退 · 等待管理员确认任务完成'
+  if (x?.status === 'active' && doneIn && !doneOut && a.value.status !== 'out') return '已签到 · 等待开启签退'
+  if (x?.status === 'active' && doneIn && doneOut) return '已签退 · 结束后自动计入时长'
   const cur = st.find((s) => s.s === 'now')
   if (cur) {
     if (cur.k !== '签到' && cur.k !== '签退') return '当前环节：' + cur.k
-    if (fences.value.length > 1) return `到达现场后${cur.k}，在任一签到地点范围内定位`
-    const scope =
-      fences.value.length === 1
-        ? `「${fences.value[0].name}」${fences.value[0].radius_m} 米内`
-        : Array.isArray(a.value.fences)
-          ? null
-          : `${geoRadius.value} 米内`
-    return scope ? `到达现场后${cur.k}，核验${scope}定位` : `到达现场后${cur.k}，现场未设置定位范围`
+    return fences.value.length > 0 ? `到达现场后在签到范围内${cur.k}` : `到达现场后即可${cur.k}`
   }
   const miss = st.find((s) => s.s === 'miss')
   if (miss) return `${miss.k}未打卡 · 结束后可申请补签`
   if (st.every((s) => s.s === 'done')) return '已通过'
-  return '报名已通过，等待活动开始'
+  return '已报名，等待活动开始'
 })
 // 底部操作栏：保留报名按钮，若存在时间冲突在点击报名时弹出清晰提示。
 const bar = computed(() => {
