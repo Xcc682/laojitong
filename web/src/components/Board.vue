@@ -93,8 +93,9 @@ const barPct = (c) => {
 
 const shortCollege = (name) =>
   String(name || '')
-    .replace(/与大数据学院$/, '与大数据')
-    .replace(/与信息工程学院$/, '与信息')
+    .replace(/与大数据学院$/, '')
+    .replace(/与信息工程学院$/, '')
+    .replace(/与金融学院$/, '')
     .replace(/学院$/, '')
 
 // 柱状图（学院人均时长）
