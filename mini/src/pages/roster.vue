@@ -4,7 +4,7 @@ import { onLoad, onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/u
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import Sprout from '../components/Sprout.vue'
 import SvgIcon from '../components/SvgIcon.vue'
-import { request, fmt, avatarOf, finishPullRefresh, releasePullRefresh, resumePullRefresh } from '../service'
+import { request, fmt, finishPullRefresh, releasePullRefresh, resumePullRefresh } from '../service'
 
 const id = ref('')
 const data = ref(null)
@@ -121,7 +121,8 @@ onPullDownRefresh(() => finishPullRefresh(load))
 
     <view v-else class="card rosList">
       <view v-for="it in filtered" :key="it.student_id" class="rosRow">
-        <image class="rosAvatar" :src="avatarOf(it.student_id)" mode="aspectFill" />
+        <image v-if="it.avatar" class="rosAvatar" :src="it.avatar" mode="aspectFill" />
+        <view v-else class="rosAvatar avatarInitial">{{ (it.name || '同').slice(0, 1) }}</view>
         <view class="rosInfo">
           <text class="rosName">{{ it.name }}</text>
           <text class="rosSub num">{{ it.class_name || '—' }} · {{ it.account }}</text>
@@ -178,4 +179,5 @@ onPullDownRefresh(() => finishPullRefresh(load))
 .rosTag.wait { background: #fef3c7; border-color: #fde68a; color: #92400e; }
 .rosTag.miss { background: #fff1f2; border-color: #fecdd3; color: #be123c; }
 .rosTag.idle { background: #f3f4f6; border-color: #e5e7eb; color: #6b7280; }
+.avatarInitial { display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 600; color: var(--ink-2); }
 </style>

@@ -1381,8 +1381,10 @@ func TestP0BCancelCloseAndDueExpiry(t *testing.T) {
 	if rowCA.State != "active" || rowCA.Action != "approve" || rowCA.Version != 2 {
 		t.Fatalf("提前结场不应改变 active 报名行: %+v", rowCA)
 	}
-	if p0bCount(e, `SELECT count(*) FROM records WHERE activity_id=$1`, actC) != 1 || p0bCount(e, `SELECT count(*) FROM attendance_events WHERE activity_id=$1`, actC) != 0 {
-		t.Fatalf("提前结场应只保留正式记录，无缺勤事件: rec=%d ev=%d", p0bCount(e, `SELECT count(*) FROM records WHERE activity_id=$1`, actC), p0bCount(e, `SELECT count(*) FROM attendance_events WHERE activity_id=$1`, actC))
+	participants := p0bCount(e, `SELECT count(*) FROM records WHERE activity_id=$1 AND enrollment_id IS NOT NULL`, actC)
+	leaders := p0bCount(e, `SELECT count(*) FROM records r JOIN decisions d ON d.id=r.current_decision_id WHERE r.activity_id=$1 AND r.enrollment_id IS NULL AND d.source='leader' AND d.minutes=2`, actC)
+	if participants != 1 || leaders != 2 || p0bCount(e, `SELECT count(*) FROM attendance_events WHERE activity_id=$1`, actC) != 0 {
+		t.Fatalf("提前结场应有1条报名记录、2条带队记录，无打卡事件: participants=%d leaders=%d", participants, leaders)
 	}
 	var recStatusC, anomalyC string
 	if err := e.app.DB.QueryRow(context.Background(), `SELECT status,anomaly FROM records WHERE activity_id=$1 AND student_id='U-S04'`, actC).Scan(&recStatusC, &anomalyC); err != nil {

@@ -437,7 +437,19 @@ export const geoRejLabel = (r) =>
     rate_limited: '多次拦截锁定',
   })[r] || r
 // 获取一次当前位置（WGS84，与场地坐标一致）；仅在签到/签退页调用，不持续定位。
-export function locate() {
+export async function locate(fast = false) {
+  if (fast) {
+    try {
+      const pos = await locationFix(false)
+      // 首次结果须满足服务端的精度范围。围栏、跳变和设备仍在服务端判断。
+      if (pos.accuracy >= 1 && pos.accuracy <= 80) return pos
+    } catch (e) {
+      if (e.code === 'PERMISSION' || e.code === 'INSECURE') throw e
+    }
+  }
+  return locationFix(true)
+}
+function locationFix(precise) {
   return new Promise((resolve, reject) => {
     let done = false
     const finish = (ok, v) => {
@@ -450,7 +462,7 @@ export function locate() {
       const e = Error('定位超时，请到开阔处重试')
       e.code = 'TIMEOUT'
       finish(false, e)
-    }, 15000)
+    }, precise ? 10000 : 3200)
     // #ifdef H5
     if (typeof window !== 'undefined' && (!window.isSecureContext || !navigator.geolocation)) {
       const e = Error('当前页面不是 HTTPS 安全环境，无法获取位置')
@@ -460,8 +472,8 @@ export function locate() {
     // #endif
     uni.getLocation({
       type: 'wgs84',
-      isHighAccuracy: true,
-      highAccuracyExpireTime: 8000,
+      isHighAccuracy: precise,
+      highAccuracyExpireTime: precise ? 5000 : 3000,
       geocode: false,
       success: (res) => {
         const lat = Number(res.latitude),
@@ -704,13 +716,31 @@ function showProfileSetup() {
   settingUp = true
   uni.reLaunch({ url: '/pages/selfie', complete: () => { settingUp = false } })
 }
-function enterStudent(d) {
+async function enterStudent(d) {
   clearSession()
   checkedWechat = true
   uni.setStorageSync('ljt-token', d.token)
   uni.removeStorageSync('ljt-manual-login')
   uni.removeStorageSync('ljt-wx-auto')
   if (d.user.wechat_verified) uni.setStorageSync('ljt-wx-auto','1')
+  // #ifdef MP-WEIXIN
+  if (d.user.personal_account && d.user.has_selfie && !d.user.wechat_verified) {
+    // 已有自拍的学生留在登录页完成校验，失败时保留登录表单。
+    db.user = d.user
+    stateToken = d.token
+    try {
+      await bindWechat()
+    } catch (e) {
+      if (getToken() === d.token) {
+        request('/sessions/current', null, 'DELETE').catch(() => {})
+        uni.removeStorageSync('ljt-token')
+        clearSession()
+      }
+      throw e
+    }
+    d.user.wechat_verified = true
+  }
+  // #endif
   if (needsProfile(d.user)) return showProfileSetup()
   uni.reLaunch({url:'/pages/home'})
 }
@@ -752,7 +782,8 @@ export async function bindWechat() {
   const code = await wechatCode()
   if (token !== getToken()) throw Error('账号已切换')
   await request('/me/wechat', { code })
-  if (token === getToken()) uni.setStorageSync('ljt-wx-auto','1')
+  if (token !== getToken()) throw Error('账号已切换')
+  uni.setStorageSync('ljt-wx-auto','1')
 }
 export async function loginWithWechat(auto = false) {
   if (busy.value) return
@@ -760,7 +791,7 @@ export async function loginWithWechat(auto = false) {
   error.value = ''
   try {
     const d = await request('/sessions/wechat',{code:await wechatCode()})
-    enterStudent(d)
+    await enterStudent(d)
   } catch (e) {
     if (auto) logout(false)
     else error.value = e.message
@@ -805,7 +836,7 @@ export async function login(account, password) {
   try {
     const d = await request('/sessions', { account, password })
     if (d.user.role !== 'student') throw Error('请使用学生账号')
-    enterStudent(d)
+    await enterStudent(d)
   } catch (e) {
     error.value = e.message
   } finally {
@@ -818,7 +849,7 @@ export async function registerStudent(payload) {
   error.value = ''
   try {
     const d = await request('/auth/register', payload)
-    enterStudent(d)
+    await enterStudent(d)
   } catch (e) {
     error.value = e.message
   } finally {

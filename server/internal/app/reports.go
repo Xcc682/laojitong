@@ -366,7 +366,9 @@ func (a *App) handleReportActivities(c *gin.Context) {
 		var es, ee string
 		if x.decAction == "approve" {
 			effective = x.minutes
-			if x.decSource == "verified" {
+			if x.decSource == "leader" {
+				source = "带队时长"
+			} else if x.decSource == "verified" {
 				source = "人工核实"
 			} else {
 				source = attendanceSource(x.inMethod, x.outMethod)

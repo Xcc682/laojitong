@@ -57,7 +57,7 @@ GET /maps/regeo?lng=&lat=（需登录）逆地理编码（输入 GCJ-02），返
   地图错误：422 VALIDATION_ERROR；503 MAPS_UNAVAILABLE（未配置）/ MAPS_QUOTA（额度或并发受限）；502 MAPS_AUTH_ERROR（Key 鉴权失败）/ MAPS_UPSTREAM。响应不回显任何 Key。
 POST /activities/:id/actions {action:"publish"|"cancel"|"open"|"switch_out"|"close",reason,version,confirm_pending?:boolean}
   action=publish 仅草稿可执行，复用与 POST/PATCH 相同的四时间点、学期/同日、当前时间与至少 1 名带队人校验，并按草稿最终名单重新检查带队冲突；缺项/非法返回 422 VALIDATION_ERROR 精确 field，冲突返回 409 TIME_CONFLICT；失败整笔回滚，草稿状态、版本、字段与名单不变；成功写 activity_publish 审计。
-  action=open：仅已发布、未开场、未逾期且处于可开场窗口（start_at-15 分钟 ≤ now < end_at）的活动；带队学生与管理员均可开场。若本场仍有待审申请（pending_count>0）且请求未显式带 confirm_pending:true，返回 409 PENDING_APPLICATIONS（extra.pending_count、extra.confirm_pending_required:true），活动状态/版本/现场码/待审申请均不变；带 confirm_pending:true 确认后开场成功，剩余 pending 原子转为 state='expired'、last_action='expire'、ended_at=now、version+1，不建 records、不记缺勤，响应含 pending_expired（实际失效数），activity_open 审计 detail 含 pending_expired/confirmed_pending。开场后停止审核：GET applications 与 POST applications/:eid 均返回 409，剩余申请不能再被通过或拒绝。无待审时可直接开场（pending_expired=0）。
+  action=open：仅已发布、未开场、未逾期且处于可开场窗口（start_at ≤ now < end_at）的活动；带队学生与管理员均可开场。若本场仍有待审申请（pending_count>0）且请求未显式带 confirm_pending:true，返回 409 PENDING_APPLICATIONS（extra.pending_count、extra.confirm_pending_required:true），活动状态/版本/现场码/待审申请均不变；带 confirm_pending:true 确认后开场成功，剩余 pending 原子转为 state='expired'、last_action='expire'、ended_at=now、version+1，不建 records、不记缺勤，响应含 pending_expired（实际失效数），activity_open 审计 detail 含 pending_expired/confirmed_pending。开场后停止审核：GET applications 与 POST applications/:eid 均返回 409，剩余申请不能再被通过或拒绝。无待审时可直接开场（pending_expired=0）。
   action=cancel（published 且 now<start_at，须 reason）与 action=close（未开展 unstarted 或 in/out 提前结束/正常结场）：待审申请统一转为 state='cancelled'、last_action='release'、ended_at=now、version+1，不建 records、不产生缺勤/考勤事件；cancel 与 not-started close 仍按原规则删除该场 records 并将 active 报名置 cancelled/release，提前结场沿用原记录核对规则（active 报名行保持 active，记录按结场判定）。已开场、已关闭、已撤销的活动不能再审核。
   到期未开场收尾：活动到达计划结束时间（now ≥ end_at）且仍 published 未开场时，审核与 GET applications 一律 409；finalizeDue 触发点（GET /state、GET applications、审核被拒后的兜底收尾等）会把该场 pending 申请收尾为 state='expired'、last_action='expire'、ended_at=now、version+1，不生成 records/缺勤，活动状态不自动改变（仍由管理员以 close+reason 关闭未开展场次）。
 POST /activities/:id/import-participants {accounts:string[],preview?:boolean}
@@ -76,9 +76,15 @@ PUT /activities/:id/enrollment {active:boolean, expected_state?:"pending"|"activ
     - 报名、审批、改派和名单导入按学生学期行、活动、报名的顺序加锁。无带队人时暂停新申请，返回 409 LEADER_REQUIRED。
   迁移：enrollments 增加 last_action text NOT NULL DEFAULT ''（apply/withdraw/cancel/approve/reject/expire/release），幂等 ALTER TABLE ADD COLUMN IF NOT EXISTS 兼容旧库；历史行不改写状态、默认空串。
   迁移（P0C 多围栏与快照，均幂等）：新增 activity_fences(id text PK, activity_id text NOT NULL REFERENCES activities(id) ON DELETE CASCADE, name text NOT NULL, lat double precision NOT NULL, lng double precision NOT NULL, radius_m int NOT NULL, sort_order int NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now()) 及索引 (activity_id, sort_order, id)。已有单点活动（activities.geo_lat/geo_lng 非空且尚无围栏行）回填恰好一条围栏：id='F-'||activity_id||'-01'、名称取 place（空/纯空白则“活动场地”）、中心与半径照抄旧 geo_*（半径/中心不漂移），重复启动/迁移不重复插、不覆盖已有多围栏、不丢旧点；无坐标活动不回填。attendance_events 增加 fence_id text NOT NULL DEFAULT ''、fence_name text NOT NULL DEFAULT ''、radius_m int、tolerance_m double precision；geo_rejections 增加 fence_id text NOT NULL DEFAULT ''、fence_name text NOT NULL DEFAULT ''。旧考勤事件与旧拦截行保持空快照，按上条兼容口径读取，绝不伪造围栏名或补写历史。
+GET /state 中非草稿活动的 publisher_name 取首次发布操作人，缺少发布日志时沿用活动所属账号的显示名 owner_name。
+
+个人学生账号通过 POST /me/selfie 提交现场自拍，GET /me/selfie 仅返回本人的头像。微信小程序首次完成自拍或已有头像时通过 POST /me/wechat {code} 关联当前微信身份，后续可用 POST /sessions/wechat {code} 恢复登录。code 由微信登录接口临时签发。相机权限在拍摄时单独申请。
+
+带队计时仅在正常结场事务中生成，按 opened_at 至 min(closed_at,end_at) 的完整分钟计入每位带队学生。未开展、撤销和新版上线前已结场的活动不补算。带队不创建报名或打卡事件，不占名额，不支持补签。与本人有效时段重叠时不重复计入并记录审计日志。GET /my-history 的带队条目使用 record_id 作标识，enrollment_id 为空，enrollment_state 和 time_source 为 leader，effective_start、effective_end 为实际计入区间。
+
 GET /activities/:id/applications
   权限与阶段：仅本场在任学生带队人，或同院管理员/原发布者 host 只读查看办理进度；其他角色、无关/外院学生、已撤权者返回 403 FORBIDDEN；活动不存在返回 404 NOT_FOUND。仅当前学期、status='published' 且 now < end_at 的活动可读取，否则返回 409 PHASE_CHANGED（草稿、已开场 in/out、已结束 closed、已撤销 cancelled、到达 plan end_at 均停止）。
-  只返回本场待审（state='pending'）申请，按提交先后 (enrolled_at, id) 排序；每项仅返回 {id,version,name,class_name,account,applied_at}，不返回其他活动、学分、定位轨迹、证据、个人劳动记录或联系方式。队列为空时 items=[]。
+  只返回本场待审（state='pending'）申请，按提交先后 (enrolled_at, id) 排序；每项返回 {id,version,name,class_name,account,applied_at,avatar?}，avatar 是学生当前自拍头像的 JPEG 缩略图（Data URI），未上传则省略，不返回其他活动、学分、定位轨迹、证据、个人劳动记录或联系方式。队列为空时 items=[]。
   响应 {items:[...],pending_count,count,capacity,activity:{id,title,start_at,end_at,status,version}}；pending_count 仅计 pending，count 仅计 active。审核人进入审核页时再加载明细/轮询。
 POST /activities/:id/applications/:eid {approve:boolean, version:number}（写入需 Idempotency-Key）
   仅本场在任学生带队人可审批；管理员（admin/host/audit）不可审批（403 FORBIDDEN，"仅本场带队人可审核报名"）。锁内重读角色与带队关系，撤权/改派立即生效（403 FORBIDDEN）；不能审核本人申请（403 FORBIDDEN）；申请人须为 student，演示学生须同院，自注册学生允许跨院（身份不符返回 409 INVALID_APPLICANT）。申请必须仍为 pending 且 version 与当前一致，否则 409 STALE_VERSION（extra.current_state/current_version/current_action；已撤回、已拒绝、已通过、已失效、活动撤销/结场后的剩余申请及旧版本重放均返回该码）。随后校验活动仍 published 且 now < end_at，否则 409 PHASE_CHANGED（已开场/已结束/已撤销/到达计划结束时间）。
@@ -90,6 +96,7 @@ POST /activities/:id/rounds {} 按活动 attendance_mode 只返回一种凭证�
   code 模式 {ok,activity_id,kind,method:"code",code:6位数字,expires_at,round_id,reused,remaining_seconds,ttl_seconds:60}（无 qr_payload）；错码/旧码 422 CODE_INVALID。
   qr 模式 {ok,activity_id,kind,method:"qr",qr_payload:"ljt|qr|2|<活动id>|<in或out>|<round_id>|<令牌>",expires_at,round_id,reused,remaining_seconds,ttl_seconds:15}（无 code）；令牌为 24 字节随机数的 base64url。旧轮次有效令牌 422 EXPIRED_CODE（不罚），伪造/错场/错阶段/错令牌 422 QR_INVALID（计失败）。
   新轮次、切换阶段/结场/切换核验方式均作废旧轮次（仅调整围栏不换轮次）；连续失败 5 次锁 60 秒（429），成功后清零。
+新版通过 POST /attendance/challenge 获取一次性凭证，再向 POST /activities/:id/attendance 或 POST /attendance/submit 发送 {challenge,sealed}。扫码前准备位置，计时期间不持续定位。以下明文格式仅适用于过渡期允许的旧会话。
 POST /activities/:id/attendance {kind:"in"|"out",code:"6位现场码或完整 qr_payload",method:"scan"|"manual",lat,lng,accuracy} + 请求头 X-Device-Id（8–64 位 [A-Za-z0-9_-]）
   方式不匹配返回 409 METHOD_MISMATCH：qr 模式必须 method:"scan"；code 模式必须 method:"manual"。
   成功：{ok,id,event_id,kind,server_at,method,already,geo:{status:"ok",distance_m,accuracy_m,radius_m,tolerance_m,allowed_m,fence_id,fence_name}}（distance_m 为到命中围栏中心的距离，其余为命中围栏当时半径/容差/最远允许值快照）。重复同阶段 already:true 返回原事件回执与原 geo 快照（使用事件当时的 radius_m/fence_id/fence_name/tolerance_m/allowed_m，不跟随后续活动围栏调整；旧事件缺快照时 radius_m 回退活动当前半径口径且不返回 fence_name/tolerance_m/allowed_m）。

@@ -103,19 +103,26 @@ func (r *readCtx) myHistory() (any, error) {
 		where += ` AND a.term_id=$2`
 	}
 	rows, err := r.tx.Query(ctx, `
+		WITH participation AS (
+			SELECT e.id,e.student_id,e.activity_id,e.state,e.last_action,e.enrolled_at,r.id AS record_id
+			FROM enrollments e LEFT JOIN records r ON r.enrollment_id=e.id WHERE e.student_id=$1
+			UNION ALL
+			SELECT '',student_id,activity_id,'leader','leader',created_at,id
+			FROM records WHERE student_id=$1 AND enrollment_id IS NULL
+		)
 		SELECT
 			e.id, e.state, COALESCE(e.last_action,''),a.audience_scope,a.audience_targets,
 			a.id, a.term_id, t.name, a.title, a.campus, a.place, a.status,
 			COALESCE(ow.name,''), COALESCE(a.cover_url,''),
 			a.start_at, a.end_at,
 			r.id, COALESCE(r.status,''), COALESCE(r.minutes,0), COALESCE(r.completion,''),
-			ev_in.server_at, ev_out.server_at,COALESCE(d.action='approve',false),
+			ev_in.server_at, ev_out.server_at,COALESCE(d.action='approve',false),COALESCE(d.source,''),d.start_at,d.end_at,
  COALESCE((SELECT string_agg(l.name,'、' ORDER BY l.id) FROM activity_leaders al JOIN users l ON al.student_id=l.id WHERE al.activity_id=a.id),'')
-		FROM enrollments e
+		FROM participation e
 		JOIN activities a ON a.id=e.activity_id
 		JOIN terms t ON t.id=a.term_id
 		LEFT JOIN users ow ON ow.id=a.owner_id
-		LEFT JOIN records r ON r.enrollment_id=e.id
+		LEFT JOIN records r ON r.id=e.record_id
 		LEFT JOIN decisions d ON d.id=r.current_decision_id
  LEFT JOIN attendance_events ev_in ON ev_in.enrollment_id=e.id AND ev_in.kind='in'
 		LEFT JOIN attendance_events ev_out ON ev_out.enrollment_id=e.id AND ev_out.kind='out'
@@ -137,7 +144,8 @@ func (r *readCtx) myHistory() (any, error) {
 		var recStatus, completion string
 		var recMinutes int
 		var effective bool
-		var leaderName string
+		var leaderName, source string
+		var effectiveStart, effectiveEnd pgtype.Timestamptz
 		var startAt, endAt, inAt, outAt pgtype.Timestamptz
 		if err := rows.Scan(
 			&eid, &eState, &eAction, &scope.AudienceScope, &scope.AudienceTargets,
@@ -145,7 +153,7 @@ func (r *readCtx) myHistory() (any, error) {
 			&ownerName, &coverURL,
 			&startAt, &endAt,
 			&recID, &recStatus, &recMinutes, &completion,
-			&inAt, &outAt, &effective, &leaderName,
+			&inAt, &outAt, &effective, &source, &effectiveStart, &effectiveEnd, &leaderName,
 		); err != nil {
 			return nil, err
 		}
@@ -154,7 +162,8 @@ func (r *readCtx) myHistory() (any, error) {
 			approvedCount++
 		}
 		m := map[string]any{
-			"enrollment_id": eid, "can_view_activity": eState == "pending" || eState == "active" || matchesAudience(info, &scope),
+			"time_source":   source,
+			"enrollment_id": eid, "can_view_activity": eState == "leader" || eState == "pending" || eState == "active" || matchesAudience(info, &scope),
 			"enrollment_state":  eState,
 			"enrollment_action": eAction,
 			"activity_id":       aid,
@@ -170,6 +179,10 @@ func (r *readCtx) myHistory() (any, error) {
 			"record_status": recStatus,
 			"minutes":       recMinutes,
 			"completion":    completion,
+		}
+		if effective && effectiveStart.Valid && effectiveEnd.Valid {
+			m["effective_start"] = FormatTime(effectiveStart.Time, r.App.Loc)
+			m["effective_end"] = FormatTime(effectiveEnd.Time, r.App.Loc)
 		}
 		if recID.Valid {
 			m["record_id"] = recID.String

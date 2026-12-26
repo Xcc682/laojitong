@@ -46,8 +46,16 @@ try{
   },token)
   try{
    await p.goto(root+'/h5/#/pages/attendance?'+(direct?'from=nav':'id=A-LIVE1'))
-   if(direct)await p.locator('.modeSegBtn').last().click()
-   await p.locator('.submitAttendance').waitFor()
+   if(direct){
+     await p.locator('.elapsedValue').waitFor()
+     assert.equal(await p.evaluate(()=>window.geoCalls),0)
+     assert.equal(await p.locator('.checkOutAction').innerText(),'扫码签退')
+     for (const [width,height] of [[320,568],[390,844]]){
+       await p.setViewportSize({width,height})
+       await p.waitForTimeout(300)
+       await p.screenshot({path:'output/review-20261227/clock-'+width+'.png'})
+     }
+   }else await p.locator('.submitAttendance').waitFor()
    const qr=await api(base+'/rounds',host,{})
    const url=await QRCode.toDataURL(qr.qr_payload,{width:480,margin:4})
    await p.evaluate(async url=>{
@@ -63,14 +71,19 @@ try{
        return stream
      }
    },url)
-   await p.locator('.submitAttendance').click()
-   await p.locator('.receiptTitle').waitFor()
+   await p.locator(direct?'.checkOutAction':'.submitAttendance').click()
+   await p.locator(direct?'.receiptTitle':'.elapsedValue').waitFor()
+   if(!direct){
+     assert(await p.locator('.checkOutAction').evaluate(b=>b.hasAttribute('disabled')))
+     const stamp=await p.locator('.elapsedValue').innerText()
+     await p.waitForFunction(s=>document.querySelector('.elapsedValue')?.textContent!==s,stamp)
+   }
    const calls=await p.evaluate(()=>[window.geoAtCamera,window.geoCalls])
    assert.deepEqual(calls,[1,1])
    assert.deepEqual(errors,[])
    const idx=events.indexOf('/attendance/challenge')
    assert(idx>=0)
-   assert.equal(events[idx+1],direct?'/attendance/submit':base+'/attendance')
+   assert.equal(events[idx+1],base+'/attendance')
    const rec=(await api('/state',token)).records.find(x=>x.activity_id==='A-LIVE1')
    assert.ok(rec.in_at && (!direct || rec.out_at))
    console.log('PASS',direct?'direct checkout':'activity check-in',calls,events)

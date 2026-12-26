@@ -122,8 +122,8 @@ onPullDownRefresh(() => finishPullRefresh(load))
         >
           <view class="billIcon"><SvgIcon name="check" size="15" color="#0f5d46" /></view>
           <view class="billCopy">
-            <text class="billName">{{ it.title }}</text>
-            <text class="billTime num">{{ fmt(it.start_at, 'YYYY-MM-DD HH:mm') }}–{{ fmt(it.end_at, 'HH:mm') }}</text>
+            <text class="billName">{{ it.time_source === 'leader' ? '带队 · ' : '' }}{{ it.title }}</text>
+            <text class="billTime num">{{ fmt(it.effective_start || it.start_at, 'YYYY-MM-DD HH:mm') }}–{{ fmt(it.effective_end || it.end_at, 'HH:mm') }}</text>
           </view>
           <view class="billRight">
             <view class="billNumRow">

@@ -468,8 +468,14 @@ func TestP0ALegacySignupAndBoundary(t *testing.T) {
 	published := e.now().Add(-time.Hour).Truncate(time.Second)
 	e.exec(`INSERT INTO audit_logs(at,actor_id,actor_name,action,object_type,object_id,detail)
 		VALUES ($1,'U-ADMIN','admin','activity_create','activity','A-103','{"status":"draft"}'),
-		       ($2,'U-ADMIN','admin','activity_publish','activity','A-103','{}')`, published.Add(-time.Hour), published)
+		       ($2,'U-HOST','陈老师','activity_publish','activity','A-103','{}')`, published.Add(-time.Hour), published)
 	snapshot := e.state(s02)
+	if got := findActivity(t, snapshot, "A-103")["publisher_name"]; got != "陈老师" {
+		t.Fatalf("应显示首次发布人而非创建者，实际 %v", got)
+	}
+	if stuLegacy["publisher_name"] != stuLegacy["owner_name"] {
+		t.Fatal("无发布日志时应使用活动所属账号")
+	}
 	if got := findActivity(t, snapshot, "A-103")["signup_open_at"]; got != e.iso(published) {
 		t.Fatalf("旧活动应显示首次发布时间，实际 %v", got)
 	}

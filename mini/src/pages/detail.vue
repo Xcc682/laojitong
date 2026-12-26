@@ -39,7 +39,9 @@ const a = computed(() => state.value?.activities?.find(x => x.id === id.value) |
   view = computed(() => studentView(a.value, now.value, state.value?.records || [])),
   kind = computed(() => view.value.kind),
   label = computed(() => view.value.label),
-  tag = computed(() => [view.value.label, view.value.tone])
+  tag = computed(() => [view.value.kind === 'open' ? '报名中' : view.value.label, view.value.tone])
+const seatPercent = computed(() => Math.min(100, Math.max(0, 100 * a.value.count / Math.max(1,a.value.capacity))))
+const publisher = computed(() => a.value.publisher_name || a.value.owner_name || '')
 // 可签到地点与各自半径统一读取服务端 a.fences（学生端仅 {id,name,radius_m}，不含精确坐标）。
 const fences = computed(() => fencesOf(a.value))
 const geoRadius = computed(() => legacyGeoRadius(a.value))
@@ -178,6 +180,7 @@ const bar = computed(() => {
     act = a.value
   if (archived.value) return r.value ? 'record' : ''
   if (v.kind === 'leading') return 'field'
+  if (act.joined && act.status === 'in' && r.value?.in_at && !r.value.out_at) return 'timer'
   if (v.kind === 'upcoming') return 'upcoming'
   if (v.canWithdraw) return 'pending'
   if (v.canApply) return v.reapply ? 'reapply' : 'join'
@@ -348,87 +351,97 @@ onPullDownRefresh(pullRefresh)
       <view class="cover">
         <image class="coverArt" :src="cover(a)" mode="aspectFill" />
       </view>
-      <view class="headCard fade-up">
-        <view class="eventTitle">
-          <text class="dTitle">{{ title(a) }}</text>
-          <text class="pill" :class="tag[1]">{{ tag[0] }}</text>
-        </view>
-        <view class="orgLine">{{ a.college_name || '学院' }} · {{ a.owner_name || '管理员' }} 发布</view>
-        <view v-if="a.audience_scope && a.audience_scope !== 'all' && a.audience_summary" class="audRow">
-          <text class="audBadge">定向 · {{ a.audience_summary }}</text>
-        </view>
-        <view class="facts">
-          <view class="factRow" aria-label="活动时间">
-            <UniIcons type="calendar" size="19" color="#0f5d46" />
-            <text class="grow num activityTime">{{ timeRange(a.start_at, a.end_at) }}</text>
+      <view class="detailSheet">
+        <view class="headCard">
+          <view class="eventTitle">
+            <text class="dTitle">{{ title(a) }}</text>
+            <text class="pill" :class="tag[1]">{{ tag[0] }}</text>
           </view>
-          <view class="factRow" aria-label="报名时间">
-            <view class="deadlineClock" aria-hidden="true"></view>
-            <text class="grow num signupText">{{ timeRange(a.signup_start || a.signup_open_at, a.deadline) }}</text>
+          <view class="orgLine">
+            <text v-if="publisher" class="publisher">发布人 {{ publisher }}</text>
+            <text v-if="a.college_name && a.college_name !== publisher">{{ a.college_name }}</text>
           </view>
-          <view
-            class="factRow"
-            :class="{ fenceLinkRow: fences.length > 0 }"
-            :role="fences.length ? 'button' : undefined"
-            :tabindex="fences.length ? 0 : undefined"
-            :aria-label="fences.length ? '活动地点，点击查看地图位置' : '活动地点'"
-            @tap="fences.length && go('fence-map', a.id)"
-          >
-            <UniIcons type="location" size="19" color="#0f5d46" />
-            <text class="grow" :selectable="!fences.length">{{ placeOf(a) }}</text>
-            <UniIcons v-if="fences.length" type="right" size="14" color="#8e8e93" />
+          <view v-if="a.audience_scope && a.audience_scope !== 'all' && a.audience_summary" class="audRow">
+            <text class="audBadge">定向 · {{ a.audience_summary }}</text>
           </view>
-          <view class="factRow" aria-label="报名名额">
-            <UniIcons type="staff" size="19" color="#0f5d46" />
-            <text class="grow">已通过 {{ a.count }} / {{ a.capacity }} 人</text>
-          </view>
-        </view>
-      </view>
-
-      <view v-if="a.status === 'cancelled'" class="notice noticeBlock">
-        <UniIcons type="info" size="16" color="#94522A" />
-        <text class="grow">活动已撤销{{ a.reason ? '：' + a.reason : '' }}</text>
-      </view>
-
-      <view v-if="!archived && a.leading && a.status === 'published' && (a.pending_count || 0) > 0" class="notice noticeBlock blue leaderNotice" role="button" tabindex="0" @tap="go('review-applications', a.id)">
-        <UniIcons type="notification" size="16" color="#0f5d46" />
-        <text class="grow">有 {{ a.pending_count }} 条待审核申请</text>
-        <text class="link">去审核</text>
-        <UniIcons type="right" size="14" color="#8e8e93" />
-      </view>
-      <view v-if="(view.active || r) && a.status !== 'cancelled'" class="joinCard fade-up">
-        <text v-if="stageHint && !barNote" class="joinHint">{{ stageHint }}</text>
-        <view class="steps">
-          <view v-for="s in steps" :key="s.k" class="step" :class="[s.s, { 'line-on': s.line }]">
-            <view class="stepDot">
-              <view v-if="s.s === 'done'" class="stepMarkDone" aria-hidden="true"></view>
-              <view v-else-if="s.s === 'miss'" class="stepMarkMiss" aria-hidden="true"></view>
-              <view v-else-if="s.s === 'now'" class="stepNow" aria-hidden="true"></view>
+          <view class="facts">
+            <view class="factRow" aria-label="活动时间">
+              <UniIcons type="calendar" size="19" color="#0f5d46" />
+              <text class="factLabel">活动时间</text>
+              <text class="grow num activityTime">{{ timeRange(a.start_at, a.end_at) }}</text>
             </view>
-            <text class="stepLabel">{{ s.k }}</text>
+            <view class="factRow" aria-label="报名时间">
+              <view class="deadlineClock" aria-hidden="true"></view>
+              <text class="factLabel">报名时间</text>
+              <text class="grow num signupText">{{ timeRange(a.signup_start || a.signup_open_at, a.deadline) }}</text>
+            </view>
+            <view
+              class="factRow"
+              :class="{ fenceLinkRow: fences.length > 0 }"
+              :role="fences.length ? 'button' : undefined"
+              :tabindex="fences.length ? 0 : undefined"
+              :aria-label="fences.length ? '活动地点，点击查看地图位置' : '活动地点'"
+              @tap="fences.length && go('fence-map', a.id)"
+            >
+              <UniIcons type="location" size="19" color="#0f5d46" />
+              <text class="grow" :selectable="!fences.length">{{ placeOf(a) }}</text>
+              <UniIcons v-if="fences.length" type="right" size="14" color="#8e8e93" />
+            </view>
+            <view class="factRow" aria-label="报名名额">
+              <UniIcons type="staff" size="19" color="#0f5d46" />
+              <view class="grow">
+                <text class="num">已报名 {{ a.count }} / {{ a.capacity }} 人</text>
+                <view class="seatTrack" aria-hidden="true"><view class="seatFill" :style="{width:seatPercent+'%'}"></view></view>
+              </view>
+            </view>
           </view>
         </view>
-      </view>
 
-      <view v-if="introText" class="infoBlock introBlock fade-up">
-        <view class="infoHead">
-          <view class="infoIcon"><SvgIcon name="list" size="17" color="#0f5d46" /></view>
-          <text class="infoTitle">活动介绍</text>
+        <view v-if="a.status === 'cancelled'" class="notice noticeBlock">
+          <UniIcons type="info" size="16" color="#94522A" />
+          <text class="grow">活动已撤销{{ a.reason ? '：' + a.reason : '' }}</text>
         </view>
-        <text class="infoBody">{{ introText }}</text>
-      </view>
 
-      <view v-if="completionPhotoSrc" class="infoBlock photoBlock fade-up">
-        <view class="infoHead">
-          <view class="infoIcon"><SvgIcon name="camera" size="17" color="#0f5d46" /></view>
-          <text class="infoTitle">现场完成照</text>
+        <view v-if="!archived && a.leading && a.status === 'published' && (a.pending_count || 0) > 0" class="notice noticeBlock blue leaderNotice" role="button" tabindex="0" @tap="go('review-applications', a.id)">
+          <UniIcons type="notification" size="16" color="#0f5d46" />
+          <text class="grow">有 {{ a.pending_count }} 条待审核申请</text>
+          <text class="link">去审核</text>
+          <UniIcons type="right" size="14" color="#8e8e93" />
         </view>
-        <view class="cmpWrap" role="button" tabindex="0" @tap="previewCompletionPhoto">
-          <image class="cmpImg" :src="completionPhotoSrc" mode="widthFix" />
-          <view class="cmpMeta">
-            <text v-if="a.completion_trace_code" class="cmpCode num">{{ a.completion_trace_code }}</text>
-            <text v-else-if="a.completion_photo_by">{{ a.completion_photo_by }} 拍摄</text>
-            <text v-if="a.completion_photo_at" class="num">{{ fmt(a.completion_photo_at, 'MM.DD HH:mm') }}</text>
+        <view v-if="(view.active || r) && !a.leading && r?.time_source !== 'leader' && a.status !== 'cancelled'" class="joinCard fade-up">
+          <text v-if="stageHint && !barNote" class="joinHint">{{ stageHint }}</text>
+          <view class="steps">
+            <view v-for="s in steps" :key="s.k" class="step" :class="[s.s, { 'line-on': s.line }]">
+              <view class="stepDot">
+                <view v-if="s.s === 'done'" class="stepMarkDone" aria-hidden="true"></view>
+                <view v-else-if="s.s === 'miss'" class="stepMarkMiss" aria-hidden="true"></view>
+                <view v-else-if="s.s === 'now'" class="stepNow" aria-hidden="true"></view>
+              </view>
+              <text class="stepLabel">{{ s.k }}</text>
+            </view>
+          </view>
+        </view>
+
+        <view v-if="introText" class="infoBlock introBlock fade-up">
+          <view class="infoHead">
+            <view class="infoIcon"><SvgIcon name="list" size="17" color="#0f5d46" /></view>
+            <text class="infoTitle">活动介绍</text>
+          </view>
+          <text class="infoBody">{{ introText }}</text>
+        </view>
+
+        <view v-if="completionPhotoSrc" class="infoBlock photoBlock fade-up">
+          <view class="infoHead">
+            <view class="infoIcon"><SvgIcon name="camera" size="17" color="#0f5d46" /></view>
+            <text class="infoTitle">现场完成照</text>
+          </view>
+          <view class="cmpWrap" role="button" tabindex="0" @tap="previewCompletionPhoto">
+            <image class="cmpImg" :src="completionPhotoSrc" mode="widthFix" />
+            <view class="cmpMeta">
+              <text v-if="a.completion_trace_code" class="cmpCode num">{{ a.completion_trace_code }}</text>
+              <text v-else-if="a.completion_photo_by">{{ a.completion_photo_by }} 拍摄</text>
+              <text v-if="a.completion_photo_at" class="num">{{ fmt(a.completion_photo_at, 'MM.DD HH:mm') }}</text>
+            </view>
           </view>
         </view>
       </view>
@@ -459,6 +472,7 @@ onPullDownRefresh(pullRefresh)
         <template v-else-if="bar === 'record'">
           <button role="button" tabindex="0" class="btn btn-primary" @tap="go('record', r.id, '', state.term.id)">查看劳动记录</button>
         </template>
+        <button v-else-if="bar === 'timer'" class="btn btn-primary" @tap="openAttendance('timer')">查看计时</button>
         <template v-else-if="bar === 'attend'">
           <button role="button" tabindex="0" v-if="method === 'qr'" class="btn btn-primary" @tap="openAttendance('scan')">
             <UniIcons type="scan" color="#ffffff" size="21" />扫码{{ label.slice(1) }}
@@ -477,43 +491,43 @@ onPullDownRefresh(pullRefresh)
 </template>
 <style>
 .detailWrap.wrap {
-  background: var(--bg);
-  padding: 12px 18px calc(40px + env(safe-area-inset-bottom));
+  background:#fff; padding:0 0 calc(36px + env(safe-area-inset-bottom));
 }
 .detailWrap.wrap.hasbar { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
-.detailWrap .cover {
-  position: relative;
-  height: clamp(164px, 46vw, 224px);
-  margin: 0;
-  background: #ecece7;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  overflow: hidden;
-  -webkit-mask-image: -webkit-radial-gradient(white, black);
-  transform: translateZ(0);
-}
-.coverArt { display:block; width:100%; height:100%; border-radius: inherit; animation:coverIn .38s cubic-bezier(.22,.76,.26,1); }
-@keyframes coverIn {from {transform:scale(1.035)} to {transform:none}}
-@media (prefers-reduced-motion:reduce) {.coverArt{animation:none}}
-.headCard { padding: 20px 1px 12px; }
+.detailWrap .cover {width:100%;height:clamp(175px, min(65vw, 33vh), 318px);background:#eeeee9;overflow:hidden}
+.detailWrap .coverArt {display:block;width:100%;height:100%}
+.detailSheet {position:relative;margin-top:-22px;padding:19px 20px 0;background:white;border-radius:22px 22px 0 0}
+.detailWrap .eventTitle .pill{color:#252928;border-color:transparent;padding:3px 11px}
+.detailWrap .pill.green{background:#e8efe7}
+.detailWrap .actionbar{box-shadow:none;border-top:1px solid #ededea}
 .eventTitle { display: flex; align-items: flex-start; gap: 12px; }
 .eventTitle .pill { margin-top: 4px; flex: none; font-size: 12px; font-weight: 650; }
 .dTitle {
   flex: 1; min-width: 0; font-size: 24px; font-weight: 760; line-height: 1.32;
   letter-spacing: -0.5px; overflow-wrap: anywhere;
 }
-.orgLine { margin-top: 6px; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.orgLine {display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:7px;font-size:13px;color:#626368;line-height:1.5;overflow-wrap:anywhere}
+.orgLine .publisher{color:#45464a}
+.orgLine .publisher + text{position:relative}
+.orgLine .publisher + text::before{content:'';position:absolute;left:-6px;top:20%;height:60%;width:1px;background:var(--line-2)}
 .audRow { margin-top: 8px; }
 .audBadge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 560; color: #1c1c1e; background: #f2f7f5; border: 1px solid #bfd8ce; }
-.facts {
-  display: flex; flex-direction: column; margin-top: 16px; padding: 2px 15px;
-  background: #ffffff; border: 1px solid var(--line); border-radius: 16px;
-  box-shadow: 0 1px 2px rgba(16, 41, 33, 0.03);
-}
-.factRow { display: flex; gap: 10px; padding: 12px 0; font-size: 15px; line-height: 22px; align-items: flex-start; overflow-wrap: anywhere; }
+.detailWrap .facts{margin-top:17px;border-top:1px solid var(--sep);border-bottom:1px solid var(--sep)}
+.seatTrack{height:6px;border-radius:4px;background:#e4eae2;margin:10px 0 5px;overflow:hidden}
+.seatFill{height:100%;background:#226848;border-radius:inherit}
+.factRow { display: flex; gap: 10px; padding: 13px 0; font-size: 15px; line-height: 22px; align-items: flex-start; overflow-wrap: anywhere; }
 .factRow + .factRow { border-top: 1px solid var(--sep); }
 .factRow .uni-icons { flex: none; line-height: 22px; }
-.activityTime, .signupText { font-weight: 620; font-size: 14.5px; line-height: 1.5; }
+.factLabel { flex: none; font-size: 14px; font-weight: 500; color: var(--ink-2); }
+.activityTime, .signupText { font-size: 14px; line-height: 22px; font-weight: 600; word-break: keep-all; overflow-wrap: normal; text-align:right; }
+@media (max-width:375px) {
+  .detailSheet {padding:16px 15px 0}
+  .factRow .signupText {font-size:13px}
+}
+@media (max-width: 345px) {
+  .facts .factRow { gap: 6px; }
+  .factLabel, .activityTime, .signupText { font-size: 13px; }
+}
 .signupCol { display: flex; flex-direction: column; gap: 1px; }
 .signupHint { font-size: 12px; line-height: 1.45; color: var(--muted); }
 .signupHint.hot { color: var(--ink); font-weight: 580; }
@@ -573,11 +587,9 @@ onPullDownRefresh(pullRefresh)
 .step.done .stepLabel, .step.now .stepLabel { color: var(--ink); font-weight: 650; }
 .step.miss .stepLabel { color: var(--ink); font-weight: 600; }
 
-/* 独立信息板块：白色圆角卡片 + 图标标题，避免与正文混在一起 */
+
 .infoBlock {
-  margin-top: 12px; padding: 15px 16px 16px; border-radius: 16px;
-  background: #ffffff; border: 1px solid var(--line);
-  box-shadow: 0 1px 2px rgba(16, 41, 33, 0.03);
+  padding: 19px 0 6px;
 }
 .infoHead { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; }
 .detailWrap .infoIcon { display: flex; align-items: center; justify-content: center; font-size: 0; line-height: 0; width: 30px; height: 30px; border-radius: 9px; background: #edf5f2; flex: none; }
@@ -655,7 +667,7 @@ onPullDownRefresh(pullRefresh)
   .factHint { font-size: 12px; }
   .detailWrap .actionbar-inner .btn { padding: 0 10px; }
   .dTitle { font-size: 22px; }
-  .infoBlock { padding: 14px 14px 15px; }
+  .infoBlock { padding-top: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .geoAim::after { animation: none; opacity: 0; }

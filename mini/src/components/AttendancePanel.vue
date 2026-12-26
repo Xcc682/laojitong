@@ -2,6 +2,7 @@
 import {computed, ref, watch, nextTick, onMounted, onBeforeUnmount} from 'vue'
 
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
+import ActivityClock from './ActivityClock.vue'
 import AttendanceMap from '../components/AttendanceMap.vue'
 import FloatingTabs from '../components/FloatingTabs.vue'
 import AppSheet from '../components/AppSheet.vue'
@@ -55,7 +56,7 @@ function positionOnce(opts={}){
  locating.value=true
  problem.value=''
  const task={token, owner:ctx.owner, activityId:ctx.activityId, phase:ctx.phase, promise:null}
- task.promise=locate().then(pos=>{
+ task.promise=locate(!fresh).then(pos=>{
    const at=Date.now()
    if(token!==locateToken || !visible || !sameContext(ctx))throw Object.assign(Error(),{code:"STALE"})
    fix={pos,at,...ctx}
@@ -92,8 +93,33 @@ const a=computed(()=>activity(locked.value || selected.value))
 const kind=computed(()=>stage(a.value))
 const verb=computed(()=>kind.value==='out'?'签退':'签到')
 const pending=ref(null)
-const directMode=computed(()=>fromNav.value && !locked.value && !receipt.value && !pending.value)
-const eligible=computed(()=>!!kind.value && !receipt.value && !pending.value)
+const checkoutId=ref('')
+const timedActivity=computed(()=>{
+ const list=db.activities.filter(x=>x.joined && !x.leading && (x.status==='in'||x.status==='out') &&
+    (!locked.value || locked.value===x.id) && record(x.id)?.in_at && !record(x.id)?.out_at)
+ return list.find(x=>x.id===checkoutId.value || x.id===currentId()) || list[0]
+})
+const timing=computed(()=>!!timedActivity.value && checkoutId.value!==timedActivity.value.id && !pending.value && receipt.value?.kind!=='out')
+const directMode=computed(()=>fromNav.value && !locked.value && !checkoutId.value && !timing.value && !receipt.value && !pending.value)
+const eligible=computed(()=>!!kind.value && !timing.value && !receipt.value && !pending.value)
+watch(()=>timedActivity.value?.id,id=>{
+ if(checkoutId.value!==id)checkoutId.value=''
+})
+function beginCheckout(){
+ const x=timedActivity.value
+ if(!visible || !x || stage(x)!=='out' || busy.value || progress.value)return
+ selected.value=x.id
+ checkoutId.value=x.id
+ reset()
+ previewLocation()
+ if(verifyMode.value==='qr')startScan()
+ else focusInput()
+}
+function backToClock(){
+ checkoutId.value=''
+ reset()
+ invalidateFix()
+}
 const verifyMode=computed(()=>directMode.value ? (quickMode.value==='qr'?'qr':'code') : (a.value.attendance_mode==='qr'?'qr':'code'))
 // 学生端 fences 只含 {id,name,radius_m}，不含精确坐标；列表逐处展示可签到地点与各自半径。
 const fences=computed(()=>fencesOf(a.value))
@@ -121,14 +147,14 @@ const receiptGeoSub=computed(()=>{
 })
 const pendingTitle=computed(()=>activity(pending.value?.id)?.title||'')
 // 只在直接签卡模式、本场可签到/签退或已出回执时展示地图；选择与空状态使用整页布局，避免上下失衡。
-const showMap=computed(()=>ready.value && !camera.value && (receipt.value ? !!position.value : (directMode.value || eligible.value)))
+const showMap=computed(()=>ready.value && !timing.value && !camera.value && (receipt.value ? !!position.value : (directMode.value || eligible.value)))
 const waiting=computed(()=>fromNav.value ? [] : db.activities.filter(x=>{
  if(!x.joined || (locked.value && locked.value!==x.id))return false
  if(x.status==='published')return true
  if(x.status==='in')return !!record(x.id)?.in_at
  return false
 }))
-const receiptSub=computed(()=>receipt.value?.kind==='out'?'等待带队人确认任务完成':'时长将在活动结束后核算')
+
 const emptyTitle=computed(()=>{
  const x=a.value
  if(!x?.id) return '暂无签到签退任务'
@@ -255,14 +281,13 @@ function reconcile(check,fresh,result){
  const stamp=check.kind==='in'?row?.in_at:row?.out_at
  const label=check.kind==='in'?'签到':'签退'
  if(stamp || result?.ok){
-   // 旧签到已确认，但活动已进入签退或本人已签退：不把旧回执当终态，直接进入当前阶段。
-   if(check.kind==='in' && fresh && (current?.status==='out' || row?.out_at)){
+   // 以已同步的签到记录启动计时，签退阶段仍由服务端决定。
+   if(check.kind==='in' && stamp){
      forget(check)
      if(receipt.value?.kind==='in')receipt.value=null
-     selected.value=check.id
+     if(!fromNav.value)selected.value=check.id
      reset()
      invalidateFix(true)
-     if(visible && eligible.value && !pending.value && !geoNotice.value)previewLocation()
      return
    }
    receipt.value={activity:current,label,stamp:stamp || result.server_at,
@@ -280,7 +305,7 @@ function reconcile(check,fresh,result){
  else issue.value='未查到'+label+'记录，请联系带队人核对'
 }
 function syncTarget(){
- if(!locked.value && !kind.value && !receipt.value && !progress.value && !pending.value)
+ if(!fromNav.value && !locked.value && !kind.value && !receipt.value && !progress.value && !pending.value)
   selected.value=options.value.length===1?options.value[0].id:''
 }
 async function load(){
@@ -296,6 +321,11 @@ async function load(){
    return
  }
  if(receipt.value)return
+ if(timing.value){
+   if(first && locked.value && (mode==='manual'||mode==='scan') && timedActivity.value.status==='out')beginCheckout()
+   first=false
+   return
+ }
  syncTarget()
  if(!first){
    if((directMode.value || eligible.value) && !position.value && !problem.value && !locating.value)previewLocation()
@@ -320,6 +350,9 @@ watch(()=>props.active,active=>active?start():stop())
 function start(){
  if(visible)return
  visible=true
+ // 已有登录态时，让首次定位与状态刷新并行。等待签退期间不请求位置。
+ if(first && db.user?.id && !timing.value && (directMode.value || eligible.value) && !pendingKeys(db.user.id).length)
+   positionOnce().catch(()=>{})
  if(queuedScan){
    const {payload,prepared}=queuedScan
    queuedScan=null
@@ -459,6 +492,12 @@ async function submitDirect(method='manual', rawPayload='',prepared){
      const label=phase==='out'?'签退':'签到'
      const row=fresh && matchedAct?.id ? record(matchedAct.id) : null
      const stamp=phase==='in'?row?.in_at:row?.out_at
+     if(phase==='in' && stamp){
+       reset()
+       invalidateFix()
+       return
+     }
+     if(phase==='in')remember({owner,id:result.activity_id,kind:phase,at:Date.now()})
      receipt.value={
        activity:matchedAct?.id?matchedAct:{id:result.activity_id,title:'已匹配活动'},
        label,
@@ -517,7 +556,7 @@ async function submit(method='manual',prepared){
    if(result?.ok || uncertain)remember(check)
    if(result?.ok && sameActivity())reconcile(check,false,result)
    const fresh=await refresh(true)
-   if(owner!==db.user?.id || sequence!==attempt)return
+   if(owner!==db.user?.id || (sequence!==attempt && pending.value?.at!==check.at))return
    const row=fresh && record(current.id)
    if(result?.ok || uncertain || (phase==='in'?row?.in_at:row?.out_at)){
      if(sameActivity())reconcile(check,fresh,result)
@@ -541,7 +580,7 @@ async function relocateForRetry(){
  if(!visible || progress.value || locating.value || busy.value)return
  const ctx=contextNow()
  try{
-   const got=await positionOnce()
+   const got=await positionOnce({fresh:true})
    if(!visible || got.owner!==ctx.owner || got.activityId!==ctx.activityId || got.phase!==ctx.phase)return
    geoNotice.value=null
    issue.value=''
@@ -612,13 +651,13 @@ function geoGuide() {
    <AttendanceMap :overlay="directMode || eligible" :position="position" :locating="locating" :problem="problem"
     :frozen="!!receipt || !!progress || !!geoNotice" @relocate="relocatePreview"/>
   </view>
-  <view v-if="ready || error" class="visitSheet" :class="{receiptSheet:!!receipt, plainSheet:!showMap}">
+  <view v-if="ready || error" class="visitSheet" :class="{receiptSheet:!!receipt, plainSheet:!showMap, gardenSheet:timing}">
   <view v-if="error && !pending && !receipt" class="alert" role="button" tabindex="0" @tap="load">{{error}} · 重试</view>
-  <template v-if="receipt">
+  <ActivityClock v-if="ready && timing" :activity="timedActivity" :stamp="record(timedActivity.id).in_at" :active="active" :disabled="busy || !!progress" @checkout="beginCheckout"/>
+  <template v-else-if="receipt">
     <view class="geoPass">
       <view class="receiptBadge"><UniIcons type="checkmarkempty" size="26" color="#ffffff"/></view>
       <text class="receiptTitle">{{receipt.label}}成功</text>
-      <text class="receiptSub">{{receiptSub}}</text>
     </view>
     <view class="passCard fade-up">
       <view class="passEvent">
@@ -753,6 +792,7 @@ function geoGuide() {
       </template>
 
       <template v-else-if="eligible">
+       <button v-if="checkoutId && !progress && !geoNotice" class="textBtn clockBack" @tap="backToClock">返回计时</button>
        <view v-if="!geoNotice && verifyMode==='code'" class="inputPanel">
         <view class="codeHeading">
           <text class="codeTitle">输入{{verb}}码</text>
@@ -921,6 +961,8 @@ function geoGuide() {
 }
 .withDock .visitSheet.plainSheet {padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 
+.visitSheet.plainSheet.gardenSheet {background:radial-gradient(ellipse at 0 45%,#eff2de80,transparent 52%),radial-gradient(ellipse at 100% 60%,#edf1dc94,transparent 60%),linear-gradient(#fbfaf4,#f7f7ed);padding-left:16px;padding-right:16px}
+.clockBack {align-self:flex-start;height:44px;line-height:44px;padding:0;color:var(--ink-2)}
 /* 输入现场码：居中 PIN 面板 */
 .inputPanel {display:flex;flex-direction:column;align-items:stretch;padding:0 0 2px}
 .sheetGrab {width:38px;height:4px;border-radius:99px;background:#dbe6e2;margin:0 auto 14px;flex:none}

@@ -50,8 +50,15 @@ try {
   await page.evaluate(t=>localStorage.setItem('ljt-token',t),token)
   await page.goto(base+'/h5/?qa=detail#/pages/detail?id='+a.id)
   const range=await page.locator('.activityTime').innerText(), signup=await page.locator('.signupText').innerText()
+  assert.equal(await page.locator('.publisher').innerText(),'发布人 '+(a.publisher_name || a.owner_name))
   assert(!range.includes('周') && !signup.includes('周'))
   if(local) {
+    for (const width of [320,375,430]) {
+      await page.setViewportSize({width,height:820})
+      assert.deepEqual(await page.locator('.factLabel').allInnerTexts(),['活动时间','报名时间'])
+      const rows=await page.locator('.activityTime,.signupText').evaluateAll(nodes=>nodes.map(n=>[n.offsetHeight,n.scrollWidth<=n.clientWidth,n.offsetLeft]))
+      assert(rows.every(([h,fit,x])=>h<=23 && fit && x===rows[0][2]),JSON.stringify({width,rows}))
+    }
     assert.equal(range,'12月27日 00:29–00:59')
     assert.equal(signup,'12月27日 00:26–00:29')
   }

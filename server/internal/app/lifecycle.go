@@ -192,7 +192,8 @@ func (a *App) finalizeRecordsAtClose(ctx context.Context, tx pgx.Tx, act *Activi
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if len(ids) == 0 {
+	leaders := leaderIDsOf(act)
+	if len(ids) == 0 && len(leaders) == 0 {
 		return nil
 	}
 	list, err := loadCloseRows(ctx, tx, ids)
@@ -203,6 +204,15 @@ func (a *App) finalizeRecordsAtClose(ctx context.Context, tx pgx.Tx, act *Activi
 		return fmt.Errorf("activity %s missing schedule", act.ID)
 	}
 	term, err := a.loadTerm(ctx, tx, act.TermID)
+	if err != nil {
+		return err
+	}
+	// 先按统一顺序锁定学期汇总行，再核查时段，避免并发结场重复计时。
+	students := append([]string(nil), leaders...)
+	for _, r := range list {
+		students = append(students, r.studentID)
+	}
+	locked, err := lockStudentTerms(ctx, tx, term.ID, students)
 	if err != nil {
 		return err
 	}
@@ -303,16 +313,45 @@ func (a *App) finalizeRecordsAtClose(ctx context.Context, tx pgx.Tx, act *Activi
 			return err
 		}
 	}
-	if len(dirtyStudents) > 0 {
-		locked, err := lockStudentTerms(ctx, tx, term.ID, dirtyStudents)
-		if err != nil {
-			return err
+	// 只在正常结场事务内结算。不回填历史，不占名额，不产生扫码事件。
+	if len(leaders) > 0 && act.OpenedAt != nil {
+		start, end := *act.OpenedAt, closedAt
+		if act.EndAt.Before(end) {
+			end = *act.EndAt
 		}
-		if err := recomputeStudents(ctx, tx, term, locked, closedAt); err != nil {
-			return err
+		if minutes := EffectiveMinutes(start, end); minutes > 0 {
+			for _, studentID := range leaders {
+				var overlaps bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (
+					SELECT 1 FROM records r JOIN decisions d ON d.id=r.current_decision_id
+					WHERE r.student_id=$1 AND r.term_id=$2 AND d.action='approve'
+					AND (r.activity_id=$3 OR (d.start_at < $5 AND d.end_at > $4))
+				)`, studentID, term.ID, act.ID, start, end).Scan(&overlaps); err != nil {
+					return err
+				}
+				if overlaps {
+					if err := writeAudit(ctx, tx, closedAt, actorID, actorName, "leader_time_overlap", "activity", act.ID, map[string]any{"student_id": studentID}, requestID); err != nil {
+						return err
+					}
+					continue
+				}
+				rID := newID("R")
+				if _, err := tx.Exec(ctx, `INSERT INTO records(id,activity_id,student_id,term_id,completion,created_at,updated_at)
+					VALUES($1,$2,$3,$4,'done',$5,$5)`, rID, act.ID, studentID, term.ID, closedAt); err != nil {
+					return err
+				}
+				if _, err := a.approveRecordImmediate(ctx, tx, term, act, rID, studentID, 0, start, end, "leader", minutes, "带队时长", actorID, actorName, nil, closedAt, requestID); err != nil {
+					return err
+				}
+				dirtyStudents = append(dirtyStudents, studentID)
+			}
 		}
 	}
-	return nil
+	dirty := make(map[string]*creditRow, len(dirtyStudents))
+	for _, id := range dirtyStudents {
+		dirty[id] = locked[id]
+	}
+	return recomputeStudents(ctx, tx, term, dirty, closedAt)
 }
 
 func loadCloseRows(ctx context.Context, tx pgx.Tx, ids []string) ([]*closeRecRow, error) {

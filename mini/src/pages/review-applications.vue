@@ -3,7 +3,7 @@ import { ref, reactive, computed } from 'vue'
 import { onLoad, onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import Sprout from '../components/Sprout.vue'
-import { refresh, finishPullRefresh, releasePullRefresh, resumePullRefresh, request, fmt, title as actTitle, activity, avatarOf, toast } from '../service'
+import { refresh, finishPullRefresh, releasePullRefresh, resumePullRefresh, request, fmt, title as actTitle, activity, toast } from '../service'
 
 const id = ref('')
 const data = ref(null)
@@ -63,6 +63,7 @@ function pickItems(list) {
       name: String(it.name || ''),
       class_name: String(it.class_name || ''),
       account: String(it.account || ''),
+      avatar: it.avatar || '',
       applied_at: it.applied_at || '',
     }))
     .filter((it) => it.id)
@@ -258,7 +259,8 @@ onPullDownRefresh(() =>
       <view v-else class="revList">
         <view v-for="it in items" :key="it.id" class="card appCard fade-up" :class="{ busy: rowBusy[it.id] }">
           <view class="appTop">
-            <image class="appAvatar" :src="avatarOf(it)" mode="aspectFill" />
+            <image v-if="it.avatar" class="appAvatar" :src="it.avatar" mode="aspectFill" />
+            <view v-else class="appAvatar avatarInitial">{{ (it.name || '同').slice(0, 1) }}</view>
             <view class="grow">
               <view class="appNameRow">
                 <text class="appName">{{ it.name }}</text>
@@ -360,4 +362,5 @@ onPullDownRefresh(() =>
   .revV { font-size: 18px; }
   .appCard { padding: 13px 13px; }
 }
+.avatarInitial { display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 600; color: var(--ink-2); }
 </style>

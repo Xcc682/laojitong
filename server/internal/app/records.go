@@ -344,7 +344,7 @@ func (r *readCtx) activityRoster() (any, error) {
 	if act == nil {
 		return nil, errNotFound("活动不存在")
 	}
-	if !act.canRunField(r.user) && !r.user.manages(act.OwnerID, act.CollegeID) && !r.user.canAudit() {
+	if !act.canRunField(r.user) && !(r.user.canAudit() && r.user.CollegeID == act.CollegeID) {
 		return nil, errForbidden("仅本场负责人或管理员可查看签到名单")
 	}
 	rows, err := r.tx.Query(r.ctx(), `SELECT
@@ -367,6 +367,7 @@ func (r *readCtx) activityRoster() (any, error) {
 	}
 	defer rows.Close()
 	items := make([]map[string]any, 0)
+	var studentIDs []string
 	checkedIn, checkedOut := 0, 0
 	for rows.Next() {
 		var sid, name, acc, cls, rStatus string
@@ -381,6 +382,7 @@ func (r *readCtx) activityRoster() (any, error) {
 		if outAt.Valid {
 			checkedOut++
 		}
+		studentIDs = append(studentIDs, sid)
 		items = append(items, map[string]any{
 			"student_id": sid,
 			"name":       name,
@@ -394,6 +396,11 @@ func (r *readCtx) activityRoster() (any, error) {
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if act.canRunField(r.user) {
+		if err := r.attachReviewAvatars(items, studentIDs); err != nil {
+			return nil, err
+		}
 	}
 	total := len(items)
 	return map[string]any{
@@ -434,6 +441,7 @@ func (r *readCtx) activityCases() (any, error) {
 		return nil, err
 	}
 	items := make([]map[string]any, 0, len(recs))
+	var studentIDs []string
 	pending := 0
 	for _, rec := range recs {
 		if rec.Status == "submitted" {
@@ -441,7 +449,11 @@ func (r *readCtx) activityCases() (any, error) {
 		}
 		j := buildRecordJSON(rec, r.App.Loc)
 		j["self"] = rec.StudentID == r.user.ID
+		studentIDs = append(studentIDs, rec.StudentID)
 		items = append(items, j)
+	}
+	if err := r.attachReviewAvatars(items, studentIDs); err != nil {
+		return nil, err
 	}
 	return map[string]any{
 		"items":         items,
@@ -526,6 +538,9 @@ func (a *App) caseAction(w *writeCtx) (any, error) {
 		}
 		if *in.Version != r.Version {
 			return nil, errConflict("STALE_VERSION", "记录已被更新，请刷新后重试", map[string]any{"current_version": r.Version})
+		}
+		if r.DecSource == "leader" {
+			return nil, errConflict("INVALID_STATE", "带队时长无需补签", nil)
 		}
 		if r.Status == "active" {
 			return nil, errConflict("INVALID_STATE", "活动尚未结束，暂不能提交核对申请", map[string]any{"status": r.Status})

@@ -81,7 +81,7 @@ func (r *readCtx) applications() (any, error) {
 	if err := reviewStageError(act, r.now, "查看报名申请"); err != nil {
 		return nil, err
 	}
-	rows, err := r.tx.Query(r.ctx(), `SELECT e.id,e.version,u.name,COALESCE(c.name,''),e.enrolled_at,u.account
+	rows, err := r.tx.Query(r.ctx(), `SELECT e.id,e.version,u.name,COALESCE(c.name,''),e.enrolled_at,u.account,u.id
  FROM enrollments e JOIN users u ON u.id=e.student_id LEFT JOIN classes c ON c.id=u.class_id
  WHERE e.activity_id=$1 AND e.state='pending' AND u.role='student' AND (u.college_id=$2 OR NOT u.is_demo)
  ORDER BY e.enrolled_at,e.id`, id, act.CollegeID)
@@ -90,16 +90,21 @@ func (r *readCtx) applications() (any, error) {
 	}
 	defer rows.Close()
 	items := []map[string]any{}
+	var studentIDs []string
 	for rows.Next() {
-		var eid, name, class, account string
+		var eid, name, class, account, sid string
 		var version int
 		var applied time.Time
-		if err = rows.Scan(&eid, &version, &name, &class, &applied, &account); err != nil {
+		if err = rows.Scan(&eid, &version, &name, &class, &applied, &account, &sid); err != nil {
 			return nil, err
 		}
+		studentIDs = append(studentIDs, sid)
 		items = append(items, map[string]any{"id": eid, "version": version, "name": name, "class_name": classLabel(class), "account": account, "applied_at": FormatTime(applied, r.Loc)})
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := r.attachReviewAvatars(items, studentIDs); err != nil {
 		return nil, err
 	}
 	pending, err := pendingEnrollmentCount(r.ctx(), r.tx, id)

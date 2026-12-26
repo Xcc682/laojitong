@@ -122,3 +122,44 @@ func (a *App) getSelfie(c *gin.Context) {
 	c.Header("Cache-Control", "private, no-store")
 	c.JSON(200, gin.H{"avatar": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(data)})
 }
+
+// 仅对已通过活动权限校验的列表批量加载缩略图，不为任意学号提供头像查询。
+// 不改变现有报名 ID，也不把 student_id 或自拍原图带到待审列表。
+func (r *readCtx) attachReviewAvatars(items []map[string]any, ids []string) error {
+	r.c.Header("Cache-Control", "private, no-store")
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := r.tx.Query(r.ctx(), `SELECT user_id, avatar_jpeg FROM student_profiles WHERE user_id=ANY($1)`, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	avatars := make(map[string]string)
+	for rows.Next() {
+		var id string
+		var raw []byte
+		if err := rows.Scan(&id, &raw); err != nil {
+			return err
+		}
+		src, err := jpeg.Decode(bytes.NewReader(raw))
+		if err != nil {
+			continue
+		}
+		small := image.NewRGBA(image.Rect(0, 0, 84, 84))
+		draw.ApproxBiLinear.Scale(small, small.Bounds(), src, src.Bounds(), draw.Src, nil)
+		var buf bytes.Buffer
+		if err := jpeg.Encode(&buf, small, &jpeg.Options{Quality: 80}); err == nil {
+			avatars[id] = "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i, id := range ids {
+		if avatar := avatars[id]; avatar != "" {
+			items[i]["avatar"] = avatar
+		}
+	}
+	return nil
+}

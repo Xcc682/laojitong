@@ -39,6 +39,12 @@ const reason = computed(() => {
 const range = computed(() => {
   const x = r.value
   if (!x) return null
+  if (x.time_source === 'leader' && x.effective_start && x.effective_end) {
+    return {
+      from: fmt(x.effective_start, 'HH:mm'), to: fmt(x.effective_end, 'HH:mm'),
+      min: x.minutes, segments: ['0%', '100%', '0%'],
+    }
+  }
   const left = Math.max(Date.parse(a.value.start_at), Date.parse(x.verified_start || x.in_at))
   const right = Math.min(
     Date.parse(a.value.end_at),
@@ -111,7 +117,7 @@ const rejWhat = (g) => {
   if (g.radius_m != null && Number.isFinite(Number(g.radius_m))) parts.push(`范围 ${Math.round(Number(g.radius_m))} 米`)
   return parts.join(' · ')
 }
-const canApply = computed(() => !archived.value && ['exception', 'returned', 'rejected', 'approved'].includes(r.value?.status))
+const canApply = computed(() => !archived.value && r.value?.time_source !== 'leader' && ['exception', 'returned', 'rejected', 'approved'].includes(r.value?.status))
 const applyLabel = computed(() => r.value?.status === 'returned' ? '补充材料' :
   r.value?.in_at && r.value?.out_at ? '申请更正' : '申请补签')
 const evidenceUrls = useEvidence(() => r.value?.evidence_images)
@@ -188,7 +194,7 @@ onPullDownRefresh(pullRefresh)
       <view v-if="range" class="card rangeCard fade-up">
         <view class="row between">
           <text class="section">有效计入区间</text>
-          <text class="sub">{{ r.time_source === 'verified' ? '补签' : '现场打卡' }}</text>
+          <text class="sub">{{ r.time_source === 'leader' ? '带队时长' : r.time_source === 'verified' ? '补签' : '现场打卡' }}</text>
         </view>
         <view class="rangeHead">
           <text class="rangeTime num">{{ range.from }} – {{ range.to }}</text>
@@ -215,7 +221,7 @@ onPullDownRefresh(pullRefresh)
         </view>
       </view>
 
-      <view class="card evCard fade-up">
+      <view v-if="r.time_source !== 'leader'" class="card evCard fade-up">
         <view class="secRow">
           <text class="section">考勤记录</text>
           <text class="geoMeta">{{ geoSnapMeta }}</text>

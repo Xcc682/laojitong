@@ -6,7 +6,7 @@ import Sprout from '../components/Sprout.vue'
 import AppSheet from '../components/AppSheet.vue'
 import SvgIcon from '../components/SvgIcon.vue'
 import { askSheet } from '../sheet'
-import { request, fmt, title as actTitle, activity, resolveAssetUrl, finishPullRefresh, releasePullRefresh, resumePullRefresh, toast, avatarOf, refresh } from '../service'
+import { request, fmt, title as actTitle, activity, resolveAssetUrl, finishPullRefresh, releasePullRefresh, resumePullRefresh, toast, refresh } from '../service'
 
 const id = ref('')
 const data = ref(null)
@@ -251,7 +251,8 @@ onPullDownRefresh(async () => { await load(); finishPullRefresh() })
 
     <view v-for="r in filtered" :key="r.id" class="card caseCard fade-up">
       <view class="caseUser">
-        <image class="caseAvatar" :src="avatarOf(r.student_id)" mode="aspectFill" />
+        <image v-if="r.avatar" class="caseAvatar" :src="r.avatar" mode="aspectFill" />
+        <view v-else class="caseAvatar avatarInitial">{{ (r.name || '同').slice(0, 1) }}</view>
         <view class="grow">
           <view class="caseNameRow">
             <text class="caseName">{{ r.name }}</text>
@@ -366,4 +367,5 @@ onPullDownRefresh(async () => { await load(); finishPullRefresh() })
 .cBtn.ghost { flex: 0 0 auto; min-width: 66px; background: #f3f4f6; border-color: #e5e7eb; color: #4b5563; }
 .cBtn.rose { flex: 0 0 auto; min-width: 74px; background: #fff1f2; border-color: #fecdd3; color: #be123c; }
 .cBtn.pine { flex: 1; background: #0f5d46; border-color: #0f5d46; color: #ffffff; }
+.avatarInitial { display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 600; color: var(--ink-2); }
 </style>

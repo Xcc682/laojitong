@@ -1,7 +1,7 @@
 <script setup>
 import { nextTick, ref, onBeforeUnmount } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
-import { setupUser, saveSelfie, avatarOf, logout } from '../service'
+import { setupUser, saveSelfie, logout } from '../service'
 // #ifdef MP-WEIXIN
 import { bindWechat } from '../service'
 // #endif
@@ -29,13 +29,46 @@ function unavailable(){
   stop()
   error.value='请允许使用前置相机后重试'
   stage.value='retry'
+  // #ifdef MP-WEIXIN
+  stage.value='settings'
+  // #endif
 }
+// #ifdef MP-WEIXIN
+function cameraSettings(){
+  uni.openSetting({success:res=>{
+    if(res.authSetting['scope.camera']){
+      stage.value='paused'
+      if(active)start()
+    }
+  }})
+}
+async function completeLogin(){
+  stage.value='loading'
+  try{
+    await bindWechat()
+    finish()
+  }catch(e){
+    error.value=e.message
+    stage.value=['LOGIN_REQUIRED','WX_TAKEN','WX_MISMATCH'].includes(e.code)?'expired':'retry'
+  }
+}
+// #endif
 async function start(){
   stop()
   discard()
   error.value=''
-  stage.value='camera'
   const current=epoch
+  // #ifdef MP-WEIXIN
+  stage.value='loading'
+  try{
+    await new Promise((resolve,reject)=>uni.authorize({scope:'scope.camera',success:resolve,fail:reject}))
+  }catch{
+    if(active && current===epoch)unavailable()
+    return
+  }
+  if(!active || current!==epoch)return
+  // #endif
+  stage.value='camera'
   await nextTick()
   // #ifdef H5
   try{
@@ -64,8 +97,7 @@ async function init(){
     user.value=me
     // #ifdef MP-WEIXIN
     if(me.has_selfie && !me.wechat_verified){
-      stage.value='bind'
-      return
+      return await completeLogin()
     }
     // #endif
     await start()
@@ -116,16 +148,11 @@ async function confirm(){
       await saveSelfie(capture)
       // #ifdef MP-WEIXIN
       if(!user.value.wechat_verified){
-        user.value=await setupUser()
         discard()
-        stage.value='bind'
-        return
+        return await completeLogin()
       }
       // #endif
     }
-    // #ifdef MP-WEIXIN
-    else if(stage.value==='bind')await bindWechat()
-    // #endif
     finish()
   }catch(e){
     error.value=e.message
@@ -147,15 +174,15 @@ onBeforeUnmount(()=>{active=false;stop();discard()})
 <template>
   <view class="selfiePage">
     <template v-if="stage!=='loading'">
-      <text class="selfieTitle">{{ stage==='bind' ? (user.wechat_bound ? '验证微信' : '绑定微信') : stage==='preview' ? '确认头像' : '拍摄本人正脸' }}</text>
-      <view class="selfieFrame">
+      <text class="selfieTitle">{{ stage==='expired' ? '请重新登录' : stage==='preview' ? '确认头像' : stage==='retry' ? '操作未完成' : '拍摄本人正脸' }}</text>
+      <view v-if="stage==='camera' || stage==='preview'" class="selfieFrame">
         <!-- #ifdef MP-WEIXIN -->
         <camera v-if="stage==='camera'" class="selfieMedia" device-position="front" flash="off" @initdone="ready=true" @error="unavailable"/>
         <!-- #endif -->
         <!-- #ifdef H5 -->
         <view v-if="stage==='camera'" class="selfieMedia selfieVideo"></view>
         <!-- #endif -->
-        <image v-if="stage==='preview' || stage==='bind'" class="selfieMedia" :src="photo || avatarOf(user)" mode="aspectFill"/>
+        <image v-if="stage==='preview'" class="selfieMedia" :src="photo" mode="aspectFill"/>
       </view>
       <view v-if="user" class="selfieName">{{user.name}} · {{user.class_name}}</view>
       <view v-if="error" class="alert">{{error}}</view>
@@ -163,7 +190,9 @@ onBeforeUnmount(()=>{active=false;stop();discard()})
         <button v-if="stage==='camera'" class="btn btn-primary" :disabled="busy || !ready" @tap="shoot">拍照</button>
         <button v-if="stage==='retry'" class="btn btn-primary" :disabled="busy" @tap="init">重试</button>
         <button v-if="stage==='preview'" class="btn btn-primary" :disabled="busy" @tap="confirm">使用这张照片</button>
-        <button v-if="stage==='bind'" class="btn btn-primary" :disabled="busy" @tap="confirm">{{user.wechat_bound ? '验证当前微信' : '绑定当前微信'}}</button>
+        <!-- #ifdef MP-WEIXIN -->
+        <button v-if="stage==='settings'" class="btn btn-primary" @tap="cameraSettings">打开相机权限</button>
+        <!-- #endif -->
         <button v-if="stage==='preview'" class="btn btn-ghost" :disabled="busy" @tap="start">重拍</button>
         <button v-else class="btn btn-ghost" :disabled="busy" @tap="logout()">切换账号</button>
       </view>

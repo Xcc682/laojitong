@@ -150,6 +150,9 @@ CREATE TABLE IF NOT EXISTS records (
   updated_at timestamptz NOT NULL,
   version int NOT NULL DEFAULT 1
 );
+-- 带队时长独立于报名。普通记录仍受报名外键约束，带队记录每场每人最多一条。
+ALTER TABLE records ALTER COLUMN enrollment_id DROP NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_records_leader_once ON records(activity_id,student_id) WHERE enrollment_id IS NULL;
 CREATE INDEX IF NOT EXISTS idx_records_activity_status ON records(activity_id, status);
 CREATE INDEX IF NOT EXISTS idx_records_student_term ON records(student_id, term_id);
 CREATE INDEX IF NOT EXISTS idx_records_status ON records(status);

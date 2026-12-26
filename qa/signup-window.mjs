@@ -50,7 +50,9 @@ try {
     assert.deepEqual(rows.map(row => row.values.map(v => v.text).join('|')).sort(), expected)
     console.log('PASS', width, rows.length, 'cards', expected[0])
   }
-  const card = page.locator('.act').filter({ hasText: '渭庄社区清扫' }).first()
+  // 旧演示场次也会结场，改为从接口选取仍可见的真实活动。
+  const target = visible.find(a => a.title === '渭庄社区清扫') || visible.find(a=>a.signup_start || a.signup_open_at)
+  const card = page.locator('.act').filter({ has: page.getByText(target.title,{exact:true}) }).first()
   const start = await card.locator('.schVal').first().innerText()
   if (process.env.QA_SHOT) await card.screenshot({ path: process.env.QA_SHOT, animations: 'disabled' })
   await card.click()

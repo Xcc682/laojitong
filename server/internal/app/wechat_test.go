@@ -3,12 +3,14 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"image"
 	"image/jpeg"
 	"mime/multipart"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -73,7 +75,49 @@ func TestStudentSelfieAndWechat(t *testing.T) {
 	if newToken == tok || user["account"] != "202510803301" || user["wechat_verified"] != true || user["has_selfie"] != true {
 		t.Fatal("bad restored session")
 	}
-	if len(str(e.ok("GET", "/me/selfie", newToken, nil)["avatar"])) < 100 {
+	own := str(e.ok("GET", "/me/selfie", newToken, nil)["avatar"])
+	if len(own) < 100 {
 		t.Fatal("thumbnail not available")
+	}
+
+	// 个人自拍通过报名关系映射到当前审核行，不能用报名编号冒充学生编号。
+	admin, leader := e.login("admin"), e.login(testDefaultLeader)
+	id, _ := e.createActivity(admin, e.activityBody("头像核对", 4))
+	enrollment := e.applyEnroll(id, newToken)
+	path := "/activities/" + id + "/applications"
+	queue := func() string {
+		response := e.req("GET", path, leader, nil)
+		if response.Header.Get("Cache-Control") != "private, no-store" {
+			t.Fatal("private thumbnail cached")
+		}
+		row := p0bItems(t, response.Body)[0]
+		if row["id"] != enrollment["id"] || row["student_id"] != nil {
+			t.Fatal("wrong enrollment identity")
+		}
+		return str(row["avatar"])
+	}
+	avatar := queue()
+	data, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(avatar, "data:image/jpeg;base64,"))
+	if err != nil || avatar == own {
+		t.Fatal("expected a thumbnail")
+	}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width != 84 || cfg.Height != 84 {
+		t.Fatal("bad thumbnail")
+	}
+	e.fail("GET", path, newToken, nil, 403, "FORBIDDEN")
+	e.fail("GET", path, e.login("stu2"), nil, 403, "FORBIDDEN")
+	img, _ := jpeg.Decode(bytes.NewReader(photo))
+	var changed bytes.Buffer
+	jpeg.Encode(&changed, img, &jpeg.Options{Quality: 50})
+	upload(newToken, changed.Bytes(), 200)
+	updated := queue()
+	if updated == "" || updated == avatar {
+		t.Fatal("stale review photo")
+	}
+	e.approveEnroll(id, enrollment, leader)
+	roster := e.ok("GET", "/activities/"+id+"/roster", leader, nil)["items"].([]any)
+	if len(roster) != 1 || roster[0].(chainData)["avatar"] != updated {
+		t.Fatal("roster has a different avatar")
 	}
 }

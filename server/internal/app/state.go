@@ -13,43 +13,49 @@ func (r *readCtx) buildState() (any, error) {
 	return r.App.buildStateForTerm(r.ctx(), r.tx, r.user, r.now, strings.TrimSpace(r.c.Query("term_id")))
 }
 
-// 旧活动发布时即开放。仅为展示批量查首次发布，不改 signup_start 或报名资格。
-func legacySignupOpenings(ctx context.Context, tx pgx.Tx, acts []*ActivityRow, demo bool) (map[string]time.Time, error) {
+type publicationInfo struct {
+	name   string
+	opened *time.Time
+}
+
+// 草稿创建者和实际发布人可能不同。批量读取首次发布事件，兼容无日志的历史场次。
+func activityPublications(ctx context.Context, tx pgx.Tx, acts []*ActivityRow, demo bool) (map[string]publicationInfo, error) {
 	var ids []string
 	for _, act := range acts {
-		if act.Status != "draft" && act.SignupStart == nil && act.Deadline != nil {
+		if act.Status != "draft" {
 			ids = append(ids, act.ID)
 		}
 	}
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	// 直接生成的演示场次没有发布日志。排除曾保存为草稿、创建时间晚于报名记录等情况。
 	rows, err := tx.Query(ctx, `
 		WITH publication AS (
-			SELECT object_id, min(at) FILTER (WHERE action='activity_publish' OR detail->>'status'='published') AS published_at
+			SELECT DISTINCT ON (object_id) object_id,actor_name,at,
+				(action='activity_publish' OR COALESCE(detail->>'status','')='published') published
 			FROM audit_logs WHERE object_type='activity' AND object_id=ANY($1)
 				AND action IN ('activity_create','activity_update','activity_publish')
-			GROUP BY object_id
+			ORDER BY object_id, published DESC, at, id
 		)
-		SELECT a.id, COALESCE(p.published_at,a.created_at)
-		FROM activities a LEFT JOIN publication p ON p.object_id=a.id
-		WHERE a.id=ANY($1) AND (p.published_at IS NOT NULL OR ($2 AND p.object_id IS NULL))
-			AND COALESCE(p.published_at,a.created_at) < a.deadline
-			AND NOT EXISTS (SELECT 1 FROM enrollments e WHERE e.activity_id=a.id
-				AND e.enrolled_at < COALESCE(p.published_at,a.created_at))`, ids, demo)
+		SELECT a.id, CASE WHEN p.published THEN p.actor_name ELSE '' END,
+			CASE WHEN a.signup_start IS NULL AND (p.published OR ($2 AND p.object_id IS NULL))
+				AND COALESCE(p.at,a.created_at) < a.deadline
+				AND NOT EXISTS (SELECT 1 FROM enrollments e WHERE e.activity_id=a.id
+					AND e.enrolled_at < COALESCE(p.at,a.created_at))
+			THEN COALESCE(p.at,a.created_at) END
+		FROM activities a LEFT JOIN publication p ON p.object_id=a.id WHERE a.id=ANY($1)`, ids, demo)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := make(map[string]time.Time)
+	out := make(map[string]publicationInfo)
 	for rows.Next() {
 		var id string
-		var at time.Time
-		if err := rows.Scan(&id, &at); err != nil {
+		var info publicationInfo
+		if err := rows.Scan(&id, &info.name, &info.opened); err != nil {
 			return nil, err
 		}
-		out[id] = at
+		out[id] = info
 	}
 	return out, rows.Err()
 }
@@ -104,7 +110,7 @@ func (a *App) buildStateForTerm(ctx context.Context, tx pgx.Tx, u *User, now tim
 	}
 	sortActivities(acts, u)
 
-	openings, err := legacySignupOpenings(ctx, tx, acts, term.IsDemo)
+	publications, err := activityPublications(ctx, tx, acts, term.IsDemo)
 	if err != nil {
 		return nil, err
 	}
@@ -165,8 +171,14 @@ func (a *App) buildStateForTerm(ctx context.Context, tx pgx.Tx, u *User, now tim
 			continue
 		}
 		entry := buildActivityJSON(act, u, counts[act.ID], pendingCounts[act.ID], enroll, now, a.Loc)
-		if opened, ok := openings[act.ID]; ok {
-			entry["signup_open_at"] = FormatTime(opened, a.Loc)
+		if pub, ok := publications[act.ID]; ok {
+			if pub.name == "" {
+				pub.name = act.OwnerName
+			}
+			entry["publisher_name"] = pub.name
+			if pub.opened != nil {
+				entry["signup_open_at"] = FormatTime(*pub.opened, a.Loc)
+			}
 		}
 
 		if u.Role == RoleStudent && act.isLeader(u.ID) && (act.Status == "in" || act.Status == "out") {

@@ -52,6 +52,9 @@ function classify(it) {
   const rs = it.record_status
   const es = it.enrollment_state
   const as = it.activity_status
+  if (rs === 'approved' && it.time_source === 'leader') {
+    return { pill: '已完成', tone: 'pine', note: '带队时长 ' + it.minutes + ' 分钟' }
+  }
   if (rs === 'approved') {
     const note = it.in_at && it.out_at
       ? `签到 ${fmt(it.in_at, 'HH:mm')} · 签退 ${fmt(it.out_at, 'HH:mm')}`
@@ -250,7 +253,7 @@ onPullDownRefresh(() => finishPullRefresh(load))
         <view class="card groupList">
           <view
             v-for="(it, idx) in g.items"
-            :key="it.enrollment_id"
+            :key="it.enrollment_id || it.record_id"
             class="hRow"
             :class="{ withSep: idx > 0, muted: it._m.tone === 'gray' }"
             role="button"

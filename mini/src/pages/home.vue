@@ -20,7 +20,7 @@ import {
   resumePullRefresh,
   now,
   when,
-  action,
+  signupPhase,
   badge,
   status,
   tone,
@@ -47,7 +47,11 @@ const mine = ref(false),
   qInput = ref(''),
   searching = ref(false),
   resultSeq = ref(0),
-  filter = ref(0),
+  filter = ref('current'),
+  order = ref('deadlineAsc'),
+  menu = ref(''),
+  menuPosition = ref({}),
+  moreFilters = ref(false),
   areaSheet = ref(false),
   termSheet = ref(false)
 const date = ref(''),
@@ -67,34 +71,56 @@ const termOptions = computed(() =>
   })),
 )
 const canSwitchTerm = computed(() => Array.isArray(db.terms) && db.terms.length > 1)
-const list = computed(() =>
-  db.activities
-    .filter(
-      (a) =>
-        (!date.value || fmt(a.start_at, 'YYYY-MM-DD') === date.value) &&
-        (!area.value || area.value === a.campus) &&
-        (isPastTerm.value ? a.status !== 'draft' : !['draft', 'closed', 'cancelled'].includes(a.status)) &&
-        [a.title, a.place, a.campus].join(' ').includes(q.value.trim()) &&
-        (isPastTerm.value || [
-          true,
-          action(a) === '可报名',
-          now.value.isSame(a.start_at, 'day'),
-          action(a) === '可报名' &&
-            minutes(a) >= Math.max(0, target.value - me.value.minutes) &&
-            !db.activities.some(
-              (b) => (b.joined || b.leading) && b.status !== 'cancelled' && a.start_at < b.end_at && b.start_at < a.end_at,
-            ),
-        ][filter.value]),
-    )
-    .sort(
-      (a, b) =>
-        Number(!!(b.leading || b.joined)) * 2 + Number(b.enrollment_state === 'pending') -
-          (Number(!!(a.leading || a.joined)) * 2 + Number(a.enrollment_state === 'pending')) ||
-        Number(b.status === 'in' || b.status === 'out') - Number(a.status === 'in' || a.status === 'out') ||
-        Number(action(b) === '可报名') - Number(action(a) === '可报名') ||
-        (isPastTerm.value ? String(b.start_at || '').localeCompare(String(a.start_at || '')) : a.start_at.localeCompare(b.start_at)),
-    ),
-)
+const statuses = [
+  { id:'current', label:'当前活动' }, { id:'history', label:'历史活动' },
+  { id:'open', label:'正在报名' }, { id:'upcoming', label:'即将开放' },
+  { id:'joined', label:'已报名' }, { id:'pending', label:'待审核' },
+  { id:'full', label:'名额已满' }, { id:'ended', label:'报名截止' },
+]
+const sorts = [
+  { id:'deadlineAsc', label:'截止近到远' }, { id:'deadlineDesc', label:'截止远到近' },
+  { id:'startAsc', label:'活动近到远' }, { id:'startDesc', label:'活动远到近' },
+]
+const filterLabel = computed(()=>statuses.find(x=>x.id===filter.value).label)
+const sortLabel = computed(()=>sorts.find(x=>x.id===order.value).label)
+const choices = computed(()=>menu.value==='status' ? statuses : sorts)
+watch(()=>db.term?.id,()=>{
+  menu.value=''
+  filter.value=isPastTerm.value?'history':'current'
+  order.value=isPastTerm.value?'startDesc':'deadlineAsc'
+  resetDates()
+})
+function matchActivity(a) {
+  if (a.status==='draft') return false
+  const past = isPastTerm.value || ['closed','cancelled'].includes(a.status)
+  if (filter.value==='history') return past
+  if (past) return false
+  const phase = signupPhase(a, now.value)
+  const full = a.capacity>0 && a.count>=a.capacity
+  switch (filter.value) {
+    case 'open': return phase==='open' && !full && a.has_leader!==false
+    case 'upcoming': return phase==='upcoming'
+    case 'joined': return !!a.joined
+    case 'pending': return a.enrollment_state==='pending'
+    case 'full': return phase==='open' && full
+    case 'ended': return phase==='ended' || a.status==='in' || a.status==='out'
+    default: return true
+  }
+}
+const list = computed(() => {
+  const key = order.value.startsWith('start')?'start_at':'deadline'
+  const dir = order.value.endsWith('Desc')?-1:1
+  const query = q.value.trim().toLowerCase()
+  return db.activities.filter(a=>matchActivity(a) &&
+    (!date.value || fmt(a.start_at, 'YYYY-MM-DD')===date.value) &&
+    (!area.value || area.value===a.campus) &&
+    [a.title,a.place,a.campus,a.college_name,a.publisher_name || a.owner_name].join(' ').toLowerCase().includes(query)
+  ).sort((a,b)=>{
+    const x=Date.parse(a[key]), y=Date.parse(b[key])
+    if(Number.isFinite(x)!==Number.isFinite(y)) return Number.isFinite(x)?-1:1
+    return dir*(x-y) || String(a.id).localeCompare(String(b.id))
+  })
+})
 const target = computed(() => Number(db.rule?.target_minutes || 480))
 // 我的报名申请：仅本人普通报名（不混入只放带队活动的「我的活动」）。
 const pct = computed(() => Math.min(100, Math.round((me.value.minutes / target.value) * 100)))
@@ -115,13 +141,13 @@ function cardStage(a) {
   if (a.status === 'in' || a.status === 'out') return { text: '活动中', tone: 'live' }
   if (a.status === 'closed') return { text: '已结束', tone: 'gray' }
   if (a.status === 'cancelled') return { text: '已撤销', tone: 'gray' }
-  const b = badge(a)[0]
-  if (b === '可报名') return { text: '报名中', tone: 'open' }
-  if (b === '未开放') return { text: '待开放', tone: 'wait' }
+  if (signupPhase(a)==='open' && a.count<a.capacity && a.has_leader!==false) return { text: '报名中', tone: 'open' }
+  if (signupPhase(a)==='upcoming') return { text: '待开放', tone: 'wait' }
   return { text: '待开始', tone: 'wait' }
 }
 function cardCta(a) {
   const b = badge(a)[0]
+  if (['closed','cancelled'].includes(a.status) || isPastTerm.value) return { text: '查看详情', kind: 'closed', icon:'#525258' }
   if (a.leading) return { text: '现场管理', kind: 'lead', icon: '#ffffff' }
   if (b === '可报名') return { text: '立即报名', kind: 'open', icon: '#ffffff' }
   if (b === '去签到' || b === '去签退') return { text: b, kind: 'open', icon: '#ffffff' }
@@ -308,9 +334,23 @@ watch(qInput, (value) => {
   searching.value = true
   searchTimer = setTimeout(applySearchNow, 420)
 })
-function pickFilter(i) {
-  if (filter.value === i) return
-  filter.value = i
+function openMenu(type) {
+  uni.hideKeyboard()
+  const info=uni.getWindowInfo()
+  const size=(type==='status'?statuses:sorts).length*44+12
+  // 优先紧贴触发按钮。小屏幕上向上挪动，避免最后几个选项落到屏外。
+  uni.createSelectorQuery().select('.activityTools').boundingClientRect(rect=>{
+    if (!rect || !active.value || mine.value || quick.value) return
+    const bottom=info.windowHeight-(info.safeAreaInsets?.bottom||0)-32
+    const top=Math.max(8,Math.min(rect.bottom,bottom-size))
+    menuPosition.value={top:top+'px',right:Math.max(10,info.windowWidth-rect.right)+'px',maxHeight:(bottom-top)+'px'}
+    menu.value=type
+  }).exec()
+}
+function chooseOption(id) {
+  if (menu.value==='status') filter.value=id
+  else order.value=id
+  menu.value=''
   resultSeq.value++
 }
 function pickDate(e) {
@@ -338,6 +378,7 @@ onShow(() => {
   startHome()
 })
 onHide(() => {
+  menu.value=''
   releasePullRefresh(pageRef)
   // #ifdef H5
   returningFromQuick.value = false
@@ -370,11 +411,11 @@ function resetDates() {
 }
 function clearSearch() {
   clearTimeout(searchTimer)
-  const changed = !!(qInput.value || q.value || filter.value || date.value || area.value)
+  const changed = !!(qInput.value || q.value || filter.value!=='current' || date.value || area.value)
   qInput.value = ''
   q.value = ''
   searching.value = false
-  filter.value = 0
+  filter.value = isPastTerm.value?'history':'current'
   date.value = ''
   area.value = ''
   if (changed) resultSeq.value++
@@ -446,30 +487,19 @@ function clearSearch() {
     <template v-if="loaded && !mine">
       <view class="heading">
         <text class="title">{{ isPastTerm ? '往期活动' : '校园活动' }}</text>
-        <text class="count">{{ searching ? '搜索中' : list.length + ' 场' }}</text>
       </view>
       <view v-if="isPastTerm" class="pastHint">
-        <text>当前查看 {{ termLabel(db.term) }} 归档记录（规则 {{ db.rule?.rule_version || db.rule?.version || '—' }}）</text>
+        <text>{{ termLabel(db.term) }}</text>
         <text class="pastHintBtn" role="button" tabindex="0" @tap="selectTerm('')">回到本学期</text>
       </view>
       <view class="search">
         <UniIcons type="search" size="18" color="#98A29A" />
-        <input v-model="qInput" aria-label="搜索活动、片区或集合点" placeholder="搜索活动、片区或集合点" placeholder-class="placeholder" confirm-type="search" @confirm="applySearchNow" />
-      </view>
-      <view v-if="!isPastTerm" class="chips">
-        <view class="segmentTrack" aria-hidden="true">
-          <view class="segmentLens" :style="{ transform: 'translateX(' + filter * 100 + '%)' }"></view>
+        <input v-model="qInput" aria-label="搜索活动名称、地点或主办方" placeholder="搜索活动名称、地点或主办方" placeholder-class="placeholder" confirm-type="search" @confirm="applySearchNow" />
+        <view class="refine" role="button" tabindex="0" aria-label="日期和片区" :aria-expanded="moreFilters" :class="{chosen:date || area || moreFilters}" @tap="moreFilters=!moreFilters">
+          <view class="tuneLine"></view><view class="tuneLine"></view>
         </view>
-        <view
-          v-for="(v, i) in ['全部', '可报名', '今天', '可补足']"
-          :key="v"
-          class="chip" :aria-pressed="filter === i"
-          :class="{ on: filter === i }"
-          role="button" tabindex="0" @tap="pickFilter(i)"
-          >{{ v }}</view
-        >
       </view>
-      <view class="pickers">
+      <view v-if="moreFilters || date || area" class="pickers">
         <picker mode="date" :value="date" @change="pickDate">
           <view class="selectPill" :class="{ on: date }"
             ><UniIcons type="calendar" size="13" :color="date ? '#0f5d46' : '#626267'" /><text>{{
@@ -487,6 +517,22 @@ function clearSearch() {
         <view v-if="date || area" class="resetBtn" role="button" tabindex="0" @tap="resetDates">重置</view>
       </view>
 
+      <view class="activityTools">
+        <text class="resultCount">{{ searching ? '搜索中' : '共 ' + list.length + ' 个活动' }}</text>
+        <view v-if="!isPastTerm" role="button" tabindex="0" aria-haspopup="menu" :aria-expanded="menu==='status'" class="menuTrigger statusTrigger" @tap="openMenu('status')">
+          <text>{{filterLabel}}</text><view class="chevrons"></view>
+        </view>
+        <view role="button" tabindex="0" aria-haspopup="menu" :aria-expanded="menu==='sort'" class="menuTrigger sortTrigger" @tap="openMenu('sort')">
+          <text>{{sortLabel}}</text><view class="chevrons"></view>
+        </view>
+      </view>
+      <view v-if="menu" class="menuMask" @tap="menu=''" @touchmove.stop.prevent>
+        <view class="activityMenu" role="menu" :style="menuPosition" @tap.stop>
+          <view v-for="item in choices" :key="item.id" role="menuitemradio" :aria-checked="item.id===(menu==='status'?filter:order)" class="activityChoice" :class="{selected:item.id===(menu==='status'?filter:order)}" @tap.stop="chooseOption(item.id)">
+            <view class="checkSlot"><UniIcons v-if="item.id===(menu==='status'?filter:order)" type="checkmarkempty" size="19" color="#202124"/></view>{{item.label}}
+          </view>
+        </view>
+      </view>
       <view v-if="searching" class="searchState" role="status" aria-live="polite">
         <view class="searchSpinner" aria-hidden="true"></view>
         <text class="searchStateText">正在搜索…</text>
@@ -640,7 +686,6 @@ function clearSearch() {
   <OptionSheet
     :open="areaSheet"
     title="选择紫霄片区"
-    subtitle="按校区片区筛选当前活动"
     :options="campusOptions"
     :value="area"
     @select="pickArea"
@@ -1071,47 +1116,32 @@ function clearSearch() {
   70% { box-shadow: 0 0 0 6px rgba(194, 101, 59, 0); }
   100% { box-shadow: 0 0 0 0 rgba(194, 101, 59, 0); }
 }
-.chips, .segmented {
-  display:flex;
-  position:relative;
-  padding:3px;
-  border-radius:11px;
-  background:#ebeae4;
-}
-.chips { margin:10px 0 8px }
-.segmentTrack {
-  position:absolute;
-  left:3px; right:3px; top:3px; bottom:3px;
-  pointer-events:none;
-}
-.segmentLens {
-  height:100%;
-  width:25%;
-  background:#fff;
-  border-radius:8px;
-  box-shadow:0 1px 4px rgba(16,41,33,.09),0 0 0 .5px rgba(16,41,33,.04);
-  transition:transform 280ms cubic-bezier(.28,1.12,.36,1);
-}
-.chip, .segmented .seg {
-  position:relative;
-  flex:1;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  line-height:1;
-  min-height:36px;
-  border-radius:8px;
-  font-size:13px;
-  color:#4b5563;
-  font-weight:500;
-  transition:color .14s ease;
-}
-.chip.on, .segmented .seg.on { color:#111827; font-weight:650 }
+.refine{display:flex;flex-direction:column;gap:5px;align-items:center;justify-content:center;width:44px;height:44px;margin-right:-10px;color:#52525a}
+.tuneLine{width:18px;height:1.6px;background:currentColor;position:relative;border-radius:2px}
+.tuneLine::before{content:'';position:absolute;top:-2px;left:3px;border-radius:50%;height:3px;width:3px;border:1.5px solid currentColor;background:#fff}
+.tuneLine+.tuneLine::before{left:10px}
+.refine.chosen{color:#12614a}
+.activityTools,.menuTrigger,.activityChoice{display:flex;align-items:center}
+.activityTools{gap:15px;min-height:49px;padding:0 3px}
+.resultCount{flex:1;color:#68696e;font-size:13px}
+.menuTrigger{min-height:44px;gap:7px;font-size:13.5px;font-weight:500;color:#35363a}
+.menuTrigger:active{opacity:.55}
+.chevrons{position:relative;height:14px;width:8px}
+.chevrons::before,.chevrons::after{content:'';position:absolute;left:1px;width:4px;height:4px;transform:rotate(45deg);border:solid #262629;border-width:1.6px 0 0 1.6px;top:2px}
+.chevrons::after{transform:rotate(225deg);top:auto;bottom:2px}
+.menuMask{position:fixed;inset:0;z-index:1500}
+.activityMenu{position:absolute;width:226px;padding:5px;background:rgba(254,254,254,.96);border-radius:22px;border:1px solid rgba(20,25,23,.09);box-shadow:0 9px 32px #151c2524,0 1px 5px #151c2509;backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);overflow:auto;color:#1c1c1e}
+.activityChoice{height:44px;gap:6px;padding:0 8px;font-size:16px;border-radius:14px}
+.activityChoice:active{background:#eee}
+.checkSlot{width:22px;display:flex;justify-content:center}
+.activityChoice.selected{font-weight:600}
+@media(max-width:350px){.activityTools{gap:10px;padding:0}.menuTrigger{font-size:12.5px}.resultCount{font-size:12px}}
 .pickers {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: 6px;
+  margin-top: 8px;
+  flex-wrap:wrap;
 }
 .selectPill {
   position: relative;
@@ -1480,13 +1510,11 @@ function clearSearch() {
   transform: scale(0.986);
   background: #f8faf9;
 }
-.chip:active,
 .selectPill:active,
 .switchBtn:active {
   opacity: 0.72;
 }
 @media (prefers-reduced-motion: reduce) {
-  .segmentLens, .chip, .segmented .seg,
   .card.act,
   .card.item {
     transition: none;

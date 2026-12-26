@@ -75,7 +75,7 @@ func (a *App) wechatSession(w *writeCtx) (any, error) {
 	err = w.tx.QueryRow(w.ctx(), `SELECT p.user_id FROM student_profiles p JOIN enabled_users u ON u.id=p.user_id
  WHERE p.wechat_id_hash=$1 AND u.role='student' AND NOT u.is_demo`, identity).Scan(&uid)
 	if isNoRows(err) {
-		return nil, errUnauth("WX_NOT_BOUND", "请先用学号登录并绑定微信")
+		return nil, errUnauth("WX_NOT_BOUND", "请先用学号登录")
 	}
 	if err != nil {
 		return nil, err
@@ -96,7 +96,7 @@ func (a *App) bindWechat(w *writeCtx) (any, error) {
 		return nil, errConflict("SELFIE_REQUIRED", "请先拍摄头像", nil)
 	}
 	if w.now.Sub(u.SessionCreated) > 15*time.Minute {
-		return nil, errConflict("LOGIN_REQUIRED", "请重新登录后绑定微信", nil)
+		return nil, errConflict("LOGIN_REQUIRED", "请重新用学号登录", nil)
 	}
 	identity, err := a.wechatIdentity(w)
 	if err != nil {
@@ -106,13 +106,13 @@ func (a *App) bindWechat(w *writeCtx) (any, error) {
  WHERE user_id=$3 AND (wechat_id_hash IS NULL OR wechat_id_hash=$1)`, identity, w.now, u.ID)
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "23505" {
-		return nil, errConflict("WX_TAKEN", "当前微信已绑定其他学号", nil)
+		return nil, errConflict("WX_TAKEN", "当前微信与学号不匹配，请切换账号", nil)
 	}
 	if err != nil {
 		return nil, err
 	}
 	if tag.RowsAffected() != 1 {
-		return nil, errConflict("WX_MISMATCH", "请使用该学号已绑定的微信", nil)
+		return nil, errConflict("WX_MISMATCH", "请使用原微信账号登录", nil)
 	}
 	if _, err = w.tx.Exec(w.ctx(), `UPDATE sessions SET student_client='wx_verified' WHERE token=$1 AND user_id=$2`, bearerToken(w.c), u.ID); err != nil {
 		return nil, err
