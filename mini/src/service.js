@@ -702,6 +702,55 @@ export async function registerStudent(payload) {
     busy.value = false
   }
 }
+export async function uploadCompletionPhoto(activityId, fileOrPath, meta = {}) {
+  const token = getToken()
+  if (!token) throw Error('请先登录')
+  const pathSuffix = '/activities/' + encodeURIComponent(activityId) + '/completion-photo'
+  const formData = {}
+  if (meta.trace_code) formData.trace_code = String(meta.trace_code)
+  if (meta.place) formData.place = String(meta.place)
+  if (meta.lat != null && Number.isFinite(Number(meta.lat))) formData.lat = String(meta.lat)
+  if (meta.lng != null && Number.isFinite(Number(meta.lng))) formData.lng = String(meta.lng)
+  // #ifdef H5
+  let blob = fileOrPath
+  if (typeof fileOrPath === 'string') {
+    const resp = await fetch(fileOrPath)
+    blob = await resp.blob()
+  }
+  const fd = new FormData()
+  fd.append('file', blob, 'completion.jpg')
+  for (const [k, v] of Object.entries(formData)) fd.append(k, v)
+  const res = await fetch(base + pathSuffix, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'X-Device-Id': deviceId() },
+    body: fd,
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data?.url) throw Error(data?.message || '照片上传失败，请重试')
+  return data
+  // #endif
+  // #ifndef H5
+  const origin = await resolveApiOrigin()
+  const url = origin + '/api/v1' + pathSuffix
+  return new Promise((resolve, reject) => {
+    uni.uploadFile({
+      url,
+      filePath: fileOrPath,
+      name: 'file',
+      formData,
+      header: { Authorization: 'Bearer ' + token, 'X-Device-Id': deviceId() },
+      timeout: 25000,
+      success: (res) => {
+        let data = null
+        try { data = typeof res.data === 'string' ? JSON.parse(res.data) : res.data } catch {}
+        if (res.statusCode >= 200 && res.statusCode < 300 && data?.url) resolve(data)
+        else reject(Error(data?.message || '照片上传失败，请重试'))
+      },
+      fail: () => reject(Error('网络中断，照片上传失败')),
+    })
+  })
+  // #endif
+}
 export async function uploadEvidence(filePath) {
   const token = getToken()
   if (!token) throw Error('请先登录')

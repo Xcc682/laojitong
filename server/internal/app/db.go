@@ -363,6 +363,35 @@ ALTER TABLE activities ADD COLUMN IF NOT EXISTS geo_lng double precision;
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS geo_radius_m int NOT NULL DEFAULT 150;
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS attendance_mode text NOT NULL DEFAULT 'code';
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS cover_url text NOT NULL DEFAULT '';
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS completion_photo_url text NOT NULL DEFAULT '';
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS completion_photo_at timestamptz;
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS completion_photo_place text NOT NULL DEFAULT '';
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS completion_photo_lat double precision;
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS completion_photo_lng double precision;
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS completion_photo_by text NOT NULL DEFAULT '';
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS completion_trace_code text NOT NULL DEFAULT '';
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS completion_photo_sha256 text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS completion_proofs (
+  trace_code text PRIMARY KEY,
+  activity_id text NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+  leader_id text NOT NULL REFERENCES users(id),
+  leader_name text NOT NULL DEFAULT '',
+  activity_title text NOT NULL DEFAULT '',
+  college_name text NOT NULL DEFAULT '',
+  server_at timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL,
+  lat double precision,
+  lng double precision,
+  place text NOT NULL DEFAULT '',
+  geo_verified boolean NOT NULL DEFAULT false,
+  geo_distance_m double precision,
+  fence_name text NOT NULL DEFAULT '',
+  photo_url text NOT NULL DEFAULT '',
+  photo_sha256 text NOT NULL DEFAULT '',
+  signature text NOT NULL DEFAULT '',
+  sealed_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS idx_completion_proofs_activity ON completion_proofs(activity_id, server_at DESC);
 ALTER TABLE records ADD COLUMN IF NOT EXISTS evidence_images jsonb NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE cases ADD COLUMN IF NOT EXISTS evidence_images jsonb NOT NULL DEFAULT '[]'::jsonb;
 CREATE TABLE IF NOT EXISTS evidence_uploads (

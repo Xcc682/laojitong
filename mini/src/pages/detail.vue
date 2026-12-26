@@ -20,6 +20,7 @@ import {
   placeOf,
   minutes,
   cover,
+  resolveAssetUrl,
   toast,
   fencesOf,
   fenceText,
@@ -56,6 +57,17 @@ const conflict = computed(() =>
   ),
 )
 const weekday = computed(() => '周' + '日一二三四五六'[new Date(a.value.start_at).getDay()])
+const introText = computed(() =>
+  [a.value.task, a.value.standard, a.value.notes]
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .join('\n\n'),
+)
+const completionPhotoSrc = computed(() => resolveAssetUrl(a.value.completion_photo_url || ''))
+function previewCompletionPhoto() {
+  if (!completionPhotoSrc.value) return
+  uni.previewImage({ urls: [completionPhotoSrc.value], current: completionPhotoSrc.value })
+}
 // 报名区间：展示报名开始–报名结束；旧活动 signup_start=null 视为“发布即开放”。
 const signupRange = computed(() => {
   const act = a.value,
@@ -383,15 +395,17 @@ onPullDownRefresh(pullRefresh)
               <text v-if="signupRange.hint" class="signupHint" :class="{ hot: signupRange.hot }">{{ signupRange.hint }}</text>
             </view>
           </view>
-          <view class="factRow" aria-label="活动地点">
+          <view
+            class="factRow"
+            :class="{ fenceLinkRow: fences.length > 0 }"
+            :role="fences.length ? 'button' : undefined"
+            :tabindex="fences.length ? 0 : undefined"
+            :aria-label="fences.length ? '活动地点，点击查看地图位置' : '活动地点'"
+            @tap="fences.length && go('fence-map', a.id)"
+          >
             <UniIcons type="location" size="19" color="#0f5d46" />
-            <text class="grow" selectable>{{ placeOf(a) }}</text>
-          </view>
-          <view class="factRow fenceLinkRow" role="button" tabindex="0" aria-label="签到范围，点击查看地图" v-if="fences.length" @tap="go('fence-map', a.id)">
-            <UniIcons type="flag" size="19" color="#0f5d46" />
-            <text class="grow">签到范围</text>
-            <text class="factHint">{{ fences.length }} 处</text>
-            <UniIcons type="right" size="14" color="#8e8e93" />
+            <text class="grow" :selectable="!fences.length">{{ placeOf(a) }}</text>
+            <UniIcons v-if="fences.length" type="right" size="14" color="#8e8e93" />
           </view>
           <view class="factRow" aria-label="报名名额">
             <UniIcons type="staff" size="19" color="#0f5d46" />
@@ -426,53 +440,25 @@ onPullDownRefresh(pullRefresh)
         </view>
       </view>
 
-      <view class="infoBlock taskBlock fade-up">
+      <view v-if="introText" class="infoBlock introBlock fade-up">
         <view class="infoHead">
           <view class="infoIcon"><SvgIcon name="list" size="17" color="#0f5d46" /></view>
-          <text class="infoTitle">劳动任务</text>
+          <text class="infoTitle">活动介绍</text>
         </view>
-        <text class="infoBody">{{ a.task }}</text>
+        <text class="infoBody">{{ introText }}</text>
       </view>
 
-      <view class="infoBlock standardBlock fade-up">
+      <view v-if="completionPhotoSrc" class="infoBlock photoBlock fade-up">
         <view class="infoHead">
-          <view class="infoIcon"><SvgIcon name="check" size="17" color="#0f5d46" /></view>
-          <text class="infoTitle">完成标准</text>
+          <view class="infoIcon"><SvgIcon name="camera" size="17" color="#0f5d46" /></view>
+          <text class="infoTitle">现场完成照</text>
         </view>
-        <text class="infoBody">{{ a.standard }}</text>
-      </view>
-
-      <view v-if="a.notes" class="infoBlock notesBlock fade-up">
-        <view class="infoHead">
-          <view class="infoIcon amber"><SvgIcon name="info" size="17" color="#92400e" /></view>
-          <text class="infoTitle">补充安排</text>
-        </view>
-        <text class="infoBody">{{ a.notes }}</text>
-      </view>
-
-      <view v-if="a.status !== 'cancelled'" class="infoBlock timeCard fade-up">
-        <view class="infoHead">
-          <view class="infoIcon"><SvgIcon name="calendar" size="17" color="#0f5d46" /></view>
-          <text class="infoTitle">考勤与认定</text>
-        </view>
-        <view class="pair">
-          <text class="pk">签到时间</text>
-          <view class="pvWrap">
-            <text class="pv num" :class="{ miss: checkin.miss }">{{ checkin.text }}</text>
-            <text v-if="checkin.sub" class="ps">{{ checkin.sub }}</text>
-          </view>
-        </view>
-        <view class="pair">
-          <text class="pk">签退时间</text>
-          <view class="pvWrap">
-            <text class="pv num" :class="{ miss: checkout.miss }">{{ checkout.text }}</text>
-            <text v-if="checkout.sub" class="ps">{{ checkout.sub }}</text>
-          </view>
-        </view>
-        <view class="pair methodPair">
-          <text class="pk">签到方式</text>
-          <view class="pvWrap">
-            <text class="pv">{{ method === 'qr' ? '动态二维码' : '6 位现场码' }}</text>
+        <view class="cmpWrap" role="button" tabindex="0" @tap="previewCompletionPhoto">
+          <image class="cmpImg" :src="completionPhotoSrc" mode="widthFix" />
+          <view class="cmpMeta">
+            <text v-if="a.completion_trace_code" class="cmpCode num">{{ a.completion_trace_code }}</text>
+            <text v-else-if="a.completion_photo_by">{{ a.completion_photo_by }} 拍摄</text>
+            <text v-if="a.completion_photo_at" class="num">{{ fmt(a.completion_photo_at, 'MM.DD HH:mm') }}</text>
           </view>
         </view>
       </view>
@@ -629,6 +615,9 @@ onPullDownRefresh(pullRefresh)
 .detailWrap .infoIcon.amber { background: #fef5e7; }
 .infoTitle { font-size: 16px; font-weight: 700; letter-spacing: -0.2px; line-height: 1.35; color: var(--ink); }
 .infoBody { display: block; font-size: 14.5px; line-height: 1.72; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmpWrap { display: flex; flex-direction: column; gap: 8px; }
+.cmpImg { width: 100%; border-radius: 12px; display: block; background: #f3f4f6; border: 1px solid #e5e7eb; }
+.cmpMeta { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); }
 
 .timeCard .infoHead { margin-bottom: 4px; }
 .pair { display: flex; gap: 12px; padding: 11px 0; border-top: 1px solid var(--sep); align-items: flex-start; }

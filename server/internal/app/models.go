@@ -25,13 +25,20 @@ type ActivityRow struct {
 	GeoRadiusM                                                               int
 	AttendanceMode                                                           string
 	CoverURL                                                                 string
+	CompletionPhotoURL                                                       string
+	CompletionPhotoAt                                                        *time.Time
+	CompletionPhotoPlace                                                     string
+	CompletionPhotoLat, CompletionPhotoLng                                   *float64
+	CompletionPhotoBy                                                        string
+	CompletionTraceCode                                                      string
+	CompletionPhotoSHA256                                                    string
 	AudienceScope                                                            string
 	AudienceTargets                                                          []AudienceTarget
 	DraftAccounts                                                            []string
 }
 
 const activityCols = `a.id,a.term_id,a.college_id,a.owner_id,COALESCE(ou.name,''),COALESCE(col.name,''),a.title,a.campus,a.place,a.task,a.standard,a.notes,a.capacity,
-	a.signup_start,a.start_at,a.end_at,a.deadline,a.closed_at,a.opened_at,a.switched_out_at,a.status,a.reason,a.created_at,a.updated_at,a.version,a.geo_lat,a.geo_lng,a.geo_radius_m,COALESCE(a.attendance_mode,'code'),COALESCE(a.cover_url,''),COALESCE(a.audience_scope,'all'),COALESCE(a.audience_targets,'[]'::jsonb),a.draft_accounts,COALESCE((
+	a.signup_start,a.start_at,a.end_at,a.deadline,a.closed_at,a.opened_at,a.switched_out_at,a.status,a.reason,a.created_at,a.updated_at,a.version,a.geo_lat,a.geo_lng,a.geo_radius_m,COALESCE(a.attendance_mode,'code'),COALESCE(a.cover_url,''),COALESCE(a.completion_photo_url,''),a.completion_photo_at,COALESCE(a.completion_photo_place,''),a.completion_photo_lat,a.completion_photo_lng,COALESCE(a.completion_photo_by,''),COALESCE(a.completion_trace_code,''),COALESCE(a.completion_photo_sha256,''),COALESCE(a.audience_scope,'all'),COALESCE(a.audience_targets,'[]'::jsonb),a.draft_accounts,COALESCE((
     SELECT jsonb_agg(jsonb_build_object('id',f.id,'name',f.name,'lat',f.lat,'lng',f.lng,'radius_m',f.radius_m,'sort_order',f.sort_order) ORDER BY f.sort_order, f.id)
     FROM activity_fences f WHERE f.activity_id=a.id
   ),'[]'::jsonb),COALESCE((
@@ -41,10 +48,10 @@ const activityCols = `a.id,a.term_id,a.college_id,a.owner_id,COALESCE(ou.name,''
 
 func scanActivity(row interface{ Scan(...any) error }) (*ActivityRow, error) {
 	var a ActivityRow
-	var signupStart, startAt, endAt, deadline, closedAt, openedAt, sw pgtype.Timestamptz
-	var lat, lng pgtype.Float8
+	var signupStart, startAt, endAt, deadline, closedAt, openedAt, sw, cmpAt pgtype.Timestamptz
+	var lat, lng, cmpLat, cmpLng pgtype.Float8
 	err := row.Scan(&a.ID, &a.TermID, &a.CollegeID, &a.OwnerID, &a.OwnerName, &a.CollegeName, &a.Title, &a.Campus, &a.Place, &a.Task, &a.Standard, &a.Notes, &a.Capacity,
-		&signupStart, &startAt, &endAt, &deadline, &closedAt, &openedAt, &sw, &a.Status, &a.Reason, &a.CreatedAt, &a.UpdatedAt, &a.Version, &lat, &lng, &a.GeoRadiusM, &a.AttendanceMode, &a.CoverURL, &a.AudienceScope, &a.AudienceTargets, &a.DraftAccounts, &a.Fences, &a.Leaders)
+		&signupStart, &startAt, &endAt, &deadline, &closedAt, &openedAt, &sw, &a.Status, &a.Reason, &a.CreatedAt, &a.UpdatedAt, &a.Version, &lat, &lng, &a.GeoRadiusM, &a.AttendanceMode, &a.CoverURL, &a.CompletionPhotoURL, &cmpAt, &a.CompletionPhotoPlace, &cmpLat, &cmpLng, &a.CompletionPhotoBy, &a.CompletionTraceCode, &a.CompletionPhotoSHA256, &a.AudienceScope, &a.AudienceTargets, &a.DraftAccounts, &a.Fences, &a.Leaders)
 	if err != nil {
 		return nil, err
 	}
@@ -56,6 +63,8 @@ func scanActivity(row interface{ Scan(...any) error }) (*ActivityRow, error) {
 	}
 	a.SignupStart, a.StartAt, a.EndAt, a.Deadline, a.ClosedAt, a.OpenedAt, a.SwitchedOutAt = tsPtr(signupStart), tsPtr(startAt), tsPtr(endAt), tsPtr(deadline), tsPtr(closedAt), tsPtr(openedAt), tsPtr(sw)
 	a.GeoLat, a.GeoLng = f8Ptr(lat), f8Ptr(lng)
+	a.CompletionPhotoAt = tsPtr(cmpAt)
+	a.CompletionPhotoLat, a.CompletionPhotoLng = f8Ptr(cmpLat), f8Ptr(cmpLng)
 	a.AttendanceMode = attendanceModeOf(a.AttendanceMode)
 	a.normalizeFences()
 	return &a, nil
@@ -245,9 +254,15 @@ func buildActivityJSON(a *ActivityRow, viewer *User, count, pending int, enroll 
 		"can_open":         a.Status == "published" && a.StartAt != nil && a.EndAt != nil && !now.Before(*a.StartAt) && now.Before(*a.EndAt),
 		"enrollment_state": es,
 		"geo_radius_m":     a.GeoRadiusM,
-		"attendance_mode":  attendanceModeOf(a.AttendanceMode),
-		"cover_url":        a.CoverURL,
-		"audience_scope":   a.AudienceScope,
+		"attendance_mode":        attendanceModeOf(a.AttendanceMode),
+		"cover_url":              a.CoverURL,
+		"completion_photo_url":   a.CompletionPhotoURL,
+		"completion_photo_at":    FormatTimePtr(a.CompletionPhotoAt, loc),
+		"completion_photo_place":  a.CompletionPhotoPlace,
+		"completion_photo_by":     a.CompletionPhotoBy,
+		"completion_trace_code":   a.CompletionTraceCode,
+		"completion_photo_sha256": a.CompletionPhotoSHA256,
+		"audience_scope":          a.AudienceScope,
 		"audience_targets": a.AudienceTargets,
 		"audience_summary": formatAudienceSummary(a.AudienceScope, a.AudienceTargets),
 	}

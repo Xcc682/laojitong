@@ -49,7 +49,9 @@ func TestStudentFieldLeader(t *testing.T) {
 	if rnd["kind"] != "in" {
 		t.Fatal(rnd)
 	}
-	sw := e.ok("POST", base+"/actions", s, map[string]any{"action": "switch_out", "version": open["version"]})
+	e.fail("POST", base+"/actions", s, map[string]any{"action": "switch_out", "version": open["version"]}, 409, "COMPLETION_PHOTO_REQUIRED")
+	up := uploadTestCompletionPhoto(t, e, id, s)
+	sw := e.ok("POST", base+"/actions", s, map[string]any{"action": "switch_out", "version": up["version"]})
 	out := e.ok("POST", base+"/rounds", s, map[string]any{})
 	if out["kind"] != "out" {
 		t.Fatal(out)

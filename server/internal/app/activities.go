@@ -278,8 +278,8 @@ func validateDraft(f *actFields, term *Term, loc *time.Location) *APIError {
 	if utf8.RuneCountInString(f.Place) > 100 {
 		return errValidation("place", "集合点不能超过 100 个字")
 	}
-	if utf8.RuneCountInString(f.Task) > 500 {
-		return errValidation("task", "劳动任务不能超过 500 个字")
+	if utf8.RuneCountInString(f.Task) > 1000 {
+		return errValidation("task", "活动介绍不能超过 1000 个字")
 	}
 	if utf8.RuneCountInString(f.Standard) > 500 {
 		return errValidation("standard", "完成标准不能超过 500 个字")
@@ -353,11 +353,11 @@ func validatePublish(f *actFields, leaderCount int, now time.Time, term *Term, l
 	if !now.Before(*f.Deadline) {
 		return errValidation("deadline", "报名截止时间必须晚于当前时间")
 	}
-	if f.Task == "" || utf8.RuneCountInString(f.Task) > 500 {
-		return errValidation("task", "请填写劳动任务（不超过 500 个字）")
+	if f.Task == "" || utf8.RuneCountInString(f.Task) > 1000 {
+		return errValidation("task", "请填写活动介绍（不超过 1000 个字）")
 	}
-	if f.Standard == "" || utf8.RuneCountInString(f.Standard) > 500 {
-		return errValidation("standard", "请填写完成标准（不超过 500 个字）")
+	if utf8.RuneCountInString(f.Standard) > 500 {
+		return errValidation("standard", "完成标准不能超过 500 个字")
 	}
 	if utf8.RuneCountInString(f.Notes) > 500 {
 		return errValidation("notes", "补充说明不能超过 500 个字")
@@ -680,7 +680,7 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 			locked["place"] = "集合点"
 		}
 		if _, changed := tripStr(in.Task, in.fieldNull("task"), act.Task); changed {
-			locked["task"] = "劳动任务"
+			locked["task"] = "活动介绍"
 		}
 		if _, changed := tripStr(in.Standard, in.fieldNull("standard"), act.Standard); changed {
 			locked["standard"] = "完成标准"
@@ -967,6 +967,9 @@ func (a *App) activityAction(w *writeCtx) (any, error) {
 		}
 		if now.After(act.EndAt.Add(a.Cfg.CodeWindow)) {
 			return nil, errConflict("PHASE_CHANGED", "已超过签退窗口，请直接结束并核对", nil)
+		}
+		if w.user.Role == RoleStudent && strings.TrimSpace(act.CompletionPhotoURL) == "" {
+			return nil, errConflict("COMPLETION_PHOTO_REQUIRED", "请先拍摄现场完成照片，再开启签退", nil)
 		}
 		if _, err := w.tx.Exec(w.ctx(), `UPDATE activities SET status='out', switched_out_at=$2, updated_at=$2, version=version+1 WHERE id=$1`, id, now); err != nil {
 			return nil, err

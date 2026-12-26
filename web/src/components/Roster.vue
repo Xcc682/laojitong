@@ -22,6 +22,12 @@ const pendingCount = computed(() => (props.a.pending_count != null ? Number(prop
 const modeOf = (a) => (a?.attendance_mode === 'qr' ? 'qr' : 'code')
 const mode = computed(() => modeOf(props.a))
 const modeLabel = (m) => (m === 'qr' ? '动态二维码' : '6 位现场码')
+const introText = computed(() =>
+  [props.a?.task, props.a?.standard, props.a?.notes]
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .join('\n'),
+)
 function rejTitle(row) {
   return (row.geo_rejections || [])
     .map((g) => {
@@ -302,14 +308,26 @@ async function complete(done) {
           </template>
           <template v-else>未设置签到范围</template>
         </dd>
-        <dt>劳动任务</dt>
-        <dd>{{ a.task }}</dd>
-        <dt>完成标准</dt>
-        <dd>{{ a.standard }}</dd>
-        <template v-if="a.notes"
-          ><dt>补充安排</dt>
-          <dd>{{ a.notes }}</dd></template
-        ><template v-if="a.reason"
+        <dt>活动介绍</dt>
+        <dd style="white-space: pre-wrap">{{ introText || '—' }}</dd>
+        <template v-if="a.completion_photo_url">
+          <dt>完成照片</dt>
+          <dd>
+            <div class="cmpPhotoBox">
+              <a :href="a.completion_photo_url" target="_blank" rel="noopener">
+                <img :src="a.completion_photo_url" alt="活动完成现场照片" class="cmpPhotoImg" />
+              </a>
+              <div class="cmpPhotoMeta">
+                <span>{{ a.completion_photo_by || '带队人' }} · {{ fmt(a.completion_photo_at, 'MM-DD HH:mm') }}</span>
+                <small v-if="a.completion_photo_place">{{ a.completion_photo_place }}</small>
+                <a v-if="a.completion_trace_code" :href="'/api/v1/verify/' + a.completion_trace_code" target="_blank" rel="noopener" class="cmpVerifyLink">
+                  溯源码 {{ a.completion_trace_code }} · 点击验真 ›
+                </a>
+              </div>
+            </div>
+          </dd>
+        </template>
+        <template v-if="a.reason"
           ><dt>处理原因</dt>
           <dd>{{ a.reason }}</dd></template
         >
@@ -691,6 +709,12 @@ img.projBg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit
 .rsChip b { font-size: 14px; font-weight: 760; color: #15201c; font-variant-numeric: tabular-nums; }
 .rsChip.ok i { background: #0b9a75; }
 .rsChip.info i { background: #3d8fb8; }
+.cmpPhotoBox { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.cmpPhotoImg { width: 168px; max-height: 126px; object-fit: cover; border-radius: 10px; border: 1px solid #e5e7eb; display: block; cursor: zoom-in; }
+.cmpPhotoMeta { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: #374151; }
+.cmpPhotoMeta small { font-size: 12px; color: #6b7280; line-height: 1.45; }
+.cmpVerifyLink { display: inline-flex; align-items: center; margin-top: 2px; font-size: 12px; font-weight: 600; color: #0f5d46; text-decoration: none; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.cmpVerifyLink:hover { text-decoration: underline; }
 .rsChip.warn i { background: #d08a2c; }
 .rsChip.hot { background: #fff5e6; border-color: #e6c38d; color: #814307; }
 .rsChip.hot b { color: #8a4808; }

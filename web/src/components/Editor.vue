@@ -25,14 +25,18 @@ const toISO = (date, time) => (date && time ? `${date}T${time}:00+08:00` : null)
 const msOf = (iso) => (iso ? Date.parse(iso) : NaN)
 const charLen = (s) => [...String(s || '')].length
 
+const initIntro = [props.initial?.task, props.initial?.standard, props.initial?.notes]
+  .map((s) => String(s || '').trim())
+  .filter(Boolean)
+  .join('\n')
 const form = reactive({
   title: props.initial?.title || '',
   campus: props.initial?.campus || '紫霄中区',
   place: props.initial?.place || '',
   capacity: props.initial?.capacity != null && props.initial?.capacity !== '' ? Number(props.initial.capacity) : 30,
-  task: props.initial?.task || '',
-  standard: props.initial?.standard || '',
-  notes: props.initial?.notes || '',
+  task: initIntro,
+  standard: '',
+  notes: '',
   attendance_mode: props.initial?.attendance_mode === 'qr' ? 'qr' : 'code',
   cover_url: props.initial?.cover_url || '',
   audience_scope: props.initial?.audience_scope || 'all',
@@ -305,16 +309,11 @@ function validate(publish) {
     }
   }
 
-  // 5. 劳动内容
+  // 5. 活动介绍
   const task = String(form.task || '').trim()
   if (!task) {
-    if (publish) fail('task', '请填写劳动任务')
-  } else if (charLen(task) > 500) fail('task', '劳动任务不能超过 500 个字')
-  const standard = String(form.standard || '').trim()
-  if (!standard) {
-    if (publish) fail('standard', '请填写完成标准')
-  } else if (charLen(standard) > 500) fail('standard', '完成标准不能超过 500 个字')
-  if (charLen(String(form.notes || '').trim()) > 500) fail('notes', '补充说明不能超过 500 个字')
+    if (publish) fail('task', '请填写活动介绍')
+  } else if (charLen(task) > 1000) fail('task', '活动介绍不能超过 1000 个字')
 
   // 6. 现场核验
   if (!['code', 'qr'].includes(form.attendance_mode)) fail('attendance_mode', '请选择现场核验方式')
@@ -601,39 +600,20 @@ async function send(publish) {
         </div>
       </section>
 
-      <!-- 5. 劳动内容 -->
+      <!-- 5. 活动介绍 -->
       <section class="edSec">
         <div class="edSecHead">
-          <h4>劳动内容</h4>
+          <h4>活动介绍</h4>
         </div>
-        <el-form-item label="劳动任务" :error="errors.task" id="ed-task">
+        <el-form-item :error="errors.task" id="ed-task">
           <el-input
             v-model="form.task"
             type="textarea"
-            :rows="3"
-            maxlength="300"
+            :rows="4"
+            maxlength="1000"
             show-word-limit
-            placeholder="如：清理社区公共区域垃圾与楼道杂物，按分区完成并交还清扫工具"
+            placeholder="填写活动内容、集合要求与注意事项"
             @input="errors.task = ''"
-          />
-        </el-form-item>
-        <el-form-item label="完成标准" :error="errors.standard" id="ed-standard">
-          <el-input
-            v-model="form.standard"
-            type="textarea"
-            :rows="2"
-            maxlength="200"
-            show-word-limit
-            placeholder="如：分区验收合格，工具全部归还"
-            @input="errors.standard = ''"
-          />
-        </el-form-item>
-        <el-form-item label="补充安排（选填）" :error="errors.notes" id="ed-notes">
-          <el-input
-            v-model="form.notes"
-            maxlength="200"
-            placeholder="如：提供扫帚、垃圾夹和手套；雨天改为楼道清洁"
-            @input="errors.notes = ''"
           />
         </el-form-item>
       </section>
