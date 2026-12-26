@@ -72,7 +72,7 @@ function previewCompletionPhoto() {
 const signupRange = computed(() => {
   const act = a.value,
     v = view.value
-  const s = act.signup_start,
+  const s = act.signup_start || act.signup_open_at,
     e = act.deadline
   let text = '—'
   if (s && e) {

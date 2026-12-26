@@ -461,6 +461,21 @@ func TestP0ALegacySignupAndBoundary(t *testing.T) {
 	if stuLegacy["signup_start"] != nil {
 		t.Fatalf("学生端旧活动 signup_start 应为 null，而非 deadline: %v", stuLegacy["signup_start"])
 	}
+	if want := e.iso(*p0aDBTime(e, "A-101", "created_at")); stuLegacy["signup_open_at"] != want {
+		t.Fatalf("直接生成的演示活动应展示开放时间 %s，实际 %v", want, stuLegacy["signup_open_at"])
+	}
+	// 先存草稿再发布的旧活动：不得把草稿创建时间当成开放时间。
+	published := e.now().Add(-time.Hour).Truncate(time.Second)
+	e.exec(`INSERT INTO audit_logs(at,actor_id,actor_name,action,object_type,object_id,detail)
+		VALUES ($1,'U-ADMIN','admin','activity_create','activity','A-103','{"status":"draft"}'),
+		       ($2,'U-ADMIN','admin','activity_publish','activity','A-103','{}')`, published.Add(-time.Hour), published)
+	snapshot := e.state(s02)
+	if got := findActivity(t, snapshot, "A-103")["signup_open_at"]; got != e.iso(published) {
+		t.Fatalf("旧活动应显示首次发布时间，实际 %v", got)
+	}
+	if got := findActivity(t, snapshot, "A-H04")["signup_open_at"]; got != nil {
+		t.Fatalf("不得展示晚于截止时间的创建时间: %v", got)
+	}
 	enr := e.ok(http.MethodPut, "/activities/A-101/enrollment", s02, map[string]any{"active": true})
 	if str(enr["enrollment_state"]) != "pending" || enr["joined"] != false || num(enr["count"]) != 0 {
 		t.Fatalf("旧活动按发布即开放应允许提交申请: %v", enr)
@@ -491,7 +506,7 @@ func TestP0ALegacySignupAndBoundary(t *testing.T) {
 		t.Fatalf("开放前被拒后不应留下申请记录，实际 %d", n)
 	}
 	stBefore := findActivity(t, e.state(s02), id)
-	if stBefore["joined"] != false || num(stBefore["count"]) != 0 || str(stBefore["signup_start"]) != e.iso(wf.SignupStart) {
+	if stBefore["joined"] != false || num(stBefore["count"]) != 0 || str(stBefore["signup_start"]) != e.iso(wf.SignupStart) || stBefore["signup_open_at"] != nil {
 		t.Fatalf("开放前学生查看活动与开放时间异常: %v", stBefore)
 	}
 

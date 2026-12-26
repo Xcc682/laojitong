@@ -517,10 +517,10 @@ function clearSearch() {
           </view>
 
           <view class="actSchedule">
-            <view v-if="a.signup_start" class="schRow">
+            <view class="schRow">
               <SvgIcon name="clock" size="13" color="#a1a1aa" />
               <text class="schKey">报名开始</text>
-              <text class="schVal num">{{ fmt(a.signup_start, 'MM.DD HH:mm') }}</text>
+              <text class="schVal num">{{ fmt(a.signup_start || a.signup_open_at, 'MM.DD HH:mm') }}</text>
             </view>
             <view class="schRow">
               <SvgIcon name="clock" size="13" color="#a1a1aa" />

@@ -13,6 +13,47 @@ func (r *readCtx) buildState() (any, error) {
 	return r.App.buildStateForTerm(r.ctx(), r.tx, r.user, r.now, strings.TrimSpace(r.c.Query("term_id")))
 }
 
+// 旧活动发布时即开放。仅为展示批量查首次发布，不改 signup_start 或报名资格。
+func legacySignupOpenings(ctx context.Context, tx pgx.Tx, acts []*ActivityRow, demo bool) (map[string]time.Time, error) {
+	var ids []string
+	for _, act := range acts {
+		if act.Status != "draft" && act.SignupStart == nil && act.Deadline != nil {
+			ids = append(ids, act.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	// 直接生成的演示场次没有发布日志。排除曾保存为草稿、创建时间晚于报名记录等情况。
+	rows, err := tx.Query(ctx, `
+		WITH publication AS (
+			SELECT object_id, min(at) FILTER (WHERE action='activity_publish' OR detail->>'status'='published') AS published_at
+			FROM audit_logs WHERE object_type='activity' AND object_id=ANY($1)
+				AND action IN ('activity_create','activity_update','activity_publish')
+			GROUP BY object_id
+		)
+		SELECT a.id, COALESCE(p.published_at,a.created_at)
+		FROM activities a LEFT JOIN publication p ON p.object_id=a.id
+		WHERE a.id=ANY($1) AND (p.published_at IS NOT NULL OR ($2 AND p.object_id IS NULL))
+			AND COALESCE(p.published_at,a.created_at) < a.deadline
+			AND NOT EXISTS (SELECT 1 FROM enrollments e WHERE e.activity_id=a.id
+				AND e.enrolled_at < COALESCE(p.published_at,a.created_at))`, ids, demo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]time.Time)
+	for rows.Next() {
+		var id string
+		var at time.Time
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		out[id] = at
+	}
+	return out, rows.Err()
+}
+
 // buildState 组装 GET /state：按角色返回当前学期（默认）可见的全部活动、记录与学生。
 func (a *App) buildState(ctx context.Context, tx pgx.Tx, u *User, now time.Time) (map[string]any, error) {
 	return a.buildStateForTerm(ctx, tx, u, now, "")
@@ -62,6 +103,11 @@ func (a *App) buildStateForTerm(ctx context.Context, tx pgx.Tx, u *User, now tim
 		return nil, err
 	}
 	sortActivities(acts, u)
+
+	openings, err := legacySignupOpenings(ctx, tx, acts, term.IsDemo)
+	if err != nil {
+		return nil, err
+	}
 
 	counts := map[string]int{}
 	pendingCounts := map[string]int{}
@@ -119,6 +165,9 @@ func (a *App) buildStateForTerm(ctx context.Context, tx pgx.Tx, u *User, now tim
 			continue
 		}
 		entry := buildActivityJSON(act, u, counts[act.ID], pendingCounts[act.ID], enroll, now, a.Loc)
+		if opened, ok := openings[act.ID]; ok {
+			entry["signup_open_at"] = FormatTime(opened, a.Loc)
+		}
 
 		if u.Role == RoleStudent && act.isLeader(u.ID) && (act.Status == "in" || act.Status == "out") {
 			var arrived, left int
