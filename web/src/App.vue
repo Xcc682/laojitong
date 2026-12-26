@@ -119,7 +119,7 @@ function editSelected() {
       <div class="loginPic">
         <div class="loginPicShade"></div>
         <div class="loginEyebrow">
-          <span>莆田学院 · 劳动教育管理平台</span>
+          <span>PTU · 劳动教育管理平台</span>
           <b>DEMO-1</b>
         </div>
         <div class="loginPillars">
@@ -209,7 +209,7 @@ function editSelected() {
     <main class="workspace">
       <header>
         <button class="toggle" @click="compact = !compact" :aria-expanded="!compact" :aria-label="compact ? '展开菜单' : '折叠菜单'"><PanelLeft /></button>
-        <div class="school"><School />莆田学院<template v-if="data.user.college_name"><span>/</span>{{ data.user.college_name }}</template></div>
+        <div class="school"><School />PTU<template v-if="data.user.college_name"><span>/</span>{{ data.user.college_name }}</template></div>
         <div class="spacer"></div>
         <span class="demo">模拟数据</span><span class="today">{{ now.format('YYYY年M月D日  dddd') }}</span>
         <button class="mobileLogout" aria-label="切换账号" @click="logout"><LogOut /></button>

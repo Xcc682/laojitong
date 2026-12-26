@@ -144,7 +144,7 @@ onShow(() => {
       </view>
       <view class="loginBrand">
         <text class="brandName">劳纪通</text>
-        <text class="brandTag">莆田学院 · 劳动教育服务平台</text>
+        <text class="brandTag">PTU · 劳动教育服务平台</text>
       </view>
     </view>
 

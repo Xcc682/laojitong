@@ -588,7 +588,7 @@ function clearSearch() {
         </view>
       </view>
       <view class="mineFootNote">
-        <text class="mineFootBrand">劳纪通 · 莆田学院</text>
+        <text class="mineFootBrand">劳纪通 · PTU</text>
       </view>
     </template>
 
