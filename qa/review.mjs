@@ -281,7 +281,7 @@ try {
   await rowStu1.waitFor()
   const rowTxt = (await rowStu1.innerText()).replace(/\s+/g, ' ')
   assert.match(rowTxt, /林晓满/)
-  assert.match(rowTxt, /24会计1班/)
+  assert.match(rowTxt, /会计241/)
   assert.match(rowTxt, /stu1/)
   assert.match(rowTxt, /申请于/)
   assert.deepEqual((await rowStu1.locator('.appBtn').allInnerTexts()).map((s) => s.trim()), ['不通过', '通过'])

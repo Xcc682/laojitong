@@ -385,7 +385,7 @@ func (r *readCtx) activityRoster() (any, error) {
 			"student_id": sid,
 			"name":       name,
 			"account":    acc,
-			"class_name": cls,
+			"class_name": classLabel(cls),
 			"status":     rStatus,
 			"minutes":    mins,
 			"in_at":      inAt.Str(r.App.Loc),

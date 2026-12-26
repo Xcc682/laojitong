@@ -297,7 +297,7 @@ func TestP0ATimeValidationAndDraftRules(t *testing.T) {
 		{"校区为空", func(b map[string]any) { b["campus"] = "" }, "campus"},
 		{"集合点为空", func(b map[string]any) { b["place"] = "" }, "place"},
 		{"任务为空", func(b map[string]any) { b["task"] = "" }, "task"},
-		{"标准为空", func(b map[string]any) { b["standard"] = "" }, "standard"},
+		{"完成标准超长", func(b map[string]any) { b["standard"] = strings.Repeat("标", 501) }, "standard"},
 		{"坐标零点", func(b map[string]any) { b["geo_lat"], b["geo_lng"] = 0, 0 }, "geo_lat"},
 	}
 	for _, tc := range bad {

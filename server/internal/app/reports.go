@@ -115,7 +115,7 @@ func (a *App) handleReportTerms(c *gin.Context) {
 	{
 		rows, err := tx.Query(ctx, `SELECT c.id,c.name,col.name FROM classes c JOIN colleges col ON col.id=c.college_id
  WHERE (c.college_id=$1 OR (c.college_id=ANY($2) AND EXISTS(SELECT 1 FROM users s WHERE s.class_id=c.id AND NOT s.is_demo AND s.role='student')))
- AND ($3='' OR c.name=$3) AND ($4='' OR c.id=$4) ORDER BY c.sort,c.id`, u.CollegeID, extra, classFilter, classID)
+ AND ($3='' OR c.id=$3) ORDER BY c.sort,c.id`, u.CollegeID, extra, classID)
 		if err != nil {
 			writeError(c, rid, err)
 			return
@@ -127,6 +127,11 @@ func (a *App) handleReportTerms(c *gin.Context) {
 				writeError(c, rid, err)
 				return
 			}
+			label := classLabel(cr.name)
+			if classFilter != "" && classFilter != cr.name && classFilter != label {
+				continue
+			}
+			cr.name = label
 			classes = append(classes, cr)
 		}
 		rows.Close()
@@ -306,8 +311,8 @@ func (a *App) handleReportActivities(c *gin.Context) {
 		LEFT JOIN decisions d ON d.id=r.current_decision_id
 		LEFT JOIN attendance_events ein ON ein.enrollment_id=r.enrollment_id AND ein.record_id=r.id AND ein.kind='in'
 		LEFT JOIN attendance_events eout ON eout.enrollment_id=r.enrollment_id AND eout.record_id=r.id AND eout.kind='out'
-		WHERE a.status<>'draft' AND a.college_id=$1 AND a.term_id=$2 AND ($3='' OR a.id=$3) AND ($4='' OR c.name=$4) AND ($5='' OR c.id=$5) AND ($6='' OR su.is_demo=($6='demo'))
-		ORDER BY a.start_at NULLS LAST, a.id, c.sort NULLS LAST, r.student_id, r.id`, u.CollegeID, term.ID, activityFilter, classFilter, classID, source)
+		WHERE a.status<>'draft' AND a.college_id=$1 AND a.term_id=$2 AND ($3='' OR a.id=$3) AND ($4='' OR c.id=$4) AND ($5='' OR su.is_demo=($5='demo'))
+		ORDER BY a.start_at NULLS LAST, a.id, c.sort NULLS LAST, r.student_id, r.id`, u.CollegeID, term.ID, activityFilter, classID, source)
 	if err != nil {
 		writeError(c, rid, err)
 		return
@@ -329,6 +334,11 @@ func (a *App) handleReportActivities(c *gin.Context) {
 			writeError(c, rid, err)
 			return
 		}
+		label := classLabel(x.className)
+		if classFilter != "" && classFilter != x.className && classFilter != label {
+			continue
+		}
+		x.className = label
 		x.decStart, x.decEnd = tsPtr(ds), tsPtr(de)
 		list = append(list, x)
 	}

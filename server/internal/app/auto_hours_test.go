@@ -21,7 +21,7 @@ func TestAutoApproveOnCloseAndLeaderCaseReview(t *testing.T) {
 	id, _ := e.createActivity(admin, body)
 
 	// 置为当日进行中签退阶段，直接查记录 ID（避免提前触发 finalizeDue 自动结场），写入真实考勤事件：stu1 签到+签退齐全（90 分钟），stu2 仅签到缺签退
-	e.exec(`UPDATE activities SET status='out', start_at=$2, end_at=$3, opened_at=$2, switched_out_at=$4 WHERE id=$1`, id, e.dayAt(0, 8, 0), e.dayAt(0, 10, 0), e.dayAt(0, 9, 30))
+	e.exec(`UPDATE activities SET status='out', start_at=$2, end_at=$3, opened_at=$2, switched_out_at=$4 WHERE id=$1`, id, e.dayAt(-1, 8, 0), e.dayAt(-1, 10, 0), e.dayAt(-1, 9, 30))
 	var rec1ID, rec2ID, enr1ID, enr2ID string
 	if err := e.app.DB.QueryRow(e.t.Context(), `SELECT id, enrollment_id FROM records WHERE activity_id=$1 AND student_id='U-STU1'`, id).Scan(&rec1ID, &enr1ID); err != nil {
 		t.Fatal(err)
@@ -33,7 +33,7 @@ func TestAutoApproveOnCloseAndLeaderCaseReview(t *testing.T) {
 		('EV-T1-IN',$1,$2,$3,'U-STU1','in',$4,'manual','R1'),
 		('EV-T1-OUT',$1,$2,$3,'U-STU1','out',$5,'manual','R2'),
 		('EV-T2-IN',$6,$7,$3,'U-STU2','in',$4,'manual','R1')`,
-		enr1ID, rec1ID, id, e.dayAt(0, 8, 0), e.dayAt(0, 9, 30), enr2ID, rec2ID)
+		enr1ID, rec1ID, id, e.dayAt(-1, 8, 0), e.dayAt(-1, 9, 30), enr2ID, rec2ID)
 
 	// 触发自动结场（finalizeDue 调用 finalizeRecordsAtClose，正常考勤直接自动计入时长）
 	_ = e.state(admin)
@@ -56,8 +56,8 @@ func TestAutoApproveOnCloseAndLeaderCaseReview(t *testing.T) {
 	photo := e.uploadPhoto(s2)
 	sub := e.ok("POST", "/records/"+rec2ID+"/case", s2, chainData{
 		"action":          "submit",
-		"start_at":        e.iso(e.dayAt(0, 8, 0)),
-		"end_at":          e.iso(e.dayAt(0, 9, 45)),
+		"start_at":        e.iso(e.dayAt(-1, 8, 0)),
+		"end_at":          e.iso(e.dayAt(-1, 9, 45)),
 		"note":            "现场手机没电漏签退，已附合影照片",
 		"evidence_images": []string{photo},
 		"version":         rec2["version"],
@@ -77,17 +77,17 @@ func TestAutoApproveOnCloseAndLeaderCaseReview(t *testing.T) {
 
 	// 4. 管理员与无关学生均不可越权调用带队 approve
 	e.fail("POST", "/records/"+rec2ID+"/case", admin, chainData{
-		"action": "approve", "start_at": e.iso(e.dayAt(0, 8, 0)), "end_at": e.iso(e.dayAt(0, 9, 45)), "version": sub["version"],
+		"action": "approve", "start_at": e.iso(e.dayAt(-1, 8, 0)), "end_at": e.iso(e.dayAt(-1, 9, 45)), "version": sub["version"],
 	}, 403, "FORBIDDEN")
 	e.fail("POST", "/records/"+rec2ID+"/case", s1, chainData{
-		"action": "approve", "start_at": e.iso(e.dayAt(0, 8, 0)), "end_at": e.iso(e.dayAt(0, 9, 45)), "version": sub["version"],
+		"action": "approve", "start_at": e.iso(e.dayAt(-1, 8, 0)), "end_at": e.iso(e.dayAt(-1, 9, 45)), "version": sub["version"],
 	}, 403, "FORBIDDEN")
 
 	// 5. 带队学生 s05 核实通过补签 -> 直接计入 105 分钟并更新学期汇总，不需要管理端再次认定！
 	ap := e.ok("POST", "/records/"+rec2ID+"/case", leader, chainData{
 		"action":   "approve",
-		"start_at": e.iso(e.dayAt(0, 8, 0)),
-		"end_at":   e.iso(e.dayAt(0, 9, 45)),
+		"start_at": e.iso(e.dayAt(-1, 8, 0)),
+		"end_at":   e.iso(e.dayAt(-1, 9, 45)),
 		"note":     "已核对现场合影与签退名单",
 		"version":  sub["version"],
 	})

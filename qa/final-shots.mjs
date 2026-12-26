@@ -79,7 +79,7 @@ try {
   await audit.waitForTimeout(900)
   await shot(audit, 'web-audit-stats')
   await shot(audit, 'web-audit-stats-full', { fullPage: true })
-  const cls = audit.locator('table.ledger tbody tr').filter({ hasText: '25电商1班' }).first()
+  const cls = audit.locator('table.ledger tbody tr').filter({ hasText: '电商251' }).first()
   if (await cls.count()) {
     await cls.click()
     await audit.waitForTimeout(500)

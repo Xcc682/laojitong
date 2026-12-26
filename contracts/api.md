@@ -2,7 +2,8 @@
 本文件是 PRD / PLAN 的实现契约。/api/v1 前缀，Bearer token，时间 ISO8601 带时区，ID 字符串。无外层 data。错误 HTTP 4xx/5xx {code,message} 中文。空数组 []。业务写入带 Idempotency-Key。默认使用校历覆盖当天的学期，往期记录只读。
 POST /sessions {account,password} 返回 {token,user}。本地演示 admin / stu1 / stu2，统一密码 demo123。管理员使用一个管理端，学生带队无需更换账号。
 DELETE /sessions/current 撤销当前会话，返回 {ok:true}。原凭据再次请求受保护接口返回 401。
-POST /auth/register 正式模式须提供 student_no、name、password 和 activation_code。学院、专业、班级取自学籍表 student_registry。演示模式允许自助注册，排名区分演示账号和自注册账号。
+GET /auth/meta 返回 registration_colleges，每个学院包含 name 和 majors，每个专业包含 name 和 short。班级显示名由专业简称、两位入学年份和班号组成，如软工253、数据251。班级身份以 class_id 为准。报表 class_name 筛选兼容原始班名和显示名。
+POST /auth/register 正式模式须提供 student_no、name、password 和 activation_code。学院、专业、班级取自学籍表 student_registry。演示模式自助注册的 college_name、major 须匹配同一学院的专业目录。排名区分演示账号和自注册账号。
 POST /uploads/evidence 仅学生上传证明照片，multipart 字段 file，支持 JPG、PNG 和 WebP，最大 5 MB。提交申请时只接受本人已上传的照片。
 GET /uploads/evidence/:name 需要登录。本人可查看，照片关联申请后，相应学院审核人或该活动的 host 可查看。无权访问返回 404，成功响应使用 private, no-store。
 GET /state 可选 term_id。学生仅查看自己的记录和报名。定向活动向符合发布范围的学生、在任带队人和本场 pending 或 active 学生显示。演示学生保留学院限制。管理员管理本院活动，host 仅管理本人活动。往期核实与认定写入返回 409 TERM_ARCHIVED。格式

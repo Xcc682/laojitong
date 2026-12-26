@@ -73,6 +73,9 @@ func formatAudienceSummary(scope string, targets []AudienceTarget) string {
 		return "全校"
 	}
 	first := targets[0].Label
+	if scope == "class" {
+		first = classLabel(first)
+	}
 	if first == "" {
 		switch scope {
 		case "college":
@@ -213,7 +216,7 @@ func (r *readCtx) audienceOptions() (any, error) {
 		if clsID != "" {
 			cln := mn.clsMap[clsID]
 			if cln == nil {
-				cln = &clsNode{ID: clsID, Name: clsName, CollegeID: colID, Major: majKey}
+				cln = &clsNode{ID: clsID, Name: classLabel(clsName), CollegeID: colID, Major: majKey}
 				mn.clsMap[clsID] = cln
 				mn.Classes = append(mn.Classes, cln)
 			}

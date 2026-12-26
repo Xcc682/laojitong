@@ -47,7 +47,7 @@ try {
   await audit.getByRole('button', { name: '学期统计' }).click()
   await audit.waitForTimeout(900)
   await shot(audit, 'audit-stats')
-  const cls = audit.locator('table.ledger tbody tr').filter({ hasText: '24会计1班' }).first()
+  const cls = audit.locator('table.ledger tbody tr').filter({ hasText: '会计241' }).first()
   if (await cls.count()) { await cls.click(); await shot(audit, 'audit-stats-class') }
   await audit.getByRole('button', { name: '认定审核' }).click()
   await audit.waitForTimeout(500)

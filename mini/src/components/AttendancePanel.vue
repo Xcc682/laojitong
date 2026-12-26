@@ -9,6 +9,7 @@ import Sprout from '../components/Sprout.vue'
 import SvgIcon from '../components/SvgIcon.vue'
 import {askSheet} from '../sheet'
 import {go,activity,db,record,fmt,placeOf,when,refresh,request,locate,busy,error,toast,parseScanPayload,cover,fencesOf,legacyGeoRadius} from '../service'
+import {prepareProof} from '../attendanceProof'
 import {locateNotice,serverNotice} from '../attendanceNotices'
 // #ifdef H5
 import {readCamera} from '../h5Scanner'
@@ -22,9 +23,9 @@ const fromNav=ref(false),ready=ref(false),locked=ref(''),selected=ref(''),code=r
 const quickMode=ref('code')
 const progress=ref(''),issue=ref(''),geoNotice=ref(null),receipt=ref(null),camera=ref(false)
 let visible=false, timer, reader, first=true, mode, attempt=0
-// 定位预览与提交共用一次 fix：仅同一账号、同一活动、同一阶段且 10 秒内的定位可被手动提交复用。
-// 扫码提交不复用扫码前的定位；切换活动/阶段、后台返回、提交失败后的重试都会重新定位。
-const REUSE_FIX_MS=10000
+// 扫码前复用同一页面、账号、活动及阶段的近期定位。扫码期间只保留本次准备结果。
+const REUSE_FIX_MS=10000, SCAN_FIX_MS=30000
+let nativeScanning=false
 const position=ref(null),locating=ref(false),problem=ref('')
 let fix=null,fixTask=null,locateToken=0,queuedScan
 function currentId(){return locked.value||selected.value||''}
@@ -56,11 +57,11 @@ function positionOnce(opts={}){
  const task={token, owner:ctx.owner, activityId:ctx.activityId, phase:ctx.phase, promise:null}
  task.promise=locate().then(pos=>{
    const at=Date.now()
-   if(token===locateToken){
-     fix={pos,at,owner:ctx.owner,activityId:ctx.activityId,phase:ctx.phase}
-     if(visible && sameContext(ctx)){position.value=pos;problem.value=''}
-   }
-   return {pos,at,owner:ctx.owner,activityId:ctx.activityId,phase:ctx.phase}
+   if(token!==locateToken || !visible || !sameContext(ctx))throw Object.assign(Error(),{code:"STALE"})
+   fix={pos,at,...ctx}
+   position.value=pos
+   problem.value=''
+   return fix
  },e=>{
    if(token===locateToken){
      fix=null
@@ -74,7 +75,7 @@ function positionOnce(opts={}){
  return task.promise
 }
 function previewLocation(force=false){
- if(!visible || (!eligible.value && !directMode.value) || progress.value || receipt.value || pending.value || geoNotice.value)return
+ if(!ready.value || !db.user?.id || !visible || camera.value || nativeScanning || (!eligible.value && !directMode.value) || progress.value || receipt.value || pending.value || geoNotice.value)return
  if(force!==true && (locating.value || fixUsable(contextNow())))return
  positionOnce({fresh:force===true}).catch(()=>{})
 }
@@ -203,7 +204,7 @@ function reset(){
  focused.value=false
 }
 // 活动/阶段/核验方式变化时：丢弃旧尝试与旧定位；已展示签到回执时保留地图上的旧位置，其余全部清空重取。
-watch(()=>[a.value.id,kind.value,a.value.attendance_mode].join('|'),(nv,ov)=>{
+watch(()=>[a.value.id,kind.value,a.value.attendance_mode,db.user?.id].join('|'),(nv,ov)=>{
  const [newId]=String(nv||'').split('|'),[oldId]=String(ov||'').split('|')
  reset()
  attempt++
@@ -283,9 +284,9 @@ function syncTarget(){
   selected.value=options.value.length===1?options.value[0].id:''
 }
 async function load(){
- if(progress.value || camera.value)return
+ if(progress.value || camera.value || nativeScanning)return
  const ok=await refresh()
- if(!visible || !ok || progress.value)return
+ if(!visible || !ok || progress.value || camera.value || nativeScanning)return
  ready.value=true
  syncTarget()
  restore()
@@ -296,11 +297,6 @@ async function load(){
  }
  if(receipt.value)return
  syncTarget()
- if(queuedScan){
-   const payload=queuedScan
-   queuedScan=null
-   return processScan(payload)
- }
  if(!first){
    if((directMode.value || eligible.value) && !position.value && !problem.value && !locating.value)previewLocation()
    return
@@ -324,7 +320,11 @@ watch(()=>props.active,active=>active?start():stop())
 function start(){
  if(visible)return
  visible=true
- load()
+ if(queuedScan){
+   const {payload,prepared}=queuedScan
+   queuedScan=null
+   processScan(payload,prepared)
+ }else load()
  clearInterval(timer)
  timer=setInterval(()=>{if(!receipt.value?.synced && !busy.value) load()},4500)
 }
@@ -334,12 +334,12 @@ function stop(){
  clearInterval(timer)
  stopScan()
 }
-onBeforeUnmount(stop)
+onBeforeUnmount(()=>{stop();attempt++;queuedScan=null})
 // #ifdef H5
 // 浏览器标签页切后台再返回：丢弃切走前的位置，返回后重新定位，不复用旧位置。
 function onVisibilityChange(){
  if(typeof document==='undefined'||!visible)return
- if(document.hidden)invalidateFix(!receipt.value)
+ if(document.hidden){stopScan();invalidateFix(!receipt.value)}
  else if((directMode.value || eligible.value) && !receipt.value && !pending.value && !geoNotice.value && !position.value && !problem.value)previewLocation()
 }
 document.addEventListener('visibilitychange',onVisibilityChange)
@@ -355,23 +355,43 @@ function stopScan(){
  reader=null
  camera.value=false
 }
+async function preparePunch(){
+ const ctx=contextNow(), seq=attempt
+ progress.value=fixUsable(ctx)?'准备中…':'定位中…'
+ try{
+   const location=fixUsable(ctx)?Promise.resolve(fix):positionOnce()
+   const currentToken=locateToken
+   const [point,seal]=await Promise.all([location,prepareProof(request).catch(e=>{throw {proof:true,message:e.message}})])
+   if(!visible || currentToken!==locateToken || seq!==attempt || !sameContext(ctx))return
+   if(Date.now()<point.at || Date.now()-point.at>=SCAN_FIX_MS){issue.value='定位已过期，请重试';return}
+   fix=null
+   return {point,seal,seq}
+ }catch(e){
+   if(!visible || seq!==attempt || !sameContext(ctx) || e?.code==='STALE')return
+   if(e?.proof)issue.value=e.message || '验证失败，请重试'
+   else geoNotice.value=locateNotice(e)
+ }
+}
 async function startScan(){
  dockOrigin.value=undefined
  const canScan=directMode.value ? quickMode.value==='qr' : (eligible.value && verifyMode.value==='qr')
- if(progress.value || camera.value || !canScan)return
+ if(!visible || busy.value || progress.value || camera.value || nativeScanning || !canScan)return
  issue.value=''
  geoNotice.value=null
  focused.value=false
  uni.hideKeyboard?.()
+ const prepared=await preparePunch()
+ progress.value=''
+ if(!prepared || !visible || prepared.seq!==attempt)return
  // #ifdef MP-WEIXIN
+ nativeScanning=true
  uni.scanCode({
   onlyFromCamera:true,scanType:['qrCode'],
-  success:res=>processScan(parseScanPayload(res.result)),
-  fail:err=>{if(!/cancel/i.test(err?.errMsg||''))issue.value='无法打开相机，请检查相机权限后重试'}
+  success:res=>{nativeScanning=false;processScan(parseScanPayload(res.result),prepared)},
+  fail:err=>{nativeScanning=false;if(!/cancel/i.test(err?.errMsg||''))issue.value='无法打开相机，请检查相机权限后重试'}
  })
  // #endif
  // #ifdef H5
- if((directMode.value || eligible.value) && !position.value && !problem.value)previewLocation()
  camera.value=true
  await nextTick()
  const ctl=new AbortController()
@@ -380,7 +400,7 @@ async function startScan(){
    await readCamera(document.querySelector('.scannerPreview'),ctl.signal,text=>{
      if(ctl.signal.aborted)return
      stopScan()
-     processScan(parseScanPayload(text))
+     processScan(parseScanPayload(text),prepared)
    })
  }catch(e){
    if(ctl.signal.aborted)return
@@ -389,15 +409,19 @@ async function startScan(){
  }
  // #endif
 }
-async function processScan(payload){
- if(!visible && payload){queuedScan=payload;return}
+function processScan(payload,prepared){
+ if(prepared.seq!==attempt || !sameContext(prepared.point))return
+ if(!visible && payload){queuedScan={payload,prepared};return}
+ const age=Date.now()-prepared.point.at
+ if(age<0 || age>=SCAN_FIX_MS)return issue.value='定位已过期，请重新扫码'
+ position.value=prepared.point.pos
  if(!payload)return issue.value='请扫描现场动态二维码'
  if(progress.value)return
  if(directMode.value){
-   submitDirect('scan', payload.payload)
+   submitDirect('scan', payload.payload,prepared)
    return
  }
- if(!await refresh() || !visible || pending.value || receipt.value)return
+ if(pending.value || receipt.value)return
  const target=locked.value || selected.value
  const x=activity(payload.activityId)
  if(!x.joined)return issue.value=x.enrollment_state==='pending'?'报名待带队人审核，通过后才能签到':x.enrollment_state==='rejected'?'报名未通过，暂不能签到':x.enrollment_state==='expired'?'报名申请已失效，不能签到':x.enrollment_state==='left'?'报名已退出，不能签到':'你尚未报名该活动'
@@ -406,45 +430,26 @@ async function processScan(payload){
  if((x.attendance_mode==='qr'?'qr':'code')!=='qr')return issue.value='本场使用 6 位现场码核验，请输入现场码'
  selected.value=x.id
  code.value=payload.payload
- submit('scan')
+ submit('scan',prepared)
 }
-async function submitDirect(method='manual', rawPayload=''){
+async function submitDirect(method='manual', rawPayload='',prepared){
  const value=method==='scan' ? String(rawPayload||'').trim() : code.value
  const credentialOK=method==='scan' ? /^ljt\|qr\|2\|/.test(value) : /^\d{6}$/.test(value)
  if(!visible || busy.value || progress.value || !directMode.value || !credentialOK)return
  const owner=db.user?.id
  const sequence=++attempt
- const ctx=contextNow()
- const mustRelocate=method==='scan'
  geoNotice.value=null
  issue.value=''
  focused.value=false
  uni.hideKeyboard?.()
- progress.value='定位中…'
  try{
-   let pos
-   try{
-     if(!mustRelocate && fixUsable(ctx)){
-       pos=fix.pos
-     }else{
-       const got=await positionOnce({fresh:mustRelocate})
-       if(got.owner!==ctx.owner || got.activityId!==ctx.activityId || got.phase!==ctx.phase)
-         throw Object.assign(Error('定位已更新，请重试'),{code:'STALE'})
-       pos=got.pos
-     }
-     fix=null
-   }catch(e){
-     if(sequence===attempt && owner===db.user?.id){
-       if(e?.code==='STALE')issue.value='定位已更新，请重试'
-       else geoNotice.value=locateNotice(e)
-     }
-     return
-   }
+   const punch=method==='scan'?prepared:await preparePunch()
+   if(!punch || !visible || !sameContext(punch.point))return
    if(sequence!==attempt || owner!==db.user?.id)return
    progress.value='正在核验…'
    let result, failure
    try{
-     result=await request('/attendance/submit',{code:value,method,...pos})
+     result=await request('/attendance/submit',punch.seal({code:value,method,...punch.point.pos}))
    }catch(e){failure=e}
    if(owner!==db.user?.id || sequence!==attempt)return
    if(result?.ok){
@@ -484,7 +489,7 @@ async function submitDirect(method='manual', rawPayload=''){
    progress.value=''
  }
 }
-async function submit(method='manual'){
+async function submit(method='manual',prepared){
  const credentialOK=verifyMode.value==='qr' ? (method==='scan' && /^ljt\|qr\|2\|/.test(code.value)) : /^\d{6}$/.test(code.value)
  if(!visible || busy.value || progress.value || !eligible.value || !credentialOK)return
  const current=a.value, phase=kind.value, value=code.value, owner=db.user?.id
@@ -492,41 +497,19 @@ async function submit(method='manual'){
  const sameActivity=()=>current.id===a.value.id
  const samePhase=()=>phase===kind.value
  const label=verb.value
- const ctx={owner:owner||'',activityId:current.id,phase}
- // 扫码提交必须使用扫码之后的新定位，绝不复用扫码前的地图预览位置。
- const mustRelocate=method==='scan'
  geoNotice.value=null
  issue.value=''
  focused.value=false
  uni.hideKeyboard?.()
- progress.value='定位中…'
  try{
-   let pos
-   try{
-     if(!mustRelocate && fixUsable(ctx)){
-       pos=fix.pos
-     }else{
-       const got=await positionOnce({fresh:mustRelocate})
-       if(got.owner!==ctx.owner || got.activityId!==ctx.activityId || got.phase!==ctx.phase)
-         throw Object.assign(Error('定位已更新，请重试'),{code:'STALE'})
-       pos=got.pos
-     }
-     // 一次定位只供一次提交：失败后的重试必须重新定位，不能复用上一场、过期或扫码前的旧位置。
-     fix=null
-   }catch(e){
-     // 页面进入后台后返回仍保留定位失败提示；只有切走活动、阶段或账号才丢弃。
-     if(sequence===attempt && owner===db.user?.id && sameActivity() && samePhase()){
-       if(e?.code==='STALE')issue.value='定位已更新，请重试'
-       else geoNotice.value=locateNotice(e)
-     }
-     return
-   }
+   const punch=method==='scan'?prepared:await preparePunch()
+   if(!punch || !visible || !sameContext(punch.point))return
    if(sequence!==attempt || owner!==db.user?.id || !sameActivity() || !samePhase())return
    progress.value='正在'+label+'…'
    const check={owner,id:current.id,kind:phase,at:Date.now()}
    let result, failure
    try{
-    result=await request('/activities/'+encodeURIComponent(current.id)+'/attendance',{kind:phase,code:value,method,...pos})
+    result=await request('/activities/'+encodeURIComponent(current.id)+'/attendance',punch.seal({target:current.id,kind:phase,code:value,method,...punch.point.pos}))
    }catch(e){failure=e}
    if(owner!==db.user?.id || sequence!==attempt)return
    // 网络中断或网关类 5xx 无法确认是否已入账；带业务错误码的 5xx 属于明确失败。

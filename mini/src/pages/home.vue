@@ -245,7 +245,7 @@ function switchTo(v) {
   uni.pageScrollTo({ scrollTop: 0, duration: 0 })
 }
 async function exit() {
-  if (await ask('退出当前账号？', '退出后需重新选择演示账号登录。', { confirmText: '退出登录', confirmKind: 'danger', cancelText: '取消' }))
+  if (await ask('退出当前账号？', db.user.name + ' · ' + db.user.account, { confirmText: '退出登录', confirmKind: 'danger', cancelText: '取消' }))
     logout()
 }
 const quick = ref(false), active = ref(false), panel = ref(null)

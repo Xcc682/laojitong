@@ -453,10 +453,10 @@ func TestGeoTeleport(t *testing.T) {
 	for _, id := range []string{idA, idB} {
 		e.enrollApproved(id, s01, leader)
 	}
-	// 平移到此刻：A 正在签到，B 紧随其后也已开场（允许 15 分钟内提前开场）
+	// 模拟两场均在签到时间内，单独验证跨场位置跳变。
 	now := e.now().Truncate(time.Second)
 	e.exec(`UPDATE activities SET start_at=$2, deadline=$2, end_at=$3 WHERE id=$1`, idA, now.Add(-10*time.Minute), now.Add(25*time.Second))
-	e.exec(`UPDATE activities SET start_at=$2, deadline=$2, end_at=$3 WHERE id=$1`, idB, now.Add(25*time.Second), now.Add(25*time.Minute))
+	e.exec(`UPDATE activities SET start_at=$2, deadline=$2, end_at=$3 WHERE id=$1`, idB, now, now.Add(25*time.Minute))
 	e.ok(http.MethodPost, "/activities/"+idA+"/actions", host, map[string]any{"action": "open", "version": vA})
 	e.ok(http.MethodPost, "/activities/"+idB+"/actions", host, map[string]any{"action": "open", "version": vB})
 	codeA := str(e.ok(http.MethodPost, "/activities/"+idA+"/rounds", host, map[string]any{})["code"])

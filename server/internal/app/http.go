@@ -30,6 +30,7 @@ func (a *App) Router() *gin.Engine {
 
 	api := r.Group("/api/v1")
 	api.GET("/health", a.handleHealth)
+	api.POST("/sessions/wechat", a.write(false, a.wechatSession))
 	api.POST("/sessions", a.write(false, a.handleSession))
 	api.GET("/auth/meta", a.txRead((*readCtx).authMeta))
 	api.GET("/auth/parse-student-id", a.txRead((*readCtx).parseStudentID))
@@ -51,6 +52,9 @@ func (a *App) Router() *gin.Engine {
 		}
 		c.JSON(http.StatusOK, gin.H{"ok": true})
 	})
+	auth.POST("/me/selfie", a.uploadSelfie)
+	auth.GET("/me/selfie", a.getSelfie)
+	auth.POST("/me/wechat", a.write(true, a.bindWechat))
 	auth.GET("/me", a.handleMe)
 	auth.GET("/state", a.txRead(func(r *readCtx) (any, error) { return r.buildState() }))
 	auth.GET("/my-history", a.txRead((*readCtx).myHistory))
@@ -76,6 +80,7 @@ func (a *App) Router() *gin.Engine {
 	auth.POST("/activities/:id/applications/:eid", a.write(true, a.reviewEnrollment))
 	auth.PUT("/activities/:id/enrollment", a.write(true, a.enrollment))
 	auth.POST("/activities/:id/rounds", a.write(true, a.createRound))
+	auth.POST("/attendance/challenge", a.attendanceChallenge)
 	auth.POST("/attendance/submit", a.write(true, a.attendanceSubmit))
 	auth.POST("/activities/:id/attendance", a.write(true, a.attendance))
 	auth.POST("/activities/:id/completion", a.write(true, a.completion))
@@ -131,7 +136,7 @@ func (a *App) corsMiddleware() gin.HandlerFunc {
 			c.Header("Vary", "Origin")
 		}
 		c.Header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS")
-		c.Header("Access-Control-Allow-Headers", "Content-Type,Authorization,Idempotency-Key,X-Request-Id,X-Device-Id")
+		c.Header("Access-Control-Allow-Headers", "Content-Type,Authorization,Idempotency-Key,X-Request-Id,X-Device-Id,X-Student-Client")
 		c.Header("Access-Control-Expose-Headers", "X-Request-Id,X-Export-Batch,X-Export-Rows,Idempotent-Replayed,Content-Disposition")
 		c.Header("Access-Control-Max-Age", "86400")
 		if c.Request.Method == http.MethodOptions {
@@ -165,9 +170,9 @@ func (a *App) loadUserByToken(ctx context.Context, token string) (*User, error) 
 		return nil, nil
 	}
 	var u User
-	err := a.DB.QueryRow(ctx, `SELECT u.id,u.account,u.name,u.role,u.college_id,COALESCE(c.name,''),COALESCE(col.name,''),u.is_demo
-		FROM sessions s JOIN enabled_users u ON u.id=s.user_id LEFT JOIN classes c ON c.id=u.class_id LEFT JOIN colleges col ON col.id=u.college_id
-		WHERE s.token=$1 AND s.expires_at > $2`, token, a.now()).Scan(&u.ID, &u.Account, &u.Name, &u.Role, &u.CollegeID, &u.ClassName, &u.CollegeName, &u.IsDemo)
+	err := a.DB.QueryRow(ctx, `SELECT u.id,u.account,u.name,u.role,u.college_id,COALESCE(c.name,''),COALESCE(col.name,''),u.is_demo,p.user_id IS NOT NULL,p.wechat_id_hash IS NOT NULL,s.student_client,s.created_at
+		FROM sessions s JOIN enabled_users u ON u.id=s.user_id LEFT JOIN student_profiles p ON p.user_id=u.id LEFT JOIN classes c ON c.id=u.class_id LEFT JOIN colleges col ON col.id=u.college_id
+		WHERE s.token=$1 AND s.expires_at > $2`, token, a.now()).Scan(&u.ID, &u.Account, &u.Name, &u.Role, &u.CollegeID, &u.ClassName, &u.CollegeName, &u.IsDemo, &u.HasSelfie, &u.WechatBound, &u.SessionClient, &u.SessionCreated)
 	if isNoRows(err) {
 		return nil, nil
 	}
@@ -197,6 +202,14 @@ func (a *App) authMiddleware() gin.HandlerFunc {
 		if u == nil {
 			writeError(c, rid, errUnauth("UNAUTHENTICATED", "未登录或登录已失效，请重新登录"))
 			return
+		}
+		if u.Role == RoleStudent && !u.IsDemo && u.SessionClient != "" && (!u.HasSelfie || u.SessionClient == "mini") {
+			switch c.FullPath() {
+			case "/api/v1/me", "/api/v1/me/selfie", "/api/v1/me/wechat", "/api/v1/sessions/current":
+			default:
+				writeError(c, rid, errConflict("PROFILE_REQUIRED", "请先完善个人信息", nil))
+				return
+			}
 		}
 		c.Set(ctxUserKey, u)
 		c.Next()
@@ -336,7 +349,14 @@ func (a *App) write(requireKey bool, fn func(w *writeCtx) (any, error)) gin.Hand
 		}
 		endpoint := c.Request.Method + " " + c.FullPath()
 		bodyHash := sha256hex(endpoint + "\n" + string(raw))
-		useKey := key != ""
+		if strings.HasSuffix(endpoint, "/attendance") || strings.HasSuffix(endpoint, "/attendance/submit") {
+			bodyHash = sha256hex(bodyHash + "\n" + c.Param("id") + "\n" + punchBinding(c))
+		}
+		// 登录凭证不可经幂等缓存重放，绑定和签到回执仅限原会话。
+		if strings.HasSuffix(endpoint, "/me/wechat") {
+			bodyHash = sha256hex(bodyHash + bearerToken(c))
+		}
+		useKey := key != "" && !strings.HasSuffix(endpoint, "/sessions/wechat")
 		if useKey {
 			tag, err := tx.Exec(ctx, `INSERT INTO request_keys(account_id,key,endpoint,request_hash,status_code,created_at) VALUES($1,$2,$3,$4,0,$5) ON CONFLICT (account_id,key) DO NOTHING`,
 				account, key, endpoint, bodyHash, a.now())

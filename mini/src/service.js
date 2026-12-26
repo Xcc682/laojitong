@@ -9,6 +9,7 @@ const API_ORIGIN_KEY = 'ljt-api-origin'
 const API_BUILD_ORIGIN = (import.meta.env.VITE_API_ORIGIN || 'http://127.0.0.1:18080').replace(/\/+$/, '')
 const API_ORIGIN_GRACE_MS = 260
 function apiOriginCandidates() {
+  if (API_BUILD_ORIGIN.startsWith('https://')) return [API_BUILD_ORIGIN]
   const list = []
   const push = (o) => {
     o = String(o || '').trim().replace(/\/+$/, '')
@@ -214,8 +215,11 @@ const avatarMap = {
   audit: 'f3', 'U-AUDIT': 'f3', '周文清': 'f3',
   admin: 'm4', 'U-ADMIN': 'm4', '学院管理员': 'm4',
 }
+const ownAvatar = ref('')
 const avatarPool = ['f1', 'm1', 'f2', 'm2', 'f3', 'm3', 'f4', 'm4']
 export function avatarOf(u) {
+  const id = typeof u === 'string' ? u : u?.student_id || u?.id
+  if (id && db.user?.id === id && db.user.personal_account && ownAvatar.value) return ownAvatar.value
   const isObj = u && typeof u === 'object'
   const keys = isObj ? [u.account, u.id, u.student_id, u.name] : [u]
   for (const k of keys) {
@@ -494,6 +498,7 @@ let stateToken
 function clearSession() {
   seq++
   stateToken = null
+  ownAvatar.value = ''
   closeSheet(false)
   lastError.value = null
   lastResult.value = null
@@ -513,7 +518,9 @@ function sessionChanged(event) {
 window.addEventListener('storage', sessionChanged)
 if (import.meta.hot) import.meta.hot.dispose(() => window.removeEventListener('storage', sessionChanged))
 // #endif
-export function logout() {
+export function logout(manual = true) {
+  if (manual) uni.setStorageSync('ljt-manual-login', '1')
+  uni.removeStorageSync('ljt-wx-auto')
   if (getToken()) request('/sessions/current', null, 'DELETE').catch(() => {})
   uni.removeStorageSync('ljt-token')
   clearSession()
@@ -529,9 +536,10 @@ export function logout() {
 export function request(path, body, method = body ? 'POST' : 'GET') {
   return new Promise((resolve, reject) => {
     const token = getToken()
-    if (body && path !== '/sessions' && path !== '/auth/register' && (!db.user || token !== stateToken))
+    if (body && !path.startsWith('/sessions') && path !== '/auth/register' && (!db.user || token !== stateToken))
       return reject(Error('账号已切换，请重新打开页面'))
     const header = { 'content-type': 'application/json', Authorization: 'Bearer ' + token, 'X-Device-Id': deviceId() }
+    header['X-Student-Client'] = clientKind
     if (body) header['Idempotency-Key'] = Date.now() + '-' + Math.random().toString(36).slice(2)
     const send = (url) =>
       uni.request({
@@ -541,7 +549,7 @@ export function request(path, body, method = body ? 'POST' : 'GET') {
         header,
         timeout: 10000,
         success: (res) => {
-          if (res.statusCode === 401 && !path.startsWith('/sessions') && path !== '/auth/register' && token === getToken()) logout()
+          if (res.statusCode === 401 && !path.startsWith('/sessions') && path !== '/auth/register' && token === getToken()) expireSession()
           if (res.statusCode >= 200 && res.statusCode < 300 && typeof res.data === 'object' && res.data)
             return resolve(res.data)
           const err = Error(res.data?.message || '请求失败，请刷新后重试')
@@ -582,10 +590,14 @@ export function refresh(force = false) {
   return task
 }
 async function fetchState(auth) {
-  if (!auth) {
-    logout()
-    return
+  // #ifdef MP-WEIXIN
+  if (busy.value && !auth) return
+  if (!checkedWechat && (!auth || uni.getStorageSync('ljt-wx-auto')) && !uni.getStorageSync('ljt-manual-login')) {
+    checkedWechat = true
+    return loginWithWechat(true)
   }
+  // #endif
+  if (!auth) return logout(false)
   const v = ++seq
   try {
     const q = selectedTerm.value ? '?term_id=' + encodeURIComponent(selectedTerm.value) : ''
@@ -600,13 +612,19 @@ async function fetchState(auth) {
     if (s.user.role !== 'student') return logout()
     for (const k of ['records', 'activities', 'students', 'terms']) s[k] ??= []
     stateToken = auth
+    if (needsProfile(s.user)) return showProfileSetup()
+    if (db.user?.id !== s.user.id) ownAvatar.value = ''
     Object.assign(db, s)
+    if (s.user.has_selfie && !ownAvatar.value) loadOwnAvatar(auth)
     now.value = dayjs(s.server_time)
     error.value = ''
     loaded.value = true
     return true
   } catch (e) {
-    if (v === seq && auth === getToken()) error.value = e.message
+    if (v === seq && auth === getToken()) {
+      if (e.code === 'PROFILE_REQUIRED') return showProfileSetup()
+      error.value = e.message
+    }
   }
 }
 // 下拉刷新手势归属：只结束本页本次手势开启的原生刷新，后台轮询/写入回读与其它页面的下拉都不调用 stopPullDownRefresh。
@@ -673,6 +691,113 @@ export function resumePullRefresh(page) {
   return true
 }
 export const pullRefresh = () => finishPullRefresh()
+let clientKind = 'h5'
+// #ifdef MP-WEIXIN
+clientKind = 'mini'
+// #endif
+let checkedWechat = false, settingUp = false
+function needsProfile(user) {
+  return user.personal_account && (!user.has_selfie || (clientKind === 'mini' && !user.wechat_verified))
+}
+function showProfileSetup() {
+  if (settingUp || topPage()?.route === 'pages/selfie') return
+  settingUp = true
+  uni.reLaunch({ url: '/pages/selfie', complete: () => { settingUp = false } })
+}
+function enterStudent(d) {
+  clearSession()
+  checkedWechat = true
+  uni.setStorageSync('ljt-token', d.token)
+  uni.removeStorageSync('ljt-manual-login')
+  uni.removeStorageSync('ljt-wx-auto')
+  if (d.user.wechat_verified) uni.setStorageSync('ljt-wx-auto','1')
+  if (needsProfile(d.user)) return showProfileSetup()
+  uni.reLaunch({url:'/pages/home'})
+}
+async function loadOwnAvatar(token) {
+  try {
+    const data = await request('/me/selfie')
+    if (getToken() === token && stateToken === token) ownAvatar.value = data.avatar
+  } catch {}
+}
+function expireSession() {
+  // #ifdef MP-WEIXIN
+  if (uni.getStorageSync('ljt-wx-auto')) {
+    if (!busy.value) loginWithWechat(true)
+    return
+  }
+  // #endif
+  logout(false)
+}
+export async function setupUser() {
+  const token = getToken()
+  if (!token) return logout(false)
+  const { user } = await request('/me')
+  if (token !== getToken()) return
+  stateToken = token
+  db.user = user
+  if (user.has_selfie) await loadOwnAvatar(token)
+  return user
+}
+// #ifdef MP-WEIXIN
+function wechatCode() {
+  return new Promise((resolve,reject) => uni.login({
+    provider: 'weixin',
+    success: r => r.code ? resolve(r.code) : reject(Error('未取得微信登录凭证')),
+    fail: () => reject(Error('微信登录失败，请重试')),
+  }))
+}
+export async function bindWechat() {
+  const token = getToken()
+  const code = await wechatCode()
+  if (token !== getToken()) throw Error('账号已切换')
+  await request('/me/wechat', { code })
+  if (token === getToken()) uni.setStorageSync('ljt-wx-auto','1')
+}
+export async function loginWithWechat(auto = false) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    const d = await request('/sessions/wechat',{code:await wechatCode()})
+    enterStudent(d)
+  } catch (e) {
+    if (auto) logout(false)
+    else error.value = e.message
+  } finally {
+    busy.value = false
+  }
+}
+// #endif
+export async function saveSelfie(file) {
+  const token=getToken()
+  if (!token || token!==stateToken) throw Error('请重新登录')
+  // #ifdef H5
+  const body=new FormData()
+  body.append('file',file,'avatar.jpg')
+  const res=await fetch(base+'/me/selfie',{method:'POST',headers:{Authorization:'Bearer '+token},body})
+  const data=await res.json().catch(()=>({}))
+  if (res.status===401) expireSession()
+  if (!res.ok || !data.ok) throw Error(data.message || '上传失败，请重试')
+  // #endif
+  // #ifdef MP-WEIXIN
+  const origin=await resolveApiOrigin()
+  await new Promise((resolve,reject)=>uni.uploadFile({
+    url:origin+'/api/v1/me/selfie',filePath:file,name:'file',timeout:20000,
+    header:{Authorization:'Bearer '+token},
+    success:res=>{
+      let data
+      try { data=JSON.parse(res.data) } catch {}
+      if (res.statusCode===401) expireSession()
+      if (data?.ok) resolve()
+      else reject(Error(data?.message || '上传失败，请重试'))
+    },
+    fail:()=>reject(Error('上传失败，请重试')),
+  }))
+  // #endif
+  if (getToken()!==token) throw Error('账号已切换')
+  ownAvatar.value=''
+}
 export async function login(account, password) {
   if (busy.value) return
   busy.value = true
@@ -680,8 +805,7 @@ export async function login(account, password) {
   try {
     const d = await request('/sessions', { account, password })
     if (d.user.role !== 'student') throw Error('请使用学生账号')
-    uni.setStorageSync('ljt-token', d.token)
-    uni.reLaunch({ url: '/pages/home' })
+    enterStudent(d)
   } catch (e) {
     error.value = e.message
   } finally {
@@ -694,8 +818,7 @@ export async function registerStudent(payload) {
   error.value = ''
   try {
     const d = await request('/auth/register', payload)
-    uni.setStorageSync('ljt-token', d.token)
-    uni.reLaunch({ url: '/pages/home' })
+    enterStudent(d)
   } catch (e) {
     error.value = e.message
   } finally {

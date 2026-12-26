@@ -239,7 +239,7 @@ try {
   await rowAB.waitFor({ timeout: 9000 })
   await rowDB.waitFor({ timeout: 9000 })
   const rowATxt = (await rowAB.innerText()).replace(/\s+/g, ' ')
-  ok(rowATxt.includes(A.name) && rowATxt.includes(A.account) && rowATxt.includes('24会计1班') && rowATxt.includes('申请于'), '队列行展示姓名/账号/班级/申请时间: ' + rowATxt)
+  ok(rowATxt.includes(A.name) && rowATxt.includes(A.account) && rowATxt.includes('会计241') && rowATxt.includes('申请于'), '队列行展示姓名/账号/班级/申请时间: ' + rowATxt)
   eq((await rowAB.locator('.appBtn').allInnerTexts()).map((s) => s.trim()).join(','), '不通过,通过', '队列行操作按钮为 不通过/通过')
   await shot(pB, '04-B-review-queue')
   // 通过 A

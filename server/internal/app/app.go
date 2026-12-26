@@ -26,22 +26,26 @@ const (
 
 // App 持有数据库、Redis 与配置，是所有 HTTP 处理器共享的依赖集合。
 type App struct {
-	Cfg *Config
-	DB  *pgxpool.Pool
-	RDB *redis.Client
-	Loc *time.Location
+	exchangeWX func(context.Context, string, string, string) (string, error)
+	Cfg        *Config
+	DB         *pgxpool.Pool
+	RDB        *redis.Client
+	Loc        *time.Location
 }
 
 // User 是登录后的操作者。
 type User struct {
-	ID          string
-	Account     string
-	Name        string
-	Role        string
-	CollegeID   string
-	CollegeName string
-	ClassName   string
-	IsDemo      bool
+	ID                     string
+	Account                string
+	Name                   string
+	Role                   string
+	CollegeID              string
+	CollegeName            string
+	ClassName              string
+	IsDemo                 bool
+	HasSelfie, WechatBound bool
+	SessionClient          string
+	SessionCreated         time.Time
 }
 
 // Term 是学期与绑定的规则版本。

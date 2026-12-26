@@ -296,7 +296,7 @@ func (a *App) attendance(w *writeCtx) (any, error) {
 	}
 	id := w.c.Param("id")
 	var in attendanceInput
-	if err := w.bind(&in); err != nil {
+	if err := a.readPunch(w, &in); err != nil {
 		return nil, err
 	}
 	return a.attendanceFor(w, id, in)
@@ -309,7 +309,7 @@ func (a *App) attendanceSubmit(w *writeCtx) (any, error) {
 		return nil, errForbidden("仅学生本人可签到或签退")
 	}
 	var in attendanceInput
-	if err := w.bind(&in); err != nil {
+	if err := a.readPunch(w, &in); err != nil {
 		return nil, err
 	}
 	in.Code = strings.TrimSpace(in.Code)

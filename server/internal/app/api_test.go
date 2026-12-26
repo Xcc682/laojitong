@@ -115,6 +115,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	t.Cleanup(func() { _ = rdb.Close() })
 	_ = flushTestKeys(ctx, rdb, "ljt-test:")
 
+	cfg.LegacyAttendance = true // 既有明文客户端兼容用例。新版协议另测严格模式。
 	cfg.RedisDB = 1
 	cfg.RedisPrefix = "ljt-test:"
 	cfg.CodeTTL = 60 * time.Second
@@ -486,7 +487,7 @@ func TestSeedStateByRole(t *testing.T) {
 			}
 		}
 	}
-	if str(s1["user"].(map[string]any)["class_name"]) != "24会计1班" {
+	if str(s1["user"].(map[string]any)["class_name"]) != "会计241" {
 		t.Errorf("stu1 班级错误: %v", s1["user"])
 	}
 	// 非学生视角的 Activity 按契约同样带 enrollment_action / enrollment_version 字段且恒为 null。
@@ -571,7 +572,7 @@ func TestSeedStateByRole(t *testing.T) {
 	if str(b01["anomaly"]) != "缺签退" || len(b01["history"].([]any)) < 3 {
 		t.Errorf("stu2 的 A-B01 记录异常/历史不符合预期: %v", b01)
 	}
-	// 审核人：本院 38 名在册学生（含零记录与 25电商1班 30 人），且看不到机电学院
+	// 审核人：本院 38 名在册学生（含零记录与 电商251 30 人），且看不到机电学院
 	if n := len(as["students"].([]any)); n != 38 {
 		t.Errorf("审核人应看到本院 38 名学生，实际 %d", n)
 	}
@@ -580,7 +581,7 @@ func TestSeedStateByRole(t *testing.T) {
 			t.Error("审核人不应看到机电学院学生")
 		}
 	}
-	// 组 C：25电商1班 27 正常待认定 + 3 异常
+	// 组 C：电商251 27 正常待认定 + 3 异常
 	cRecs := recordsOf(as, "A-C01")
 	if len(cRecs) != 30 {
 		t.Fatalf("组 C 应有 30 条记录，实际 %d", len(cRecs))
@@ -647,14 +648,14 @@ func TestSeedStateByRole(t *testing.T) {
 		m := r.(map[string]any)
 		byClass[str(m["class_name"])] = m
 	}
-	if num(byClass["24工商1班"]["roster"]) != 0 || str(byClass["24工商1班"]["rate"]) != "—" {
-		t.Errorf("空班应显示 0 人与 —: %v", byClass["24工商1班"])
+	if num(byClass["工商241"]["roster"]) != 0 || str(byClass["工商241"]["rate"]) != "—" {
+		t.Errorf("空班应显示 0 人与 —: %v", byClass["工商241"])
 	}
-	if num(byClass["24会计1班"]["roster"]) != 6 || num(byClass["24会计1班"]["minutes_total"]) != 717 || str(byClass["24会计1班"]["rate"]) != "0.0%" {
-		t.Errorf("24会计1班汇总不符: %v", byClass["24会计1班"])
+	if num(byClass["会计241"]["roster"]) != 6 || num(byClass["会计241"]["minutes_total"]) != 717 || str(byClass["会计241"]["rate"]) != "0.0%" {
+		t.Errorf("会计241汇总不符: %v", byClass["会计241"])
 	}
-	if num(byClass["25电商1班"]["roster"]) != 30 || num(byClass["25电商1班"]["minutes_total"]) != 0 {
-		t.Errorf("25电商1班汇总不符: %v", byClass["25电商1班"])
+	if num(byClass["电商251"]["roster"]) != 30 || num(byClass["电商251"]["minutes_total"]) != 0 {
+		t.Errorf("电商251汇总不符: %v", byClass["电商251"])
 	}
 	_ = stu1
 	_ = audit
@@ -670,7 +671,7 @@ func TestActivityLifecycleAndValidation(t *testing.T) {
 		field  string
 	}{
 		{func(b map[string]any) { b["task"] = "" }, "task"},
-		{func(b map[string]any) { b["standard"] = "" }, "standard"},
+		{func(b map[string]any) { b["standard"] = strings.Repeat("标", 501) }, "standard"},
 		{func(b map[string]any) { b["title"] = "短" }, "title"},
 		{func(b map[string]any) { b["title"] = strings.Repeat("长", 41) }, "title"},
 		{func(b map[string]any) { b["capacity"] = 0 }, "capacity"},
@@ -1319,8 +1320,8 @@ func TestAttendanceLiveAndLockout(t *testing.T) {
 	// 10) 结场判定
 	hs := e.state(host)
 	rec1 := findRecord(t, hs, rStu1)
-	if str(rec1["status"]) != "ready" || num(rec1["suggested"]) != 4 || str(rec1["anomaly"]) != "" {
-		t.Errorf("正常记录应为 ready 且建议 4 分钟: %v", rec1)
+	if str(rec1["status"]) != "approved" || num(rec1["minutes"]) != 4 || str(rec1["anomaly"]) != "" {
+		t.Errorf("正常记录应自动计入 4 分钟: %v", rec1)
 	}
 	recS02 := findRecord(t, hs, rS02)
 	if str(recS02["status"]) != "exception" || str(recS02["anomaly"]) != "缺签到和签退" || num(recS02["suggested"]) != 0 {
@@ -1330,11 +1331,8 @@ func TestAttendanceLiveAndLockout(t *testing.T) {
 	if str(recS04["status"]) != "exception" || num(recS04["suggested"]) != 0 {
 		t.Errorf("无考勤记录应为异常: %v", recS04)
 	}
-	// 审核：正常记录通过（4 分钟）；异常记录不能直接通过
-	r = e.ok(http.MethodPost, "/decisions", audit, map[string]any{"items": []map[string]any{{"id": rStu1, "version": num(rec1["version"])}}, "action": "approve", "reason": "现场核实完成"})
-	if num(r["after"]) != 226 { // stu1 原 222 + 4
-		t.Errorf("stu1 认定后应为 226 分钟，实际 %v", r["after"])
-	}
+	// 自动计入后，重复审批不能再加时长。
+	e.fail(http.MethodPost, "/decisions", audit, map[string]any{"items": []map[string]any{{"id": rStu1, "version": num(rec1["version"])}}, "action": "approve", "reason": "现场核实完成"}, 409, "INVALID_STATE")
 	if nu := findStudent(t, e.state(stu1), "U-STU1"); num(nu["minutes"]) != 226 || num(nu["version"]) == 0 {
 		t.Errorf("stu1 有效分钟应为 226: %v", nu)
 	}

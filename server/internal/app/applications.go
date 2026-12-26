@@ -97,7 +97,7 @@ func (r *readCtx) applications() (any, error) {
 		if err = rows.Scan(&eid, &version, &name, &class, &applied, &account); err != nil {
 			return nil, err
 		}
-		items = append(items, map[string]any{"id": eid, "version": version, "name": name, "class_name": class, "account": account, "applied_at": FormatTime(applied, r.Loc)})
+		items = append(items, map[string]any{"id": eid, "version": version, "name": name, "class_name": classLabel(class), "account": account, "applied_at": FormatTime(applied, r.Loc)})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

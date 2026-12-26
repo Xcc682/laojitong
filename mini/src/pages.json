@@ -8,6 +8,10 @@
       }
     },
     {
+      "path": "pages/selfie",
+      "style": {"navigationBarTitleText":"个人头像"}
+    },
+    {
       "path": "pages/profile",
       "style": {"navigationBarTitleText":"个人信息"}
     },

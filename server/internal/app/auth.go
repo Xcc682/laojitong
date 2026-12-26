@@ -15,10 +15,16 @@ func userJSON(u *User, term *Term) map[string]any {
 		"id":           u.ID,
 		"name":         u.Name,
 		"role":         u.Role,
-		"class_name":   u.ClassName,
+		"class_name":   classLabel(u.ClassName),
 		"account":      u.Account,
 		"college_id":   u.CollegeID,
 		"college_name": u.CollegeName,
+	}
+	if u.Role == RoleStudent && !u.IsDemo {
+		m["personal_account"] = true
+		m["has_selfie"] = u.HasSelfie
+		m["wechat_bound"] = u.WechatBound
+		m["wechat_verified"] = u.SessionClient == "wx_verified"
 	}
 	if term != nil {
 		m["term_id"] = term.ID
@@ -58,13 +64,25 @@ func (a *App) handleSession(w *writeCtx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return a.issueSession(w, u, studentClient(w))
+}
+
+func studentClient(w *writeCtx) string {
+	switch w.c.GetHeader("X-Student-Client") {
+	case "mini", "h5":
+		return w.c.GetHeader("X-Student-Client")
+	}
+	return ""
+}
+func (a *App) issueSession(w *writeCtx, u *User, client string) (any, error) {
+	u.SessionClient = client
 	term, err := w.App.currentTerm(w.ctx(), w.tx)
 	if err != nil {
 		return nil, err
 	}
 	token := newToken()
-	if _, err := w.tx.Exec(w.ctx(), `INSERT INTO sessions(token,user_id,created_at,expires_at) VALUES($1,$2,$3,$4)`,
-		token, u.ID, w.now, w.now.Add(a.Cfg.SessionTTL)); err != nil {
+	if _, err := w.tx.Exec(w.ctx(), `INSERT INTO sessions(token,user_id,created_at,expires_at,student_client) VALUES($1,$2,$3,$4,$5)`,
+		token, u.ID, w.now, w.now.Add(a.Cfg.SessionTTL), client); err != nil {
 		return nil, err
 	}
 	_ = writeAudit(w.ctx(), w.tx, w.now, u.ID, u.Name, "login", "user", u.ID, nil, w.requestID)
@@ -80,9 +98,9 @@ func (a *App) handleSession(w *writeCtx) (any, error) {
 
 func loadUserByID(ctx context.Context, q DBTX, id string) (*User, error) {
 	var u User
-	err := q.QueryRow(ctx, `SELECT u.id,u.account,u.name,u.role,u.college_id,COALESCE(c.name,''),COALESCE(col.name,''),u.is_demo
-		FROM users u LEFT JOIN classes c ON c.id=u.class_id LEFT JOIN colleges col ON col.id=u.college_id WHERE u.id=$1`, id).
-		Scan(&u.ID, &u.Account, &u.Name, &u.Role, &u.CollegeID, &u.ClassName, &u.CollegeName, &u.IsDemo)
+	err := q.QueryRow(ctx, `SELECT u.id,u.account,u.name,u.role,u.college_id,COALESCE(c.name,''),COALESCE(col.name,''),u.is_demo,p.user_id IS NOT NULL,p.wechat_id_hash IS NOT NULL
+		FROM users u LEFT JOIN student_profiles p ON p.user_id=u.id LEFT JOIN classes c ON c.id=u.class_id LEFT JOIN colleges col ON col.id=u.college_id WHERE u.id=$1`, id).
+		Scan(&u.ID, &u.Account, &u.Name, &u.Role, &u.CollegeID, &u.ClassName, &u.CollegeName, &u.IsDemo, &u.HasSelfie, &u.WechatBound)
 	if isNoRows(err) {
 		return nil, errNotFound("用户不存在")
 	}

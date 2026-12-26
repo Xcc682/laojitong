@@ -61,6 +61,11 @@ func scanActivity(row interface{ Scan(...any) error }) (*ActivityRow, error) {
 	if a.AudienceTargets == nil {
 		a.AudienceTargets = []AudienceTarget{}
 	}
+	if a.AudienceScope == "class" {
+		for i := range a.AudienceTargets {
+			a.AudienceTargets[i].Label = classLabel(a.AudienceTargets[i].Label)
+		}
+	}
 	a.SignupStart, a.StartAt, a.EndAt, a.Deadline, a.ClosedAt, a.OpenedAt, a.SwitchedOutAt = tsPtr(signupStart), tsPtr(startAt), tsPtr(endAt), tsPtr(deadline), tsPtr(closedAt), tsPtr(openedAt), tsPtr(sw)
 	a.GeoLat, a.GeoLng = f8Ptr(lat), f8Ptr(lng)
 	a.CompletionPhotoAt = tsPtr(cmpAt)
@@ -679,7 +684,7 @@ func buildRecordJSON(r *RecordRow, loc *time.Location) map[string]any {
 		"geo_rejection_count": len(r.GeoRejections),
 		"student_id":          r.StudentID,
 		"name":                r.StudentName,
-		"class_name":          r.ClassName,
+		"class_name":          classLabel(r.ClassName),
 		"in_at":               FormatTimePtr(r.InAt, loc),
 		"out_at":              FormatTimePtr(r.OutAt, loc),
 		"completion":          r.Completion,
@@ -728,7 +733,7 @@ func buildStudentJSON(s *StudentRow) map[string]any {
 	return map[string]any{
 		"id":         s.ID,
 		"name":       s.Name,
-		"class_name": s.ClassName, "class_id": s.ClassID, "college_id": s.CollegeID, "is_demo": s.IsDemo,
+		"class_name": classLabel(s.ClassName), "class_id": s.ClassID, "college_id": s.CollegeID, "is_demo": s.IsDemo,
 		"minutes": s.Minutes,
 		"credit":  s.Credit,
 		"version": s.Version,

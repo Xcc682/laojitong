@@ -5,6 +5,9 @@ import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import AppSheet from '../components/AppSheet.vue'
 import OptionSheet from '../components/OptionSheet.vue'
 import Sprout from '../components/Sprout.vue'
+// #ifdef MP-WEIXIN
+import { loginWithWechat } from '../service'
+// #endif
 import { login, request, registerStudent, busy, error, avatarOf } from '../service'
 
 // mode: 'login' | 'register' | 'demo'
@@ -21,25 +24,21 @@ const realName = ref('')
 const collegeName = ref('')
 const majorName = ref('')
 const regPassword = ref('')
-const collegeSheet = ref(false)
+const picker = ref('')
+const catalog = ref([])
+const colleges = computed(() => catalog.value.map(c => ({ value: c.name, label: c.name })))
+const majors = computed(() => catalog.value.find(c => c.name === collegeName.value)?.majors || [])
+const majorOptions = computed(() => majors.value.map(m => ({ value: m.name, label: m.name })))
+const selectedMajor = computed(() => majors.value.find(m => m.name === majorName.value))
 
 // 演示体验账号
 const demo = ref(null)
 const activation = ref('')
 const demoUser = ref('stu1')
 const demoOptions = [
-  { id: 'stu1', label: '学生甲', desc: '林晓满 · 24会计1班' },
-  { id: 'stu2', label: '学生乙', desc: '苏明远 · 24会计1班' },
+  { id: 'stu1', label: '学生甲', desc: '林晓满 · 会计241' },
+  { id: 'stu2', label: '学生乙', desc: '苏明远 · 会计241' },
 ]
-
-// PTU 二级学院清单
-const ptuColleges = [
-  '管理学院', '商学院', '数学与金融学院', '计算机与大数据学院',
-  '人工智能学院', '机电与信息工程学院', '智能制造学院', '土木工程学院',
-  '环境与生物工程学院', '文化与传播学院', '外国语学院', '基础教育学院',
-  '基础医学院', '护理学院', '药学与医学技术学院', '工艺美术学院',
-  '音乐学院', '体育学院', '马克思主义学院',
-].map((name) => ({ value: name, label: name }))
 
 const studyTypes = {
   '1': '普通全日制本科',
@@ -80,14 +79,14 @@ const stuNoError = computed(() => {
 })
 
 const classPreview = computed(() => {
-  if (!parsed.value || !majorName.value.trim()) return ''
-  return `${parsed.value.gradeShort}${majorName.value.replace(/\s+/g, '').replace(/专业$/, '')}${parsed.value.classNo}班`
+  if (!parsed.value || !selectedMajor.value) return ''
+  return `${selectedMajor.value.short}${parsed.value.gradeShort}${parsed.value.classNo}`
 })
 
 const canRegister = computed(() =>
   !!parsed.value &&
   realName.value.trim().length >= 2 &&
-  (demo.value === true ? !!collegeName.value && majorName.value.trim().length >= 2 : demo.value === false && !!activation.value.trim()) &&
+  (demo.value === true ? !!selectedMajor.value : demo.value === false && !!activation.value.trim()) &&
   regPassword.value.length >= 6 &&
   !busy.value,
 )
@@ -101,13 +100,21 @@ function onFocus(key) {
 function onBlur(key) {
   if (focused.value === key) focused.value = ''
 }
-function openCollegeSheet() {
-  focused.value = 'college'
-  collegeSheet.value = true
+function openPicker(key) {
+  if (!catalog.value.length) return loadMeta()
+  uni.hideKeyboard()
+  picker.value = key === 'major' && !collegeName.value ? 'college' : key
+  focused.value = picker.value
 }
-function closeCollegeSheet() {
-  collegeSheet.value = false
-  if (focused.value === 'college') focused.value = ''
+function selectOption(value) {
+  if (picker.value === 'college') {
+    if (value !== collegeName.value) majorName.value = ''
+    collegeName.value = value
+  } else majorName.value = value
+}
+function closePicker() {
+  picker.value = ''
+  focused.value = ''
 }
 function switchMode(next) {
   error.value = ''
@@ -133,10 +140,18 @@ function submitRegister() {
   })
 }
 
-onShow(() => {
+async function loadMeta() {
   error.value = ''
-  request('/auth/meta').then(m => { demo.value = m.is_demo }).catch(e => { error.value = e.message })
-})
+  try {
+    const meta = await request('/auth/meta')
+    demo.value = meta.is_demo
+    catalog.value = meta.registration_colleges || []
+    if (demo.value && !catalog.value.length) error.value = '专业列表加载失败，请重试'
+  } catch (e) {
+    error.value = e.message
+  }
+}
+onShow(loadMeta)
 </script>
 <template>
   <view class="login">
@@ -197,6 +212,9 @@ onShow(() => {
         >
           <Sprout v-if="busy" small />进入劳纪通
         </button>
+        <!-- #ifdef MP-WEIXIN -->
+        <button class="btn btn-ghost" :disabled="busy" @tap="loginWithWechat(false)">微信登录</button>
+        <!-- #endif -->
         <view v-if="demo" class="loginFoot">
           <button role="button" tabindex="0" class="textBtn" @tap="switchMode('demo')">演示账号体验</button>
         </view>
@@ -220,10 +238,9 @@ onShow(() => {
           <view class="parsedRow">
             <text class="pChip pine">{{ parsed.grade }}</text>
             <text class="pChip pine">{{ parsed.studyType }}</text>
-            <text class="pChip">{{ parsed.classLabel }}</text>
+            <text class="pChip">{{ classPreview || parsed.classLabel }}</text>
             <text class="pChip">第{{ parsed.seqNo }}号</text>
           </view>
-          <text v-if="demo" class="parsedSub num">院系码 {{ parsed.deptCode }} · 专业码 {{ parsed.majorCode }}，请确认学院与专业</text>
         </view>
         <text v-else-if="stuNoError" class="fieldErr">{{ stuNoError }}</text>
 
@@ -244,26 +261,17 @@ onShow(() => {
           :class="{ focused: focused === 'college', floated: isUp('college', collegeName) }"
           role="button"
           tabindex="0"
-          @tap="openCollegeSheet"
+          @tap="openPicker('college')"
         >
           <text class="flLabel">所属学院</text>
           <text class="flValue">{{ collegeName }}</text>
           <UniIcons type="down" size="13" color="#6b7280" />
         </view>
-        <view class="flField" :class="{ focused: focused === 'major', floated: isUp('major', majorName) }" @touchstart="onFocus('major')" @tap="onFocus('major')">
+        <view class="flField flSelect" :class="{ focused: focused === 'major', floated: isUp('major', majorName) }"
+          role="button" tabindex="0" @tap="openPicker('major')">
           <text class="flLabel">专业</text>
-          <input
-            v-model="majorName"
-            class="flInput"
-            maxlength="30"
-            aria-label="专业"
-            @focus="onFocus('major')"
-            @blur="onBlur('major')"
-          />
-        </view>
-        <view v-if="classPreview" class="bindPreview fade-up">
-          <UniIcons type="checkmarkempty" size="13" color="#0f5d46" />
-          <text>自动绑定班级：<text class="bindStrong">{{ classPreview }}</text></text>
+          <text class="flValue">{{ majorName }}</text>
+          <UniIcons type="down" size="13" color="#6b7280" />
         </view>
         </template>
         <view v-else-if="demo === false" class="flField" :class="{ focused: focused === 'activation', floated: isUp('activation', activation) }" @touchstart="onFocus('activation')">
@@ -281,7 +289,7 @@ onShow(() => {
             @blur="onBlur('regPw')"
           />
         </view>
-        <view v-if="error" class="alert">{{ error }}</view>
+        <view v-if="error" class="alert">{{ error }}<text v-if="demo === null || (demo && !catalog.length)" @tap="loadMeta"> · 重试</text></view>
         <button
           role="button"
           class="btn btn-primary loginBtn"
@@ -321,13 +329,12 @@ onShow(() => {
     </view>
   </view>
   <OptionSheet
-    :open="collegeSheet"
-    title="选择所属学院"
-    subtitle="转专业同学可按当前所在学院选择"
-    :options="ptuColleges"
-    :value="collegeName"
-    @select="(v) => (collegeName = v)"
-    @close="closeCollegeSheet"
+    :open="!!picker"
+    :title="picker === 'major' ? '选择专业' : '选择所属学院'"
+    :options="picker === 'major' ? majorOptions : colleges"
+    :value="picker === 'major' ? majorName : collegeName"
+    @select="selectOption"
+    @close="closePicker"
   />
   <AppSheet />
 </template>
@@ -523,23 +530,6 @@ onShow(() => {
 .pChip.pine {
   background: #0f5d46;
   color: #ffffff;
-}
-.parsedSub {
-  display: block;
-  margin-top: 6px;
-  font-size: 11.5px;
-  color: #3f5d52;
-}
-.bindPreview {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin: -10px 0 16px 4px;
-  font-size: 12px;
-  color: #0f5d46;
-}
-.bindStrong {
-  font-weight: 700;
 }
 .accounts {
   display: flex;

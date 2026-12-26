@@ -210,7 +210,7 @@ func (a *App) buildDashboard(ctx context.Context, tx pgx.Tx, term *Term, source 
 		if clsID != "" {
 			cls := clsMap[clsID]
 			if cls == nil {
-				cls = &classStat{ID: clsID, Name: clsName, CollegeName: cs.Name}
+				cls = &classStat{ID: clsID, Name: classLabel(clsName), CollegeName: cs.Name}
 				if cls.Name == "" {
 					cls.Name = clsID
 				}
@@ -228,7 +228,7 @@ func (a *App) buildDashboard(ctx context.Context, tx pgx.Tx, term *Term, source 
 				ID:          id,
 				Name:        name,
 				CollegeName: cs.Name,
-				ClassName:   clsName,
+				ClassName:   classLabel(clsName),
 				Minutes:     mins,
 				Hours:       dashRound2(float64(mins) / 60.0),
 				Credit:      credit,

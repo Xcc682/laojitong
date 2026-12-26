@@ -122,6 +122,7 @@ func (r *readCtx) authMeta() (any, error) {
 	return map[string]any{
 		"ok":       true,
 		"colleges": colleges, "is_demo": term.IsDemo,
+		"registration_colleges": registrationColleges,
 	}, rows.Err()
 }
 
@@ -253,15 +254,30 @@ func (a *App) handleRegister(w *writeCtx) (any, error) {
 		if mapping != nil {
 			if collegeID == "" && collegeName == "" || mapping["exact"] == true {
 				collegeID, _ = mapping["college_id"].(string)
+				collegeName, _ = mapping["college_name"].(string)
 			}
 			if mapped, _ := mapping["major_name"].(string); mapped != "" && (major == "" || mapping["exact"] == true) {
 				major = mapped
 			}
 		}
+		if collegeID != "" {
+			var canonical string
+			err := w.tx.QueryRow(ctx, "SELECT name FROM colleges WHERE id=$1", collegeID).Scan(&canonical)
+			if err != nil && !isNoRows(err) {
+				return nil, err
+			}
+			if err != nil || (collegeName != "" && collegeName != canonical) {
+				return nil, errValidation("college_id", "请重新选择学院")
+			}
+			collegeName = canonical
+		}
+		if !offersMajor(collegeName, normalizeMajor(major)) && !(mapping != nil && mapping["exact"] == true && mapping["major_name"] == major && major != "") {
+			return nil, errValidation("major", "请选择该学院的专业")
+		}
 	}
 	major = normalizeMajor(major)
 	if n := utf8.RuneCountInString(major); n < 2 || n > 30 {
-		return nil, errValidation("major", "请填写所属专业（2–30 个字）")
+		return nil, errValidation("major", "请选择所属专业")
 	}
 	colID, _, err := resolveOrCreateCollege(ctx, w.tx, collegeID, collegeName)
 	if err != nil {
@@ -305,8 +321,8 @@ func (a *App) handleRegister(w *writeCtx) (any, error) {
 		return nil, err
 	}
 	token := newToken()
-	if _, err := w.tx.Exec(ctx, `INSERT INTO sessions(token, user_id, created_at, expires_at) VALUES($1, $2, $3, $4)`,
-		token, uid, w.now, w.now.Add(a.Cfg.SessionTTL)); err != nil {
+	if _, err := w.tx.Exec(ctx, `INSERT INTO sessions(token, user_id, created_at, expires_at,student_client) VALUES($1, $2, $3, $4,$5)`,
+		token, uid, w.now, w.now.Add(a.Cfg.SessionTTL),studentClient(w)); err != nil {
 		return nil, err
 	}
 	u, err := loadUserByID(ctx, w.tx, uid)

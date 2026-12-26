@@ -322,6 +322,14 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at timestamptz NOT NULL
 );
 
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS student_client text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS student_profiles (
+ user_id text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ avatar_jpeg bytea NOT NULL,
+ wechat_id_hash text UNIQUE,
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- 已有演示库的幂等增量迁移（新库同样执行，均无副作用）
 DO $migration$
 BEGIN

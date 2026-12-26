@@ -56,7 +56,6 @@ const conflict = computed(() =>
       Date.parse(a.value.start_at) < Date.parse(x.end_at),
   ),
 )
-const weekday = computed(() => '周' + '日一二三四五六'[new Date(a.value.start_at).getDay()])
 const introText = computed(() =>
   [a.value.task, a.value.standard, a.value.notes]
     .map((s) => String(s || '').trim())
@@ -68,34 +67,13 @@ function previewCompletionPhoto() {
   if (!completionPhotoSrc.value) return
   uni.previewImage({ urls: [completionPhotoSrc.value], current: completionPhotoSrc.value })
 }
-// 报名区间：展示报名开始–报名结束；旧活动 signup_start=null 视为“发布即开放”。
-const signupRange = computed(() => {
-  const act = a.value,
-    v = view.value
-  const s = act.signup_start || act.signup_open_at,
-    e = act.deadline
-  let text = '—'
-  if (s && e) {
-    const sameDay = fmt(s, 'YYYY-MM-DD') === fmt(e, 'YYYY-MM-DD')
-    text = sameDay
-      ? fmt(s, 'M月D日 HH:mm') + ' – ' + fmt(e, 'HH:mm')
-      : fmt(s, 'M月D日 HH:mm') + ' – ' + fmt(e, 'M月D日 HH:mm')
-  } else if (e) text = '截止至 ' + fmt(e, 'M月D日 HH:mm')
-  else if (s) text = fmt(s, 'M月D日 HH:mm') + ' 起'
-  let hint = '',
-    hot = false
-  if (act.status === 'published') {
-    if (v.phase === 'upcoming') {
-      hint = '尚未开放 · ' + fmt(s, 'M月D日 HH:mm') + ' 开放报名'
-      hot = true
-    } else if (v.phase === 'open') {
-      hint = v.full ? '名额已满' : act.has_leader === false ? '暂停报名' : '报名中'
-      hot = true
-    } else if (v.phase === 'ended') hint = '报名已截止'
-  } else if (act.status === 'in' || act.status === 'out') hint = '报名已截止'
-  else if (act.status === 'closed') hint = '报名已截止'
-  return { text, hint, hot }
-})
+function timeRange(start, end) {
+  if (!start) return end ? '截至 ' + fmt(end, 'M月D日 HH:mm') : '—'
+  const from = fmt(start, 'M月D日 HH:mm')
+  if (!end) return from + ' 起'
+  const sameDay = fmt(start, 'YYYY-MM-DD') === fmt(end, 'YYYY-MM-DD')
+  return from + '–' + fmt(end, sameDay ? 'HH:mm' : 'M月D日 HH:mm')
+}
 const checkin = computed(() => {
   const act = a.value,
     x = r.value
@@ -382,14 +360,11 @@ onPullDownRefresh(pullRefresh)
         <view class="facts">
           <view class="factRow" aria-label="活动时间">
             <UniIcons type="calendar" size="19" color="#0f5d46" />
-            <view class="dateGroup grow num">
-              <text>{{ fmt(a.start_at, 'M月D日') }} {{ weekday }}</text>
-              <text>{{ fmt(a.start_at, 'HH:mm') }}–{{ fmt(a.end_at, 'HH:mm') }}</text>
-            </view>
+            <text class="grow num activityTime">{{ timeRange(a.start_at, a.end_at) }}</text>
           </view>
           <view class="factRow" aria-label="报名时间">
             <view class="deadlineClock" aria-hidden="true"></view>
-            <text class="grow num signupText">{{ signupRange.text }}</text>
+            <text class="grow num signupText">{{ timeRange(a.signup_start || a.signup_open_at, a.deadline) }}</text>
           </view>
           <view
             class="factRow"
@@ -538,7 +513,7 @@ onPullDownRefresh(pullRefresh)
 .factRow { display: flex; gap: 10px; padding: 12px 0; font-size: 15px; line-height: 22px; align-items: flex-start; overflow-wrap: anywhere; }
 .factRow + .factRow { border-top: 1px solid var(--sep); }
 .factRow .uni-icons { flex: none; line-height: 22px; }
-.signupText { font-weight: 620; font-size: 14.5px; line-height: 1.5; }
+.activityTime, .signupText { font-weight: 620; font-size: 14.5px; line-height: 1.5; }
 .signupCol { display: flex; flex-direction: column; gap: 1px; }
 .signupHint { font-size: 12px; line-height: 1.45; color: var(--muted); }
 .signupHint.hot { color: var(--ink); font-weight: 580; }
@@ -554,7 +529,6 @@ onPullDownRefresh(pullRefresh)
   content: ''; position: absolute; left: 45%; top: 15%; width: 3px; height: 5px;
   border-left: 1.5px solid #0f5d46; border-bottom: 1.5px solid #0f5d46;
 }
-.dateGroup { display: flex; flex-wrap: wrap; column-gap: 9px; font-weight: 620; }
 .factHint { white-space: nowrap; color: var(--muted); font-size: 13px; }
 .factHint.slots { color: var(--ink); font-weight: 600; }
 
@@ -679,7 +653,6 @@ onPullDownRefresh(pullRefresh)
 @media (max-width: 365px) {
   .factRow { gap: 7px; font-size: 14px; }
   .factHint { font-size: 12px; }
-  .dateGroup { column-gap: 5px; }
   .detailWrap .actionbar-inner .btn { padding: 0 10px; }
   .dTitle { font-size: 22px; }
   .infoBlock { padding: 14px 14px 15px; }

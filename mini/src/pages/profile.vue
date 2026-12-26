@@ -32,7 +32,7 @@ async function switchUser() {
     <Sprout v-if="!loaded && !db.user && !error" />
     <template v-if="db.user">
       <view class="idStage fade-up">
-        <view class="avatarRing">
+        <view class="avatarRing" @tap="db.user.personal_account && go('selfie')" :aria-label="db.user.personal_account ? '重新拍摄头像' : '头像'">
           <image class="profileAvatar" :src="avatarOf(db.user)" mode="aspectFill" />
         </view>
         <text class="profileName">{{ db.user.name }}</text>
@@ -59,6 +59,11 @@ async function switchUser() {
           <view class="rowIc"><SvgIcon :name="item.icon" size="16" color="#52645d" /></view>
           <text class="rowKey">{{ item.label }}</text>
           <text class="rowVal" :class="{ num: item.num }" selectable>{{ item.value || '—' }}</text>
+        </view>
+        <view v-if="db.user.personal_account" class="rowItem" role="button" @tap="go('selfie')">
+          <view class="rowIc"><UniIcons type="camera" size="18" color="#52645d" /></view>
+          <text class="rowKey">重新拍摄头像</text>
+          <UniIcons type="right" size="14" color="#6b7280"/>
         </view>
       </view>
 

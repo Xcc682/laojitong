@@ -222,7 +222,7 @@ func TestMissingCheckoutCaseToCreditAndCorrection(t *testing.T) {
 		t.Errorf("学分决定应只有 1 条，实际 %d", n)
 	}
 	// 授分后导出：已达标 1、已授分 1
-	rep = e.ok(http.MethodGet, "/reports/terms?format=json&class_name="+url.QueryEscape("24会计1班"), audit, nil)
+	rep = e.ok(http.MethodGet, "/reports/terms?format=json&class_name="+url.QueryEscape("会计241"), audit, nil)
 	row0 = rep["rows"].([]any)[0].(map[string]any)
 	if num(row0["reached"]) != 1 || num(row0["granted"]) != 1 || num(row0["pending"]) != 0 {
 		t.Errorf("授分后汇总不正确: %v", row0)
@@ -301,7 +301,7 @@ func TestMissingCheckoutCaseToCreditAndCorrection(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM decisions WHERE id=$1 AND minutes=105 AND record_id=$2`, dec1, recID); n != 1 {
 		t.Error("旧决定 D1（105 分钟）应仍可查且未被覆写")
 	}
-	rep = e.ok(http.MethodGet, "/reports/terms?format=json&class_name="+url.QueryEscape("24会计1班"), audit, nil)
+	rep = e.ok(http.MethodGet, "/reports/terms?format=json&class_name="+url.QueryEscape("会计241"), audit, nil)
 	row0 = rep["rows"].([]any)[0].(map[string]any)
 	if num(row0["minutes_total"]) != 807 || num(row0["reached"]) != 0 || num(row0["granted"]) != 0 || num(row0["pending"]) != 1 {
 		t.Errorf("更正后汇总应为 合计807/达标0/授分0/待复核1: %v", row0)
@@ -481,7 +481,7 @@ func TestBatchDecisionsAndReports(t *testing.T) {
 		t.Fatalf("活动明细合计 %d 应等于个人分钟之和 %d", actsSum, stuSum)
 	}
 	// 同筛选（班级）下汇总与明细一致；跨院数据不混入
-	cls := url.QueryEscape("25电商1班")
+	cls := url.QueryEscape("电商251")
 	fTerms := e.ok(http.MethodGet, "/reports/terms?format=json&class_name="+cls, audit, nil)
 	if len(fTerms["rows"].([]any)) != 1 || num(fTerms["rows"].([]any)[0].(map[string]any)["minutes_total"]) != 3240 {
 		t.Errorf("班级筛选汇总不正确: %v", fTerms["rows"])
@@ -490,7 +490,7 @@ func TestBatchDecisionsAndReports(t *testing.T) {
 	s := 0
 	for _, r := range fActs["rows"].([]any) {
 		m := r.(map[string]any)
-		if str(m["class_name"]) != "25电商1班" {
+		if str(m["class_name"]) != "电商251" {
 			t.Errorf("班级筛选混入其他班级: %v", m)
 		}
 		s += num(m["minutes"])
@@ -509,7 +509,7 @@ func TestBatchDecisionsAndReports(t *testing.T) {
 	}
 	for _, r := range actsJSON["rows"].([]any) {
 		m := r.(map[string]any)
-		if str(m["class_name"]) == "24机电1班" || str(m["activity_id"]) == "A-D01" {
+		if str(m["class_name"]) == "机电241" || str(m["activity_id"]) == "A-D01" {
 			t.Errorf("审核人导出混入其他学院数据: %v", m)
 		}
 	}
@@ -541,14 +541,14 @@ func TestBatchDecisionsAndReports(t *testing.T) {
 		}
 		seen[row[iClass]] = row
 	}
-	if r := seen["25电商1班"]; r[iRoster] != "30" || r[iReached] != "0" || r[iGranted] != "0" || r[iPending] != "0" || r[iMinutes] != "3240" || r[iRate] != "0.0%" {
-		t.Errorf("25电商1班 CSV 行不正确: %v", r)
+	if r := seen["电商251"]; r[iRoster] != "30" || r[iReached] != "0" || r[iGranted] != "0" || r[iPending] != "0" || r[iMinutes] != "3240" || r[iRate] != "0.0%" {
+		t.Errorf("电商251 CSV 行不正确: %v", r)
 	}
-	if r := seen["24工商1班"]; r[iRoster] != "0" || r[iRate] != "—" || r[iMinutes] != "0" {
+	if r := seen["工商241"]; r[iRoster] != "0" || r[iRate] != "—" || r[iMinutes] != "0" {
 		t.Errorf("空班 CSV 行应为 0 人 / — / 0: %v", r)
 	}
-	if r := seen["24会计1班"]; r[iRoster] != "6" || r[iReached] != "0" || r[iGranted] != "0" || r[iMinutes] != "807" {
-		t.Errorf("24会计1班 CSV 行应为 6 人 / 807 分钟（222+375+210）: %v", r)
+	if r := seen["会计241"]; r[iRoster] != "6" || r[iReached] != "0" || r[iGranted] != "0" || r[iMinutes] != "807" {
+		t.Errorf("会计241 CSV 行应为 6 人 / 807 分钟（222+375+210）: %v", r)
 	}
 	// 班级筛选导出
 	rCls := e.req(http.MethodGet, "/reports/terms?class_name="+cls, audit, nil)

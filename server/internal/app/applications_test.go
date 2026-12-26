@@ -314,7 +314,7 @@ func TestP0BApplyPendingStateAndReports(t *testing.T) {
 	}
 
 	// 无快捷签到资格：即使活动已进入签到阶段并发出有效现场码，待审学生仍不能签到。
-	e.exec(`UPDATE activities SET status='in', opened_at=$2 WHERE id=$1`, id, e.now())
+	e.exec(`UPDATE activities SET status='in', opened_at=$2, start_at=$2, deadline=$2 WHERE id=$1`, id, e.now())
 	rnd := e.ok(http.MethodPost, "/activities/"+id+"/rounds", s01, map[string]any{})
 	code := str(rnd["code"])
 	if code == "" {
@@ -361,7 +361,7 @@ func TestP0BQueueAndApproveReject(t *testing.T) {
 			}
 		}
 	}
-	if str(items[0]["account"]) != "s04" || str(items[0]["class_name"]) != "24会计1班" || str(items[0]["name"]) == "" || str(items[0]["applied_at"]) == "" {
+	if str(items[0]["account"]) != "s04" || str(items[0]["class_name"]) != "会计241" || str(items[0]["name"]) == "" || str(items[0]["applied_at"]) == "" {
 		t.Fatalf("申请人身份字段不完整: %v", items[0])
 	}
 	if num(q["pending_count"]) != 2 || num(q["count"]) != 0 || num(q["capacity"]) != 2 {

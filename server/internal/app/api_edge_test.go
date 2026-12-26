@@ -14,7 +14,7 @@ import (
 // 重叠防御：同一学生的两条有效记录若区间重叠，认定必须被拦下，修正为互不重叠的有据区间后方可通过。
 func TestOverlapConflict(t *testing.T) {
 	e := newTestEnv(t)
-	host, audit, stu1 := e.login("host"), e.login("audit"), e.login("stu1")
+	host, stu1 := e.login("host"), e.login("stu1")
 	now := e.now().Truncate(time.Second)
 
 	// 相邻两场：10:00–12:00 与 12:00–14:00，stu1 同时报名（首尾相接允许）
@@ -75,46 +75,44 @@ func TestOverlapConflict(t *testing.T) {
 	e.ok(http.MethodPost, "/activities/"+idB+"/actions", host, map[string]any{"action": "close", "reason": "任务完成提前结束", "version": vB})
 	hs = e.state(host)
 	recA, recB := findRecord(t, hs, rA), findRecord(t, hs, rB)
-	if str(recA["status"]) != "ready" || num(recA["suggested"]) != 3 || str(recB["status"]) != "ready" || num(recB["suggested"]) != 3 {
-		t.Fatalf("结场后两场均应为 ready/3 分钟: A=%v B=%v", recA, recB)
+	// 正常结场后，考勤完整的 A 自动计入 3 分钟；与 A 时段重叠的 B 标为异常，等待学生补签申请。
+	if str(recA["status"]) != "approved" || num(recA["minutes"]) != 3 {
+		t.Fatalf("结场后 A 应自动计入 3 分钟: %v", recA)
 	}
-	// 先通过 A（3 分钟）
-	res := e.ok(http.MethodPost, "/decisions", audit, map[string]any{"items": []map[string]any{{"id": rA, "version": num(recA["version"])}}, "action": "approve", "reason": "正常认定"})
-	if num(res["after"]) != 225 {
-		t.Fatalf("A 通过后 stu1 应为 222+3=225，实际 %v", res["after"])
+	if str(recB["status"]) != "exception" || str(recB["anomaly"]) != "与本人已有有效记录时段重叠" {
+		t.Fatalf("结场后 B 应因时段重叠标为异常: %v", recB)
 	}
-	// 再通过 B：与 A 的有效时段重叠 → 预览与确认均被拦下
-	hs = e.state(host)
-	recB = findRecord(t, hs, rB)
-	body := map[string]any{"items": []map[string]any{{"id": rB, "version": num(recB["version"])}}, "action": "approve", "reason": "尝试通过"}
-	for _, path := range []string{"/decisions/preview", "/decisions"} {
-		er := e.fail(http.MethodPost, path, audit, body, 409, "OVERLAP_CONFLICT")
-		cf := er["conflicts"].([]any)
-		if len(cf) != 1 || str(cf[0].(map[string]any)["id"]) != rB || str(cf[0].(map[string]any)["other_record_id"]) != rA {
-			t.Errorf("%s 重叠冲突应指出冲突记录: %v", path, er)
-		}
+	if s := findStudent(t, e.state(stu1), "U-STU1"); num(s["minutes"]) != 225 {
+		t.Fatalf("A 自动计入后 stu1 应为 222+3=225，实际 %v", s)
 	}
-	// 拦下后未写库：B 仍待认定、stu1 仍 225
-	if b := findRecord(t, e.state(host), rB); str(b["status"]) != "ready" || num(b["minutes"]) != 0 {
-		t.Errorf("重叠拦截后 B 不应被写入决定: %v", b)
-	}
-	if s := findStudent(t, e.state(stu1), "U-STU1"); num(s["minutes"]) != 225 || len(recordsOf(e.state(stu1), idB)) != 1 {
-		t.Errorf("重叠拦截后 stu1 应仍为 225: %v", s)
-	}
-	// 带队人修正为互不重叠的有据区间（now-4min 至 now-2min，共 2 分钟）后重新提交审核
-	vStart, vEnd := e.iso(now.Add(-4*time.Minute)), e.iso(now.Add(-2*time.Minute))
-	ver := e.ok(http.MethodPost, "/records/"+rB+"/case", host, map[string]any{"action": "verify", "start_at": vStart, "end_at": vEnd, "note": "复核现场分组：实际有效时段为结束前 2 分钟", "version": num(recB["version"])})
-	if str(ver["case_state"]) != "VERIFIED" {
-		t.Fatalf("修正核实失败: %v", ver)
-	}
-	as := e.state(audit)
-	recBv := findRecord(t, as, rB)
-	if num(recBv["suggested"]) != 2 {
-		t.Fatalf("修正后建议分钟应为 2: %v", recBv)
-	}
-	res = e.ok(http.MethodPost, "/decisions", audit, map[string]any{"items": []map[string]any{{"id": rB, "version": num(recBv["version"])}}, "action": "approve", "reason": "按修正区间认定"})
-	if num(res["before"]) != 225 || num(res["after"]) != 227 {
-		t.Fatalf("修正后应为 225→227: %v", res)
+
+	// B 提交补签（仍按原重叠时段），带队核实若沿用重叠区间必须被拦下。
+	photo := e.uploadPhoto(stu1)
+	sub := e.ok(http.MethodPost, "/records/"+rB+"/case", stu1, chainData{
+		"action":          "submit",
+		"start_at":        e.iso(now.Add(-7 * time.Minute)),
+		"end_at":          e.iso(now.Add(-4 * time.Minute)),
+		"note":            "现场补签说明",
+		"evidence_images": []string{photo},
+		"version":         recB["version"],
+	})
+	e.fail(http.MethodPost, "/records/"+rB+"/case", leader, chainData{
+		"action":   "approve",
+		"start_at": e.iso(now.Add(-7 * time.Minute)),
+		"end_at":   e.iso(now.Add(-4 * time.Minute)),
+		"note":     "仍按原始时段核实",
+		"version":  sub["version"],
+	}, 409, "TIME_CONFLICT")
+	// 带队人修正为互不重叠的有据区间（now-4min 至 now-2min，共 2 分钟）后核实通过，直接计入 2 分钟。
+	ap := e.ok(http.MethodPost, "/records/"+rB+"/case", leader, chainData{
+		"action":   "approve",
+		"start_at": e.iso(now.Add(-4 * time.Minute)),
+		"end_at":   e.iso(now.Add(-2 * time.Minute)),
+		"note":     "复核现场分组：实际有效时段为结束前 2 分钟",
+		"version":  sub["version"],
+	})
+	if str(ap["status"]) != "approved" || num(ap["minutes"]) != 2 {
+		t.Fatalf("修正核实后 B 应计入 2 分钟: %v", ap)
 	}
 	if s := findStudent(t, e.state(stu1), "U-STU1"); num(s["minutes"]) != 227 {
 		t.Errorf("stu1 最终应为 227 分钟: %v", s)

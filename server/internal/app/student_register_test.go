@@ -31,6 +31,28 @@ func TestParsePutianStudentID(t *testing.T) {
 	}
 }
 
+func TestRegistrationCatalogAndClassLabels(t *testing.T) {
+	e := newTestEnv(t)
+	for raw, want := range map[string]string{"25软件工程3班": "软工253", "2025级数据科学与大数据技术1班": "数据251", "24会计1班": "会计241", "25电商1班": "电商251", "核验班级": "核验班级", "软工253": "软工253"} {
+		if classLabel(raw) != want {
+			t.Fatalf("%s => %s, want %s", raw, classLabel(raw), want)
+		}
+	}
+	meta := e.ok("GET", "/auth/meta", "", nil)
+	if len(meta["registration_colleges"].([]any)) != len(registrationColleges) {
+		t.Fatal("missing college catalog")
+	}
+	for _, bad := range []string{"随意填写", "会计学"} {
+		e.fail("POST", "/auth/register", "", chainData{"student_no": "202510803301", "name": "测试学生", "password": "ptu2026", "college_name": "计算机与大数据学院", "major": bad}, 422, "VALIDATION_ERROR")
+	}
+	for no, pair := range map[string][2]string{"202510803301": {"软件工程", "软工253"}, "202510804101": {"数据科学与大数据技术", "数据251"}} {
+		s := e.state(chainRegister(e, no, pair[0]))
+		if s["user"].(chainData)["class_name"] != pair[1] {
+			t.Fatalf("wrong class: %v", s["user"])
+		}
+	}
+}
+
 func TestStudentRegisterAndLogin(t *testing.T) {
 	e := newTestEnv(t)
 
@@ -51,7 +73,7 @@ func TestStudentRegisterAndLogin(t *testing.T) {
 	})
 	tok := str(reg["token"])
 	u := reg["user"].(map[string]any)
-	if tok == "" || str(u["class_name"]) != "26软件工程2班" || str(u["college_name"]) != "计算机与大数据学院" {
+	if tok == "" || str(u["class_name"]) != "软工262" || str(u["college_name"]) != "计算机与大数据学院" {
 		t.Fatalf("register response unexpected: %v", reg)
 	}
 
