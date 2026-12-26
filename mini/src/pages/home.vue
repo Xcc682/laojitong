@@ -112,8 +112,8 @@ function openLeaderReviews() {
 }
 const capPct = (a) => Math.min(100, Math.round((100 * a.count) / Math.max(1, a.capacity)))
 function cardStage(a) {
-  if (a.status === 'in') return { text: '签到中', tone: 'live', live: true }
-  if (a.status === 'out') return { text: '签退中', tone: 'live', live: true }
+  if (a.status === 'in') return { text: '签到中', tone: 'live' }
+  if (a.status === 'out') return { text: '签退中', tone: 'live' }
   if (a.status === 'closed') return { text: '已结束', tone: 'gray' }
   if (a.status === 'cancelled') return { text: '已撤销', tone: 'gray' }
   const b = badge(a)[0]
@@ -132,7 +132,7 @@ function cardCta(a) {
   if (b === '未开放') return { text: '即将开放', kind: 'upcoming', icon: '#92400e' }
   if (b === '已满员') return { text: '名额已满', kind: 'full', icon: '#be123c' }
   if (b === '未通过' || b === '未签到') return { text: b, kind: 'full', icon: '#be123c' }
-  if (b === '已截止') return { text: '报名已截止', kind: 'closed', icon: '#4b5563' }
+  if (b === '已截止' || b === '签到中' || b === '签退中') return { text: '报名已截止', kind: 'closed', icon: '#4b5563' }
   return { text: b || '查看详情', kind: 'closed', icon: '#4b5563' }
 }
 const cardActTime = (a) => {
@@ -507,11 +507,8 @@ function clearSearch() {
             <view class="actInfo">
               <text class="actTitle">{{ title(a) }}</text>
               <view class="actTags">
-                <text class="actChip pts num">{{ minutes(a) }} 分钟</text>
-                <view class="stageChip" :class="'st-' + cardStage(a).tone">
-                  <view v-if="cardStage(a).live" class="stageDot" aria-hidden="true"></view>
-                  <text>{{ cardStage(a).text }}</text>
-                </view>
+                <view class="actChip pts num"><text>{{ minutes(a) }} 分钟</text></view>
+                <view class="stageChip" :class="'st-' + cardStage(a).tone"><text>{{ cardStage(a).text }}</text></view>
               </view>
               <view class="actLoc">
                 <SvgIcon name="location" size="13" color="#8b8b95" />
@@ -1215,12 +1212,14 @@ function clearSearch() {
 .actChip {
   display: inline-flex;
   align-items: center;
-  height: 21px;
-  padding: 0 7px;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
   border-radius: 5px;
+  border: 1px solid transparent;
   background: #f5f5f7;
   color: #52525b;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 500;
   line-height: 1;
   max-width: 100%;
@@ -1233,49 +1232,34 @@ function clearSearch() {
   color: #27272a;
   font-weight: 550;
 }
-.actChip.outline {
-  background: #ffffff;
-  border: 1px solid #e9e9ed;
-  color: #71717a;
-}
-.actChip.lead {
-  background: #f0eff8;
-  border: 1px solid #c8c4e0;
-  color: #18181b;
-  font-weight: 580;
-}
 .stageChip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 21px;
-  padding: 0 7px;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
   border-radius: 5px;
-  font-size: 11px;
+  border: 1px solid transparent;
+  font-size: 11.5px;
   font-weight: 600;
   line-height: 1;
+  white-space: nowrap;
 }
 .stageChip.st-open,
 .stageChip.st-live {
   background: #ecfdf3;
-  border: 1px solid #bbf7d0;
+  border-color: #bbf7d0;
   color: #166534;
 }
 .stageChip.st-wait {
   background: #fef3c7;
-  border: 1px solid #fde68a;
+  border-color: #fde68a;
   color: #92400e;
 }
 .stageChip.st-gray {
   background: #f3f4f6;
-  border: 1px solid #e5e7eb;
+  border-color: #e5e7eb;
   color: #6b7280;
-}
-.stageDot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #166534;
 }
 .actLoc {
   display: flex;
@@ -1360,7 +1344,9 @@ function clearSearch() {
 .actBtn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
+  min-width: 96px;
   height: 36px;
   padding: 0 13px;
   border-radius: 10px;

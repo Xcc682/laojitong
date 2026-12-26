@@ -198,7 +198,7 @@ function editSelected() {
     <main class="workspace">
       <header>
         <button class="toggle" @click="compact = !compact" :aria-expanded="!compact" :aria-label="compact ? '展开菜单' : '折叠菜单'"><PanelLeft /></button>
-        <div class="school"><School />PTU<template v-if="data.user.college_name"><span>/</span>{{ data.user.college_name }}</template></div>
+        <div class="school"><School />PTU<span>/</span>{{ admin ? '全校管理' : data.user.college_name || '管理端' }}</div>
         <div class="spacer"></div>
         <span v-if="data.term?.is_demo" class="demo">模拟数据</span><span class="today">{{ now.format('YYYY年M月D日  dddd') }}</span>
         <button class="mobileLogout" aria-label="切换账号" @click="logout"><LogOut /></button>
