@@ -13,6 +13,8 @@ import {
   ElInput,
   ElInputNumber,
   ElOption,
+  ElOptionGroup,
+  ElImage,
   ElPagination,
   ElSelect,
   ElTable,
@@ -33,6 +35,9 @@ import 'element-plus/es/components/form-item/style/css'
 import 'element-plus/es/components/input/style/css'
 import 'element-plus/es/components/input-number/style/css'
 import 'element-plus/es/components/option/style/css'
+import 'element-plus/es/components/option-group/style/css'
+import 'element-plus/es/components/image/style/css'
+import 'element-plus/es/components/image-viewer/style/css'
 import 'element-plus/es/components/pagination/style/css'
 import 'element-plus/es/components/select/style/css'
 import 'element-plus/es/components/table/style/css'
@@ -59,6 +64,8 @@ for (const c of [
   ElInput,
   ElInputNumber,
   ElOption,
+  ElOptionGroup,
+  ElImage,
   ElPagination,
   ElSelect,
   ElTable,

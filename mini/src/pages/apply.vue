@@ -4,13 +4,18 @@ import { onLoad } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import Sprout from '../components/Sprout.vue'
 import SvgIcon from '../components/SvgIcon.vue'
-import {db, activity, refresh, write, busy, error, fmt, when, placeOf, title, status, tone, cover, toast, uploadEvidence, resolveAssetUrl} from '../service'
+import { useTermState } from '../termState'
+import { useEvidence } from '../evidence'
+import {write, busy, fmt, when, placeOf, title, status, tone, cover, toast, uploadEvidence} from '../service'
 
 const id=ref(''), start=ref(''), end=ref(''), note=ref(''), photos=ref([]), uploading=ref(false), version=ref(null), saved=ref(false), loading=ref(true)
-const r=computed(()=>db.records.find(x=>x.id===id.value))
-const a=computed(()=>activity(r.value?.activity_id))
-const key=computed(()=>'draft:'+db.user?.id+':'+id.value)
-const valid=computed(()=>a.value.id && ['exception','returned','approved','rejected'].includes(r.value?.status))
+const { state: db, archived, refresh, error } = useTermState()
+const previews = useEvidence(() => photos.value)
+const r=computed(()=>db.value?.records?.find(x=>x.id===id.value))
+const a=computed(()=>db.value?.activities?.find(x=>x.id===r.value?.activity_id) || {})
+const correction=computed(()=>!!(r.value?.in_at && r.value?.out_at))
+const key=computed(()=>'draft:'+db.value?.user?.id+':'+id.value)
+const valid=computed(()=>!archived.value && a.value.id && ['exception','returned','approved','rejected'].includes(r.value?.status))
 const stale=computed(()=>version.value!==null && r.value?.version!==version.value)
 const characters=computed(()=>Array.from(note.value.trim()).length)
 const times=computed(()=>[
@@ -47,7 +52,7 @@ async function init(){
  loading.value=false
  if(!valid.value || error.value) return
  const x=r.value, draft=uni.getStorageSync(key.value) || {}
- if(x.status==='returned') uni.setNavigationBarTitle({title:'补充说明'})
+ uni.setNavigationBarTitle({title:x.status==='returned'?'补充说明':correction.value?'申请更正':'申请补签'})
  const d=draft.version==null || draft.version===x.version ? draft : {}
  start.value=d.start || fmt(x.proposed_start || x.verified_start || x.in_at || a.value.start_at,'HH:mm')
  end.value=d.end || fmt(x.proposed_end || x.verified_end || x.out_at || a.value.end_at,'HH:mm')
@@ -94,8 +99,8 @@ function removePhoto(idx){
  photos.value=photos.value.filter((_,i)=>i!==idx)
 }
 function previewPhoto(idx){
- const urls=photos.value.map(resolveAssetUrl)
- uni.previewImage({current:urls[idx],urls})
+ const current=previews.value[idx]
+ if(current) uni.previewImage({current,urls:previews.value.filter(Boolean)})
 }
 function back(){
  if(getCurrentPages().length>1) uni.navigateBack()
@@ -108,7 +113,7 @@ async function submit(){
  if(photos.value.length<1) return toast('请上传至少 1 张现场照片')
  const date=fmt(a.value.start_at,'YYYY-MM-DD')+'T'
  const draftKey=key.value
- const ok=await write('/records/'+id.value+'/case',{action:'submit',version:version.value,start_at:date+start.value+':00+08:00',end_at:date+end.value+':00+08:00',note:note.value.trim(),evidence_images:photos.value},'POST','已提交补签申请')
+ const ok=await write('/records/'+id.value+'/case',{action:'submit',version:version.value,start_at:date+start.value+':00+08:00',end_at:date+end.value+':00+08:00',note:note.value.trim(),evidence_images:photos.value},'POST',correction.value?'已提交更正申请':'已提交补签申请')
  if(ok){version.value=null;uni.removeStorageSync(draftKey);back()}
 }
 </script>
@@ -116,7 +121,7 @@ async function submit(){
  <view class="wrap applyPage">
    <view v-if="error" class="alert" role="button" tabindex="0" @tap="init">{{ error }} · 重试</view>
    <Sprout v-else-if="loading" />
-   <view v-else-if="stale || (!valid && db.user)" class="empty applyEmpty">
+   <view v-else-if="stale || (!valid && db?.user)" class="empty applyEmpty">
     <view class="em-icon"><UniIcons type="info" size="25" color="#5F6B63" /></view>
     <text class="em-title">记录已更新</text>
     <button role="button" tabindex="0" class="btn btn-soft" @tap="back">返回劳动记录</button>
@@ -192,7 +197,7 @@ async function submit(){
     <view class="card photoCard fade-up">
       <view class="photoGrid">
         <view v-for="(u, idx) in photos" :key="u" class="photoThumbWrap">
-          <image class="photoThumb" :src="resolveAssetUrl(u)" mode="aspectFill" @tap="previewPhoto(idx)" />
+          <image class="photoThumb" :src="previews[idx]" mode="aspectFill" @tap="previewPhoto(idx)" />
           <view class="photoDel" role="button" tabindex="0" aria-label="删除照片" @tap.stop="removePhoto(idx)">
             <UniIcons type="closeempty" size="12" color="#ffffff" />
           </view>
@@ -211,7 +216,7 @@ async function submit(){
 
    <view v-if="version!==null && valid && !stale" class="actionbar applyBar">
      <view class="actionbar-inner">
-       <button role="button" :tabindex="(busy || uploading || !!warning || characters<5 || photos.length<1) ? -1 : 0" :aria-disabled="!!(busy || uploading || !!warning || characters<5 || photos.length<1)" class="btn btn-primary applySubmit" :disabled="busy || uploading || !!warning || characters<5 || photos.length<1" @tap="submit"><Sprout v-if="busy" small/>提交补签申请</button>
+       <button role="button" :tabindex="(busy || uploading || !!warning || characters<5 || photos.length<1) ? -1 : 0" :aria-disabled="!!(busy || uploading || !!warning || characters<5 || photos.length<1)" class="btn btn-primary applySubmit" :disabled="busy || uploading || !!warning || characters<5 || photos.length<1" @tap="submit"><Sprout v-if="busy" small/>提交{{correction?'更正':'补签'}}申请</button>
      </view>
    </view>
  </view>

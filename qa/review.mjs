@@ -1,6 +1,6 @@
 // 报名审核（P0B）端到端回归：独立 QA API（19277 新库）+ 构建版 H5 / 开发 H5。
 // 覆盖：申请→待审（不占名额/无记录/无快捷签到）→拒绝→重新申请→撤回→重新申请→
-// 另一带队人通过（旧页面 STALE_VERSION）→取消报名→重新申请→带队人页面通过→
+// 另一带队人通过（旧页面 STALE_VERSION）→确认不能退出→
 // 撤回与通过并发（STATE_CHANGED，不静默取消已通过名额）→名额满→撤回带队权限（403 停止轮询）→
 // 开场前待审提醒与 PENDING_APPLICATIONS 确认（去审核 / 确认继续开场 / 剩余申请失效 / 审核停止）→
 // 未开放、已截止、已满员、已通过截止后不可取消、刷新后状态一致、我的报名申请。
@@ -361,7 +361,8 @@ try {
   // 学生端轮询到已报名并生成唯一劳动记录
   await stu1.locator('.eventTitle .pill').filter({ hasText: '已报名' }).waitFor({ timeout: 9000 })
   await stu1.locator('.joinCard').waitFor()
-  await stu1.locator('.actionbar .btn').filter({ hasText: '取消报名' }).waitFor()
+  await stu1.locator('.eventTitle .pill').filter({hasText:'已报名'}).waitFor()
+  if (await stu1.locator('.actionbar .btn').filter({hasText:'取消报名'}).count()) throw Error('已报名不能取消')
   assert.equal(await stu1.locator('.actionbar .enrollBtn').count(), 0)
   await shot(stu1, 'review-detail-approved')
   s1 = await stOf(tStu1, actA.id)
@@ -373,34 +374,11 @@ try {
   assert.equal(s1.recs[0].status, 'active')
   assert.equal(s1.recs[0].id, okStu1.record_id)
 
-  // ---------- 6. 取消报名（删除记录、释放名额）→ 重新申请 → 带队人页面点通过成功 ----------
-  await stu1.locator('.actionbar .btn').filter({ hasText: '取消报名' }).click()
-  await stu1.locator('.sheetBtnDanger').filter({ hasText: '取消报名' }).click()
-  await waitText(stu1, '已取消报名', 4000)
-  await stu1.locator('.eventTitle .pill').filter({ hasText: '已取消报名' }).waitFor()
-  await stu1.locator('.actionbar .enrollBtn').filter({ hasText: '重新申请' }).waitFor()
-  await shot(stu1, 'review-detail-cancelled')
-  s1 = await stOf(tStu1, actA.id)
-  assert.equal(s1.a.enrollment_state, 'left')
-  assert.equal(s1.a.enrollment_action, 'cancel')
-  assert.equal(s1.a.joined, false)
-  assert.equal(s1.a.count, 0)
-  assert.equal(s1.recs.length, 0, '取消报名应删除原劳动记录并释放名额')
-
-  await stu1.locator('.actionbar .enrollBtn').filter({ hasText: '重新申请' }).click()
-  await waitText(stu1, '已提交，等待带队人审核', 4000)
-  await stu1.locator('.eventTitle .pill').filter({ hasText: '待带队人审核' }).waitFor()
-  rowStu1 = s01.locator('.appCard').filter({ hasText: '林晓满' })
-  await rowStu1.waitFor({ timeout: 9000 })
-  await rowStu1.getByText('通过', { exact: true }).click()
-  await waitText(s01, '已通过报名', 5000)
-  await waitText(s01, '暂无待审核申请', 8000)
-  await shot(s01, 'review-approved-by-leader')
-  await stu1.locator('.eventTitle .pill').filter({ hasText: '已报名' }).waitFor({ timeout: 9000 })
+  // 6. 已通过的学生不再有退出入口，原记录保持有效。
   s1 = await stOf(tStu1, actA.id)
   assert.equal(s1.a.enrollment_state, 'active')
-  assert.equal(s1.recs.length, 1, '重新通过后仍只有 1 条有效记录')
-  assert.ok(!s1.recs[0].id || s1.recs[0].id !== okStu1.record_id, '旧记录已删除，重新通过生成新记录')
+  assert.equal(s1.recs.length, 1)
+  assert.equal(s1.recs[0].id, okStu1.record_id)
 
   // ---------- 7. 撤回与通过并发：s03 待审页面点撤回时 s02 已通过 → STATE_CHANGED，不静默取消 ----------
   const s03Apply = await apiOk(`/activities/${actA.id}/enrollment`, tS03, { active: true }, 'PUT')
@@ -424,7 +402,8 @@ try {
   s03.holdGets(false)
   await s03.locator('.eventTitle .pill').filter({ hasText: '已报名' }).waitFor({ timeout: 6000 })
   await s03.locator('.joinCard').waitFor()
-  await s03.locator('.actionbar .btn').filter({ hasText: '取消报名' }).waitFor()
+  await s03.locator('.eventTitle .pill').filter({hasText:'已报名'}).waitFor()
+  if (await s03.locator('.actionbar .btn').filter({hasText:'取消报名'}).count()) throw Error('已报名不能取消')
   await sleep(500)
   assert.equal(await s03.locator('.actionbar .side-btn').count(), 0, '迟到的撤回不得把已通过报名改成已撤回')
   await shot(s03, 'review-state-changed')
@@ -592,7 +571,7 @@ try {
   assert.match(await actCard(stu1, T_D).innerText(), /已报名/)
   await openDetailFromHome(stu1, T_D)
   assert.equal(await pillText(stu1), '已报名')
-  assert.match(await stu1.locator('.bar-note').innerText(), /报名已截止，不能取消报名/)
+  assert.match(await stu1.locator('.bar-note').innerText(), /已报名/)
   assert.equal(await stu1.locator('.actionbar .btn-ghost').count(), 0, '截止后应隐藏取消报名按钮')
   await shot(stu1, 'review-D-active-ended')
   await stu1.goBack()
@@ -620,7 +599,8 @@ try {
   await stu1.locator('.dTitle').filter({ hasText: T_A }).waitFor({ timeout: 15000 })
   assert.equal(await pillText(stu1), '已报名')
   await stu1.locator('.joinCard').waitFor()
-  await stu1.locator('.actionbar .btn').filter({ hasText: '取消报名' }).waitFor()
+  await stu1.locator('.eventTitle .pill').filter({hasText:'已报名'}).waitFor()
+  if (await stu1.locator('.actionbar .btn').filter({hasText:'取消报名'}).count()) throw Error('已报名不能取消')
   await shot(stu1, 'review-reload-approved')
 
   // 最终数据库口径自检

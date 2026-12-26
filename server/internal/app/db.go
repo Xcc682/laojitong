@@ -365,12 +365,48 @@ ALTER TABLE activities ADD COLUMN IF NOT EXISTS attendance_mode text NOT NULL DE
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS cover_url text NOT NULL DEFAULT '';
 ALTER TABLE records ADD COLUMN IF NOT EXISTS evidence_images jsonb NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE cases ADD COLUMN IF NOT EXISTS evidence_images jsonb NOT NULL DEFAULT '[]'::jsonb;
+CREATE TABLE IF NOT EXISTS evidence_uploads (
+ url text PRIMARY KEY, student_id text NOT NULL REFERENCES users(id)
+);
+INSERT INTO evidence_uploads(url,student_id)
+SELECT url,min(student_id) FROM (
+ SELECT student_id,jsonb_array_elements_text(evidence_images) url FROM records WHERE jsonb_typeof(evidence_images)='array'
+ UNION ALL SELECT r.student_id,jsonb_array_elements_text(c.evidence_images) FROM cases c JOIN records r ON r.id=c.record_id WHERE jsonb_typeof(c.evidence_images)='array'
+) photos WHERE url LIKE '/api/v1/uploads/evidence/%' GROUP BY url HAVING count(DISTINCT student_id)=1
+ON CONFLICT DO NOTHING;
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS audience_scope text NOT NULL DEFAULT 'all';
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS audience_targets jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS draft_accounts text[] NOT NULL DEFAULT '{}';
+-- 旧版保存草稿时已占位。只转换未产生业务结果的草稿导入，保留相关快照以供核对。
+CREATE TABLE IF NOT EXISTS draft_import_archive (
+ enrollment_id text PRIMARY KEY, enrollment jsonb NOT NULL, record jsonb, history jsonb
+);
+INSERT INTO draft_import_archive
+SELECT e.id,to_jsonb(e),to_jsonb(r),(SELECT jsonb_agg(h) FROM record_history h WHERE h.record_id=r.id)
+FROM enrollments e JOIN activities a ON a.id=e.activity_id LEFT JOIN records r ON r.enrollment_id=e.id
+WHERE a.status='draft' AND e.last_action='import' AND e.state='active'
+AND (r.id IS NULL OR (r.status='active' AND r.current_decision_id IS NULL AND r.minutes=0 AND r.active_case_id IS NULL
+AND NOT EXISTS(SELECT 1 FROM attendance_events x WHERE x.record_id=r.id)
+AND NOT EXISTS(SELECT 1 FROM cases x WHERE x.record_id=r.id)
+AND NOT EXISTS(SELECT 1 FROM decisions x WHERE x.record_id=r.id)))
+ON CONFLICT DO NOTHING;
+UPDATE activities a SET draft_accounts=ARRAY(SELECT DISTINCT k FROM unnest(a.draft_accounts || d.names) AS k ORDER BY k),version=version+1
+FROM (SELECT e.activity_id,array_agg(u.account) names FROM enrollments e JOIN draft_import_archive ar ON ar.enrollment_id=e.id
+JOIN users u ON u.id=e.student_id GROUP BY e.activity_id) d WHERE a.id=d.activity_id AND a.status='draft';
+DELETE FROM enrollments e USING draft_import_archive ar,activities a
+WHERE e.id=ar.enrollment_id AND a.id=e.activity_id AND a.status='draft' AND e.last_action='import';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS student_no text NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS major text NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS grade text NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS study_type text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS student_registry (
+ student_no text PRIMARY KEY, name text NOT NULL, college_id text NOT NULL REFERENCES colleges(id),
+ major text NOT NULL, class_name text NOT NULL, activation_hash text NOT NULL
+);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS registry_verified boolean NOT NULL DEFAULT false;
+CREATE OR REPLACE VIEW enabled_users AS SELECT u.* FROM users u WHERE
+ NOT EXISTS(SELECT 1 FROM terms WHERE NOT is_demo)
+ OR (NOT u.is_demo AND (u.role<>'student' OR u.student_no='' OR u.registry_verified));
 CREATE UNIQUE INDEX IF NOT EXISTS users_student_no_uq ON users(student_no) WHERE student_no <> '';
 CREATE TABLE IF NOT EXISTS student_id_mappings (
   dept_code text NOT NULL,

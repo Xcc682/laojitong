@@ -6,7 +6,7 @@ import OptionSheet from '../components/OptionSheet.vue'
 import Sprout from '../components/Sprout.vue'
 import SvgIcon from '../components/SvgIcon.vue'
 import {
-  request,
+  request, db, participationGroup, toast,
   refresh,
   cover,
   fmt,
@@ -21,7 +21,7 @@ const tabs = [
   { key: 'todo', label: '待处理' },
   { key: 'pending', label: '待审核' },
   { key: 'enrolled', label: '已报名' },
-  { key: 'done', label: '已结束' },
+  { key: 'approved', label: '已完成' },
 ]
 
 const tab = ref(0)
@@ -57,7 +57,7 @@ function classify(it) {
     const span = it.in_at && it.out_at
       ? `${fmt(it.in_at, 'HH:mm')}–${fmt(it.out_at, 'HH:mm')} · 已计入`
       : '已计入'
-    return { cat: 'done', pill: '+' + (it.minutes || 0) + ' 分钟', tone: 'pine', note: span }
+    return { pill: '+' + (it.minutes || 0) + ' 分钟', tone: 'pine', note: span }
   }
   if (rs === 'returned' || rs === 'exception') {
     const miss = !it.in_at ? '未签到' : !it.out_at ? '未签退' : rs === 'returned' ? '需补充' : '异常'
@@ -66,21 +66,20 @@ function classify(it) {
       : !it.out_at
         ? `签到 ${fmt(it.in_at, 'HH:mm')} · 点击申请补签`
         : '点击补充材料'
-    return { cat: 'todo', pill: miss, tone: !it.in_at ? 'red' : 'amber', note, warn: true }
+    return { pill: miss, tone: !it.in_at ? 'red' : 'amber', note, warn: true }
   }
   if (rs === 'submitted' || rs === 'verified' || rs === 'ready') {
-    const note = it.in_at
+    const note = it.has_effective ? '当前有效 ' + it.minutes + ' 分钟' : it.in_at
       ? `签到 ${fmt(it.in_at, 'HH:mm')}${it.out_at ? ' · 已签退' : ' · 未签退'}`
       : '补签申请已提交'
-    return { cat: 'pending', pill: recStatusLabel[rs] || '审核中', tone: 'amber', note }
+    return { pill: recStatusLabel[rs] || '审核中', tone: 'amber', note }
   }
   if (rs === 'rejected') {
-    return { cat: 'done', pill: '未通过', tone: 'gray', note: '未通过审核' }
+    return { pill: '未通过', tone: 'gray', note: '未通过审核' }
   }
   if (rs === 'active' || es === 'active') {
     if (as === 'in') {
       return {
-        cat: 'enrolled',
         pill: it.in_at ? '已签到' : '去签到',
         tone: 'pine',
         note: it.in_at ? `签到 ${fmt(it.in_at, 'HH:mm')} · 进行中` : '现场打卡进行中',
@@ -88,8 +87,8 @@ function classify(it) {
       }
     }
     if (as === 'out') {
+      if (!it.in_at) return { pill: '未签到', tone: 'red', note: '结场后可申请补签' }
       return {
-        cat: 'enrolled',
         pill: it.out_at ? '已签退' : '去签退',
         tone: 'pine',
         note: it.out_at ? '签退完成 · 待确认时长' : `签到 ${fmt(it.in_at, 'HH:mm')} · 待签退`,
@@ -97,33 +96,31 @@ function classify(it) {
       }
     }
     return {
-      cat: 'enrolled',
       pill: '已报名',
       tone: 'pine',
-      note: it.owner_name ? `带队 ${it.owner_name} · 待开始` : '待活动开始',
+      note: it.leader_name ? `带队 ${it.leader_name} · 待开始` : '待活动开始',
     }
   }
   if (es === 'pending') {
-    return { cat: 'pending', pill: '待审核', tone: 'amber', note: '等待带队人审核报名' }
+    return { pill: '待审核', tone: 'amber', note: '等待带队人审核报名' }
   }
   if (es === 'rejected') {
-    return { cat: 'done', pill: '未通过', tone: 'red', note: '报名申请未通过' }
+    return { pill: '未通过', tone: 'red', note: '报名申请未通过' }
   }
   if (es === 'expired') {
-    return { cat: 'done', pill: '已失效', tone: 'gray', note: '开场前未完成审核' }
+    return { pill: '已失效', tone: 'gray', note: '开场前未完成审核' }
   }
   if (es === 'cancelled' || as === 'cancelled') {
-    return { cat: 'done', pill: '已撤销', tone: 'gray', note: '活动已取消' }
+    return { pill: '已撤销', tone: 'gray', note: '活动已取消' }
   }
   return {
-    cat: 'done',
     pill: it.enrollment_action === 'cancel' ? '已取消' : '已撤回',
     tone: 'gray',
-    note: it.owner_name ? `带队 ${it.owner_name}` : '已退出报名',
+    note: it.leader_name ? `带队 ${it.leader_name}` : '已退出报名',
   }
 }
 
-const enriched = computed(() => items.value.map((it) => ({ ...it, _m: classify(it) })))
+const enriched = computed(() => items.value.map((it) => ({ ...it, _m: { ...classify(it), cat: participationGroup(it.record_status, it.enrollment_state) } })))
 
 const filtered = computed(() => {
   const key = tabs[tab.value]?.key || 'all'
@@ -155,37 +152,52 @@ const metaLine = (it) => {
   return zone ? `${dateStr} · ${zone}` : dateStr
 }
 
+let epoch = 0
+let followTerm = false
 async function load() {
+  const current = ++epoch
   loading.value = !items.value.length
   err.value = ''
   try {
+    if (followTerm && !termId.value) {
+      if (!db.term?.id) await refresh()
+      if (current !== epoch) return
+      if (!db.term?.id) throw Error('未能获取学期')
+      termId.value = db.term.id
+    }
     const q = termId.value ? '?term_id=' + encodeURIComponent(termId.value) : ''
     const res = await request('/my-history' + q)
+    if (current !== epoch) return
     items.value = Array.isArray(res.items) ? res.items : []
     terms.value = Array.isArray(res.terms) ? res.terms : []
-    approvedCount.value = Number(res.approved_count || 0)
+    approvedCount.value = items.value.filter(it => it.record_status === 'approved').length
   } catch (e) {
+    if (current !== epoch) return
     err.value = e.message || '加载失败，请重试'
   } finally {
-    loading.value = false
+    if (current === epoch) loading.value = false
   }
 }
 
 function selectTermFilter(val) {
+  followTerm = false
   termId.value = String(val || '')
   load()
 }
 
 function openItem(it) {
   if (it.record_id && it.record_status !== 'active') {
-    go('record', it.record_id)
+    go('record', it.record_id, '', it.term_id)
   } else {
-    go('detail', it.activity_id)
+    if (it.can_view_activity === false) return toast('当前不在活动发布范围内')
+    go('detail', it.activity_id, '', it.term_id)
   }
 }
 
 onLoad((p) => {
   const mode = String(p?.id || '')
+  followTerm = !!mode && mode !== 'all'
+  if (followTerm) termId.value = p?.term_id || db.term?.id || ''
   if (mode === 'todo') tab.value = 1
   else if (mode === 'pending') tab.value = 2
   else if (mode === 'enrolled') tab.value = 3

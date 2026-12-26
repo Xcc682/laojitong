@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { ClipboardPaste, FileSpreadsheet, UserPlus, Upload, CheckCircle2, AlertTriangle, X } from 'lucide-vue-next'
 import { api, data } from '../store'
 
@@ -71,7 +71,7 @@ const remainingSeats = computed(() => {
 
 const overCapacity = computed(() => {
   if (!props.capacity) return false
-  if (standalone.value) return accounts.value.length > (remainingSeats.value ?? Infinity)
+  if (standalone.value) return false
   return accounts.value.length > props.capacity
 })
 
@@ -200,9 +200,17 @@ async function submitImport() {
   submitting.value = true
   report.value = null
   try {
-    const res = await api(`/activities/${props.activityId}/import-participants`, {
-      accounts: accounts.value,
-    })
+    const path = '/activities/' + props.activityId + '/import-participants'
+    const list = [...accounts.value]
+    const { result } = await api(path, { accounts: list, preview: true })
+    const added = [...result.added, ...result.upgraded_from_pending]
+    const skipped = list.length - added.length
+    const ok = await ElMessageBox.confirm(
+      '新增 ' + added.length + ' 人，跳过 ' + skipped + ' 人，剩余 ' + result.remaining + ' 席',
+      '确认导入名单', { confirmButtonText: '确认导入', cancelButtonText: '返回' }
+    ).then(() => true, () => false)
+    if (!ok) return
+    const res = await api(path, { accounts: list })
     report.value = res.result || null
     const okCnt = (report.value?.added?.length || 0) + (report.value?.upgraded_from_pending?.length || 0)
     ElMessage.success(`导入完成：成功 ${okCnt} 人`)
@@ -286,20 +294,19 @@ defineExpose({ clearAll, applyPaste })
 
     <div v-if="accounts.length" class="impQueue">
       <div class="impQueueHead">
-        <span>待导入 <b>{{ accounts.length }}</b> 人<template v-if="standalone && remainingSeats != null">（当前剩余 {{ remainingSeats }} 席）</template><template v-else-if="capacity">（名额 {{ capacity }}，剩余 {{ Math.max(0, capacity - accounts.length) }} 席供他人报名）</template></span>
+        <span>待导入 <b>{{ accounts.length }}</b> 人<template v-if="standalone && remainingSeats != null">（当前剩余 {{ remainingSeats }} 席）</template><template v-else-if="capacity">（名额 {{ capacity }}）</template></span>
         <button type="button" class="link" @click="clearAll">清空</button>
       </div>
       <div class="impChips">
-        <span v-for="acc in accounts.slice(0, 24)" :key="acc" class="impChip">
+        <span v-for="acc in accounts" :key="acc" class="impChip">
           {{ displayLabel(acc) }}
           <button type="button" class="impChipX" :aria-label="'移除 ' + acc" @click="removeOne(acc)"><X :size="11" /></button>
         </span>
-        <span v-if="accounts.length > 24" class="impChip more">+{{ accounts.length - 24 }} 人</span>
+
       </div>
       <div v-if="overCapacity" class="impWarn" role="alert">
         <AlertTriangle :size="14" aria-hidden="true" />
-        <span v-if="standalone">超出当前剩余名额（{{ remainingSeats }} 席），请减少名单或先调大活动名额</span>
-        <span v-else>待导入人数超过当前活动名额（{{ capacity }} 人）</span>
+        <span>名单人数超过名额，发布时按有效新增人数核算</span>
         <button v-if="!standalone" type="button" class="link impRaise" @click="emit('raise-capacity', accounts.length)">
           调至 {{ accounts.length }} 人
         </button>
@@ -307,7 +314,7 @@ defineExpose({ clearAll, applyPaste })
     </div>
 
     <div v-if="standalone" class="impSubmitBar">
-      <el-button type="primary" :loading="submitting" :disabled="!accounts.length || overCapacity" @click="submitImport">
+      <el-button type="primary" :loading="submitting" :disabled="!accounts.length" @click="submitImport">
         {{ accounts.length ? `确认导入 ${accounts.length} 人` : '确认导入' }}
       </el-button>
     </div>
@@ -326,6 +333,7 @@ defineExpose({ clearAll, applyPaste })
         <span v-if="report.not_found?.length" class="repTag bad">未找到 {{ report.not_found.length }}</span>
       </div>
       <ul class="impRepNotes">
+        <li v-if="report.already_active?.length">已报名　{{ report.already_active.join("、") }}</li>
         <li v-if="report.not_found?.length">未找到账号/学号：{{ report.not_found.join('、') }}</li>
         <li v-if="report.time_conflict?.length">时间冲突未导入：{{ report.time_conflict.map((x) => `${x.name}(${x.account}) 冲突「${x.activity}」`).join('；') }}</li>
         <li v-if="report.is_leader?.length">已是本场带队人：{{ report.is_leader.join('、') }}</li>

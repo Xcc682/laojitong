@@ -261,7 +261,8 @@ try {
   // A 页面轮询到已报名
   await pA.locator('.eventTitle .pill').filter({ hasText: '已报名' }).waitFor({ timeout: 12000 })
   await pA.locator('.joinCard').waitFor()
-  await pA.locator('.actionbar .btn').filter({ hasText: '取消报名' }).waitFor()
+  await pA.locator('.eventTitle .pill').filter({hasText:'已报名'}).waitFor()
+  if (await pA.locator('.actionbar .btn').filter({hasText:'取消报名'}).count()) throw Error('已报名不能取消')
   eq(await pA.locator('.actionbar .enrollBtn').count(), 0, '已报名后不再显示申请按钮')
   await shot(pA, '06-A-approved')
   // C 刷新一致

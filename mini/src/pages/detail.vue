@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed } from 'vue'
+import { useTermState } from '../termState'
 import { onLoad, onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import SvgIcon from '../components/SvgIcon.vue'
@@ -7,39 +8,34 @@ import Sprout from '../components/Sprout.vue'
 import AppSheet from '../components/AppSheet.vue'
 import { askSheet } from '../sheet'
 import {
-  db,
   now,
   when,
   fmt,
-  refresh, pullRefresh,
   releasePullRefresh, resumePullRefresh,
-  record,
   studentView,
-  activity,
   request,
-  error,
   ask,
   go,
   title,
   placeOf,
   minutes,
   cover,
-  loaded,
   toast,
   fencesOf,
   fenceText,
   fenceSummary,
   legacyGeoRadius,
 } from '../service'
+const { state, archived, refresh, pullRefresh, loaded, error } = useTermState()
 const id = ref('')
 const submitting = ref('')
 const busy = computed(() => !!submitting.value)
 function openAttendance(mode) {
   go('attendance', id.value, mode)
 }
-const a = computed(() => activity(id.value)),
-  r = computed(() => record(id.value)),
-  view = computed(() => studentView(a.value)),
+const a = computed(() => state.value?.activities?.find(x => x.id === id.value) || {}),
+  r = computed(() => state.value?.records?.find(x => x.activity_id === id.value)),
+  view = computed(() => studentView(a.value, now.value, state.value?.records || [])),
   kind = computed(() => view.value.kind),
   label = computed(() => view.value.label),
   tag = computed(() => [view.value.label, view.value.tone])
@@ -48,9 +44,9 @@ const fences = computed(() => fencesOf(a.value))
 const geoRadius = computed(() => legacyGeoRadius(a.value))
 const geoSummary = computed(() => fenceSummary(a.value))
 const method = computed(() => (a.value.attendance_mode === 'qr' ? 'qr' : 'code'))
-const target = computed(() => Number(db.rule?.target_minutes || 480))
+const target = computed(() => Number(state.value?.rule?.target_minutes || 480))
 const conflict = computed(() =>
-  db.activities.find(
+  state.value?.activities?.find(
     (x) =>
       (x.joined || x.leading) &&
       x.id !== id.value &&
@@ -81,7 +77,7 @@ const signupRange = computed(() => {
       hint = '尚未开放 · ' + fmt(s, 'M月D日 HH:mm') + ' 开放报名'
       hot = true
     } else if (v.phase === 'open') {
-      hint = '报名中'
+      hint = v.full ? '名额已满' : act.has_leader === false ? '暂停报名' : '报名中'
       hot = true
     } else if (v.phase === 'ended') hint = '报名已截止'
   } else if (act.status === 'in' || act.status === 'out') hint = '报名已截止'
@@ -101,7 +97,7 @@ const checkin = computed(() => {
     }
   if (x && !x.in_at && ['out', 'closed'].includes(act.status))
     return { text: '未签到', sub: '结场后可申请核对', miss: true }
-  return { text: `${fmt(act.start_at, 'M月D日 HH:mm')} 起`, sub: '', miss: false }
+  return { text: '开场后至切换签退前', sub: '', miss: false }
 })
 const checkout = computed(() => {
   const act = a.value,
@@ -116,8 +112,9 @@ const checkout = computed(() => {
     }
   if (x && !x.out_at && act.status === 'closed')
     return { text: '未签退', sub: '结场后可申请核对', miss: true }
+  if (act.status === 'out' && x && !x.in_at) return { text: '无法签退', sub: '结场后可申请补签', miss: true }
   return {
-    text: `${fmt(act.end_at, 'M月D日 HH:mm')} – ${fmt(a.value.end_at && Date.parse(a.value.end_at) + 15 * 60000, 'HH:mm')}`,
+    text: '切换签退后至结场前',
     sub: '',
     miss: false,
   }
@@ -197,17 +194,20 @@ const stageHint = computed(() => {
 const bar = computed(() => {
   const v = view.value,
     act = a.value
+  if (archived.value) return r.value ? 'record' : ''
   if (v.kind === 'leading') return 'field'
   if (v.kind === 'upcoming') return 'upcoming'
-  if (v.kind === 'pending') return 'pending'
+  if (v.canWithdraw) return 'pending'
   if (v.canApply && !conflict.value) return v.reapply ? 'reapply' : 'join'
-  if (v.canCancel) return 'cancel'
   if (v.kind === 'active' && (v.label === '去签到' || v.label === '去签退')) return 'attend'
   if (act.status === 'closed' && r.value) return 'record'
   return ''
 })
 const barNote = computed(() => {
   if (bar.value) return ''
+  if (archived.value) return '往期归档'
+  if (kind.value === 'pending') return '待带队人审核'
+  if (kind.value === 'paused') return '暂停报名'
   const v = view.value,
     act = a.value,
     x = r.value
@@ -223,7 +223,7 @@ const barNote = computed(() => {
       if (v.label === '未签到' || v.label === '缺签到') return '未签到 · 结场后可申请补签'
       return ''
     }
-    if (act.status === 'published' && !v.canCancel) return '已报名 · 报名已截止，不能取消报名，等待活动开场'
+    if (act.status === 'published') return '已报名 · 等待活动开场'
     return ''
   }
   if (v.kind === 'rejected') {
@@ -241,7 +241,7 @@ const barNote = computed(() => {
   }
   if (v.kind === 'expired')
     return ['in', 'out', 'closed'].includes(act.status) ? '报名申请已失效，未进入正式名单' : '报名申请已失效'
-  if (v.kind === 'full') return '名额已满 · 有人取消报名后可再申请'
+  if (v.kind === 'full') return '名额已满'
   if (v.kind === 'ended') return '报名已截止'
   if (v.kind === 'started') return '报名已截止，未进入正式名单'
   return ''
@@ -306,43 +306,6 @@ async function withdraw() {
     submitting.value = ''
   }
 }
-async function cancelEnroll() {
-  if (busy.value) return
-  const cur = a.value
-  if (!(cur.enrollment_state === 'active' || cur.joined === true)) {
-    await refresh(true)
-    staleToast()
-    return
-  }
-  if (
-    !(await ask('取消报名？', title(cur) + ' · ' + when(cur) + '\n取消后名额将让给其他同学，报名截止前可重新申请。', {
-      confirmText: '取消报名',
-      cancelText: '再想想',
-      confirmKind: 'danger',
-    }))
-  )
-    return
-  submitting.value = 'cancel'
-  const body = { active: false, expected_state: 'active' }
-  if (cur.enrollment_version != null) body.version = cur.enrollment_version
-  try {
-    const d = await request(enrollPath(), body, 'PUT')
-    if (d.already === true) toast(d.enrollment_state === 'left' && d.enrollment_action === 'cancel' ? '已取消报名' : '报名状态已更新')
-    else if (d.enrollment_state === 'left' && d.enrollment_action === 'cancel') toast('已取消报名')
-    else toast('报名状态已更新')
-    await refresh(true)
-  } catch (e) {
-    if (e.code === 'STATE_CHANGED' || e.code === 'STALE_VERSION') {
-      await refresh(true)
-      staleToast()
-      return
-    }
-    toast(e.message || '取消失败，请重试')
-    await refresh(true)
-  } finally {
-    submitting.value = ''
-  }
-}
 function geoHelp() {
   const fs = fences.value
   const scope =
@@ -375,7 +338,7 @@ onShow(() => {
   resumePullRefresh(pageRef)
   refresh()
   clearInterval(timer)
-  timer = setInterval(refresh, 4000)
+  timer = setInterval(() => { if (!archived.value) refresh() }, 4000)
 })
 onHide(() => {
   releasePullRefresh(pageRef)
@@ -443,12 +406,12 @@ onPullDownRefresh(pullRefresh)
         <text class="grow">活动已撤销{{ a.reason ? '：' + a.reason : '' }}</text>
       </view>
 
-      <view v-if="view.canApply && conflict" class="notice conflict noticeBlock" role="button" tabindex="0" @tap="go('detail', conflict.id)">
+      <view v-if="!archived && view.canApply && conflict" class="notice conflict noticeBlock" role="button" tabindex="0" @tap="go('detail', conflict.id)">
         <UniIcons type="info" size="16" color="#94522A" />
         <text class="grow">与「{{ title(conflict) }}」时间冲突 · {{ when(conflict) }}</text>
         <UniIcons type="right" size="14" color="#94522A" />
       </view>
-      <view v-if="a.leading && a.status === 'published' && (a.pending_count || 0) > 0" class="notice noticeBlock blue leaderNotice" role="button" tabindex="0" @tap="go('review-applications', a.id)">
+      <view v-if="!archived && a.leading && a.status === 'published' && (a.pending_count || 0) > 0" class="notice noticeBlock blue leaderNotice" role="button" tabindex="0" @tap="go('review-applications', a.id)">
         <UniIcons type="notification" size="16" color="#08644d" />
         <text class="grow">有 {{ a.pending_count }} 条待审核申请</text>
         <text class="link">去审核</text>
@@ -534,7 +497,7 @@ onPullDownRefresh(pullRefresh)
         <view class="pair">
           <text class="pk">认定规则</text>
           <view class="pvWrap">
-            <text class="pv">满 {{ target }} 分钟可认 {{ (Number(db.rule?.credit_hundredths || 0) / 100).toFixed(2) }} 学分</text>
+            <text class="pv">满 {{ target }} 分钟可认 {{ (Number(state?.rule?.credit_hundredths || 0) / 100).toFixed(2) }} 学分</text>
           </view>
         </view>
       </view>
@@ -563,11 +526,8 @@ onPullDownRefresh(pullRefresh)
           <view class="seatCount">剩余 <text class="num">{{ view.seatLeft }}</text> 席</view>
           <button role="button" :tabindex="busy ? -1 : 0" :aria-disabled="busy" class="btn btn-primary enrollBtn" :disabled="busy" @tap="apply"><Sprout v-if="busy" small />{{ bar === 'reapply' ? '重新申请' : '申请报名' }}</button>
         </template>
-        <template v-else-if="bar === 'cancel'">
-          <button role="button" :tabindex="busy ? -1 : 0" :aria-disabled="busy" class="btn btn-ghost" :disabled="busy" @tap="cancelEnroll"><Sprout v-if="busy" small />取消报名</button>
-        </template>
         <template v-else-if="bar === 'record'">
-          <button role="button" tabindex="0" class="btn btn-primary" @tap="go('record', r.id)">查看劳动记录</button>
+          <button role="button" tabindex="0" class="btn btn-primary" @tap="go('record', r.id, '', state.term.id)">查看劳动记录</button>
         </template>
         <template v-else-if="bar === 'attend'">
           <button role="button" tabindex="0" v-if="method === 'qr'" class="btn btn-primary" @tap="openAttendance('scan')">

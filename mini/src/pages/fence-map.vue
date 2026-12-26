@@ -64,20 +64,12 @@ const statusInfo = computed(() => {
     return { ok: false, tone: 'warn', text: locProblem.value || '暂未获取位置' }
   }
   const acc = Math.max(0, Number(position.value.accuracy) || 0)
-  let hit = null, best = null
-  for (const f of gcjFences.value) {
-    const d = distMeters(position.value.lat, position.value.lng, f.lat, f.lng)
-    const tol = Math.min(acc / 2, 20, f.radius_m / 2)
-    const allowed = f.radius_m + tol
-    if (d <= allowed) {
-      if (!hit || d < hit.d) hit = { f, d }
-    } else {
-      const over = d - allowed
-      if (!best || over < best.over) best = { f, d, over }
-    }
-  }
-  if (hit) return { ok: true, tone: 'ok', text: `在范围内 · 距中心 ${Math.round(hit.d)} 米` }
-  const dist = Math.max(1, Math.round(best.over))
+  if (acc < 1 || acc > 80 || !Number.isFinite(acc)) return { ok: false, tone: 'warn', text: '定位精度不足，请重新定位' }
+  const f = activeFence.value
+  const d = distMeters(position.value.lat, position.value.lng, f.lat, f.lng)
+  const allowed = f.radius_m + Math.min(acc / 2, 20, f.radius_m / 2)
+  if (d <= allowed) return { ok: true, tone: 'ok', text: '在范围内 · 距中心 ' + Math.round(d) + ' 米' }
+  const dist = Math.max(1, Math.round(d - f.radius_m))
   return { ok: false, tone: 'warn', text: dist >= 1000 ? `距边界 ${(dist / 1000).toFixed(1)} 公里` : `距边界 ${dist} 米` }
 })
 
@@ -89,7 +81,7 @@ async function fetchFences() {
   try {
     const res = await request('/activities/' + encodeURIComponent(id.value) + '/fences')
     fences.value = Array.isArray(res.fences) ? res.fences : []
-    activeIdx.value = 0
+    if (activeIdx.value >= fences.value.length) activeIdx.value = 0
   } catch (e) {
     err.value = e?.message || '无法加载位置'
   } finally {
@@ -112,6 +104,7 @@ async function fetchLoc(manual = false) {
     }
   } catch (e) {
     const msg = e?.code === 'PERMISSION' ? '未开启定位权限' : e?.code === 'INSECURE' ? '定位需要 HTTPS' : '暂时无法定位'
+    position.value = null
     locProblem.value = msg
     if (manual) toast(msg)
   } finally {

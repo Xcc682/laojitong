@@ -83,10 +83,52 @@ func newNumericCode() string {
 	return fmt.Sprintf("%06d", n)
 }
 
-// currentTerm 返回当前演示学期（按日期推导，与种子逻辑一致）。
+// 已配置的校历优先。只有纯演示库可以自动衔接演示学期。
 func (a *App) currentTerm(ctx context.Context, q DBTX) (*Term, error) {
-	id := termIDFor(a.now(), a.Loc)
-	return a.loadTerm(ctx, q, id)
+	return a.termAt(ctx, q, a.now())
+}
+func (a *App) termAt(ctx context.Context, q DBTX, now time.Time) (*Term, error) {
+	date := localDate(now, a.Loc)
+	var id string
+	err := q.QueryRow(ctx, `SELECT id FROM terms WHERE $1::date BETWEEN start_date AND end_date
+ AND (NOT is_demo OR NOT EXISTS(SELECT 1 FROM terms WHERE NOT is_demo))
+ ORDER BY start_date DESC,id LIMIT 1`, date).Scan(&id)
+	if err == nil {
+		return a.loadTerm(ctx, q, id)
+	}
+	if !isNoRows(err) {
+		return nil, err
+	}
+	var demo bool
+	if err = q.QueryRow(ctx, `SELECT count(*)>0 AND bool_and(is_demo) FROM terms`).Scan(&demo); err != nil {
+		return nil, err
+	}
+	if !demo || !a.Cfg.AutoSeed {
+		return nil, errConflict("TERM_UNAVAILABLE", "当前日期未配置学期，请联系管理员", nil)
+	}
+	id = termIDFor(now, a.Loc)
+	y := now.In(a.Loc).Year()
+	end := fmt.Sprintf("%d-07-31", y)
+	name := fmt.Sprintf("%d-%d 学年第二学期", y-1, y)
+	if now.In(a.Loc).Month() >= 8 {
+		end = fmt.Sprintf("%d-12-31", y)
+		name = fmt.Sprintf("%d-%d 学年第一学期", y, y+1)
+	}
+	// 使用单独的连接，兼容报表的只读快照。并发首次访问只初始化一次。
+	_, err = a.DB.Exec(ctx, `INSERT INTO terms(id,name,start_date,end_date,rule_version,target_minutes,credit_hundredths,is_demo)
+ VALUES($1,$2,$3,$4,$5,$6,$7,true) ON CONFLICT(id) DO UPDATE SET end_date=excluded.end_date
+ WHERE terms.is_demo AND terms.end_date < excluded.start_date`, id, name, date, end, RuleVersion, TargetMinutes, CreditHundredth)
+	if err != nil {
+		return nil, err
+	}
+	t, err := a.loadTerm(ctx, a.DB, id)
+	if err == nil && (t.StartDate > date || date > t.EndDate) {
+		return nil, errConflict("TERM_UNAVAILABLE", "请核对学期起止日期", nil)
+	}
+	return t, err
+}
+func archivedTerm() *APIError {
+	return errConflict("TERM_ARCHIVED", "往期学期已归档，仅供查看", nil)
 }
 
 func (a *App) loadTerm(ctx context.Context, q DBTX, id string) (*Term, error) {

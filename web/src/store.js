@@ -26,7 +26,7 @@ export const stages = {
 // 报名/状态边界与服务器一致：signup_start 为 null 视为发布即开放（绝不把 deadline 当开始）；
 // 未开放 → 已截止（含 deadline 为空/已到活动结束时间）→ 已满员（仅计 active）→ 报名中。
 export const signupReady = (a) =>
-  a?.status === 'published' &&
+  a?.status === 'published' && a.has_leader !== false &&
   !(a.signup_start && now.value.isBefore(a.signup_start)) &&
   !!a.deadline &&
   now.value.isBefore(a.deadline) &&
@@ -39,7 +39,7 @@ export const status = (a) => {
     if (!a.deadline || !now.value.isBefore(a.deadline)) return '已截止'
     if (a.end_at && !now.value.isBefore(a.end_at)) return '已截止'
     if (Number(a.count) >= Number(a.capacity)) return '已满员'
-    return '报名中'
+    return a.has_leader === false ? '暂停报名' : '报名中'
   }
   return stages[a.status] || a.status || ''
 }
@@ -56,7 +56,7 @@ export const labels = {
 export const credits = {
   below: '未达标',
   eligible: '已达标待确认',
-  granted: '已入账 0.50',
+  get granted() { return '已入账 ' + ((data.term?.credit_hundredths || 50) / 100).toFixed(2) },
   pending: '学分待复核',
   revoked: '已撤销',
 }
@@ -160,6 +160,7 @@ export const coverOf = (a) => {
   return '/covers/volunteers.jpg'
 }
 export function logout() {
+  if (token.value) api('/sessions/current', null, 'DELETE').catch(() => {})
   sessionStorage.removeItem('ljt')
   token.value = ''
   sessionStorage.signedOut = '1'
@@ -189,7 +190,7 @@ export async function api(url, body, method = body ? 'POST' : 'GET', blob = fals
   if (blob && res.ok) return res.blob()
   const d = await res.json().catch(() => null)
   if (!res.ok || !d) {
-    if (res.status === 401 && url != '/sessions') logout()
+    if (res.status === 401 && !url.startsWith('/sessions') && h.Authorization === 'Bearer ' + token.value) logout()
     const err = Error(d?.message || d?.error || '服务暂不可用，请稍后重试')
     // 把错误码 / 字段定位 / 额外信息（如 current_version、pending_count）带给调用方，便于字段级反馈与冲突处理
     err.code = d?.code || ''

@@ -5,7 +5,7 @@ import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import AppSheet from '../components/AppSheet.vue'
 import OptionSheet from '../components/OptionSheet.vue'
 import Sprout from '../components/Sprout.vue'
-import { login, registerStudent, busy, error, avatarOf } from '../service'
+import { login, request, registerStudent, busy, error, avatarOf } from '../service'
 
 // mode: 'login' | 'register' | 'demo'
 const mode = ref('login')
@@ -24,13 +24,15 @@ const regPassword = ref('')
 const collegeSheet = ref(false)
 
 // 演示体验账号
+const demo = ref(null)
+const activation = ref('')
 const demoUser = ref('stu1')
 const demoOptions = [
   { id: 'stu1', label: '学生甲', desc: '林晓满 · 24会计1班' },
   { id: 'stu2', label: '学生乙', desc: '苏明远 · 24会计1班' },
 ]
 
-// 莆田学院官方二级学院清单
+// PTU 二级学院清单
 const ptuColleges = [
   '管理学院', '商学院', '数学与金融学院', '计算机与大数据学院',
   '人工智能学院', '机电与信息工程学院', '智能制造学院', '土木工程学院',
@@ -46,7 +48,7 @@ const studyTypes = {
   '4': '专升本',
 }
 
-// 实时按莆田学院学号规律解析：年份(4)+类型(1)+院系(2)+专业(2)+班级(1)+序号(2)
+// 实时按 PTU 学号规律解析：年份(4)+类型(1)+院系(2)+专业(2)+班级(1)+序号(2)
 const parsed = computed(() => {
   const s = String(stuNo.value || '').trim()
   if (!/^\d{12}$/.test(s)) return null
@@ -79,14 +81,13 @@ const stuNoError = computed(() => {
 
 const classPreview = computed(() => {
   if (!parsed.value || !majorName.value.trim()) return ''
-  return `${parsed.value.gradeShort}${majorName.value.trim()}${parsed.value.classNo}班`
+  return `${parsed.value.gradeShort}${majorName.value.replace(/\s+/g, '').replace(/专业$/, '')}${parsed.value.classNo}班`
 })
 
 const canRegister = computed(() =>
   !!parsed.value &&
   realName.value.trim().length >= 2 &&
-  !!collegeName.value &&
-  majorName.value.trim().length >= 2 &&
+  (demo.value === true ? !!collegeName.value && majorName.value.trim().length >= 2 : demo.value === false && !!activation.value.trim()) &&
   regPassword.value.length >= 6 &&
   !busy.value,
 )
@@ -128,11 +129,13 @@ function submitRegister() {
     password: regPassword.value,
     college_name: collegeName.value,
     major: majorName.value.trim(),
+    activation_code: activation.value.trim(),
   })
 }
 
 onShow(() => {
   error.value = ''
+  request('/auth/meta').then(m => { demo.value = m.is_demo }).catch(e => { error.value = e.message })
 })
 </script>
 <template>
@@ -194,7 +197,7 @@ onShow(() => {
         >
           <Sprout v-if="busy" small />进入劳纪通
         </button>
-        <view class="loginFoot">
+        <view v-if="demo" class="loginFoot">
           <button role="button" tabindex="0" class="textBtn" @tap="switchMode('demo')">演示账号体验</button>
         </view>
       </template>
@@ -220,7 +223,7 @@ onShow(() => {
             <text class="pChip">{{ parsed.classLabel }}</text>
             <text class="pChip">第{{ parsed.seqNo }}号</text>
           </view>
-          <text class="parsedSub num">院系码 {{ parsed.deptCode }} · 专业码 {{ parsed.majorCode }}，请确认学院与专业</text>
+          <text v-if="demo" class="parsedSub num">院系码 {{ parsed.deptCode }} · 专业码 {{ parsed.majorCode }}，请确认学院与专业</text>
         </view>
         <text v-else-if="stuNoError" class="fieldErr">{{ stuNoError }}</text>
 
@@ -235,6 +238,7 @@ onShow(() => {
             @blur="onBlur('name')"
           />
         </view>
+        <template v-if="demo">
         <view
           class="flField flSelect"
           :class="{ focused: focused === 'college', floated: isUp('college', collegeName) }"
@@ -260,6 +264,11 @@ onShow(() => {
         <view v-if="classPreview" class="bindPreview fade-up">
           <UniIcons type="checkmarkempty" size="13" color="#0f5d46" />
           <text>自动绑定班级：<text class="bindStrong">{{ classPreview }}</text></text>
+        </view>
+        </template>
+        <view v-else-if="demo === false" class="flField" :class="{ focused: focused === 'activation', floated: isUp('activation', activation) }" @touchstart="onFocus('activation')">
+          <text class="flLabel">学籍激活码</text>
+          <input v-model="activation" class="flInput" password aria-label="学籍激活码" @focus="onFocus('activation')" @blur="onBlur('activation')" />
         </view>
         <view class="flField" :class="{ focused: focused === 'regPw', floated: isUp('regPw', regPassword) }" @touchstart="onFocus('regPw')" @tap="onFocus('regPw')">
           <text class="flLabel">密码（至少 6 位）</text>

@@ -75,7 +75,7 @@ func TestMissingCheckoutCaseToCreditAndCorrection(t *testing.T) {
 
 	// 1) 学生提交核对申请（须附现场照片）
 	v14, v1545 := e.iso(e.dayAt(-1, 14, 0)), e.iso(e.dayAt(-1, 15, 45))
-	evImgs := []string{"/api/v1/uploads/evidence/EVI-test-01.jpg"}
+	evImgs := []string{e.uploadPhoto(stu2)}
 	sub := e.ok(http.MethodPost, "/records/"+recID+"/case", stu2, map[string]any{
 		"action": "submit", "start_at": v14, "end_at": v1545,
 		"note": "结束时手机没电，15:45 交还工具后离开，请核对", "evidence_images": evImgs, "version": num(rec["version"]),
@@ -642,7 +642,7 @@ func bFlowToEligible(e *testEnv) (recID string) {
 	rec := recordOfStudent(e.t, e.state(stu2), "A-B01", "U-STU2")
 	recID = str(rec["id"])
 	v14, v1545 := e.iso(e.dayAt(-1, 14, 0)), e.iso(e.dayAt(-1, 15, 45))
-	e.ok(http.MethodPost, "/records/"+recID+"/case", stu2, map[string]any{"action": "submit", "start_at": v14, "end_at": v1545, "note": "结束时手机没电，15:45 交还工具后离开，请核对", "evidence_images": []string{"/api/v1/uploads/evidence/EVI-test-02.jpg"}, "version": num(rec["version"])})
+	e.ok(http.MethodPost, "/records/"+recID+"/case", stu2, map[string]any{"action": "submit", "start_at": v14, "end_at": v1545, "note": "结束时手机没电，15:45 交还工具后离开，请核对", "evidence_images": []string{e.uploadPhoto(stu2)}, "version": num(rec["version"])})
 	hRec := findRecord(e.t, e.state(host), recID)
 	e.ok(http.MethodPost, "/records/"+recID+"/case", host, map[string]any{"action": "verify", "start_at": v14, "end_at": v1545, "note": "工具归还单显示 15:45 交还，现场见证", "version": num(hRec["version"])})
 	aRec := findRecord(e.t, e.state(audit), recID)

@@ -38,10 +38,17 @@ func (a *App) Router() *gin.Engine {
 	api.GET("/_AMapService/*path", a.handleAMapProxy)
 	// 已上传的活动封面与核对现场照片（<img> / 小程序 <image> 直接读取，文件名经严格白名单校验）。
 	api.GET("/uploads/covers/:name", a.handleGetCover)
-	api.GET("/uploads/evidence/:name", a.handleGetEvidence)
 
 	auth := api.Group("")
 	auth.Use(a.authMiddleware())
+	auth.GET("/uploads/evidence/:name", a.handleGetEvidence)
+	auth.DELETE("/sessions/current", func(c *gin.Context) {
+		if _, err := a.DB.Exec(c.Request.Context(), `DELETE FROM sessions WHERE token=$1 AND user_id=$2`, bearerToken(c), currentUser(c).ID); err != nil {
+			writeError(c, requestIDOf(c), err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	})
 	auth.GET("/me", a.handleMe)
 	auth.GET("/state", a.txRead(func(r *readCtx) (any, error) { return r.buildState() }))
 	auth.GET("/my-history", a.txRead((*readCtx).myHistory))
@@ -151,7 +158,7 @@ func (a *App) loadUserByToken(ctx context.Context, token string) (*User, error) 
 	}
 	var u User
 	err := a.DB.QueryRow(ctx, `SELECT u.id,u.account,u.name,u.role,u.college_id,COALESCE(c.name,''),COALESCE(col.name,''),u.is_demo
-		FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN classes c ON c.id=u.class_id LEFT JOIN colleges col ON col.id=u.college_id
+		FROM sessions s JOIN enabled_users u ON u.id=s.user_id LEFT JOIN classes c ON c.id=u.class_id LEFT JOIN colleges col ON col.id=u.college_id
 		WHERE s.token=$1 AND s.expires_at > $2`, token, a.now()).Scan(&u.ID, &u.Account, &u.Name, &u.Role, &u.CollegeID, &u.ClassName, &u.CollegeName, &u.IsDemo)
 	if isNoRows(err) {
 		return nil, nil

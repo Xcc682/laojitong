@@ -17,7 +17,7 @@ import {
 } from 'lucide-vue-next'
 import {
   data,
-  login,
+  login, api,
   logout,
   token,
   busy,
@@ -40,8 +40,9 @@ const compact = ref(false),
   edit = ref(null),
   selected = ref(''),
   rid = ref(''),
-  pw = ref('demo123'),
-  name = ref('admin')
+  pw = ref(''),
+  name = ref(''),
+  demo = ref(false)
 const menus = computed(() => [
   ...(canManage.value ? [
     ['home', '总览', LayoutDashboard],
@@ -88,6 +89,7 @@ function syncVisible() {
   if (!document.hidden && !busy.value) refresh()
 }
 onMounted(() => {
+  api('/auth/meta').then(m => { demo.value = m.is_demo }).catch(() => {})
   if (token.value) refresh()
   else if (import.meta.env.DEV && !sessionStorage.signedOut) {
     ready.value = false
@@ -120,7 +122,7 @@ function editSelected() {
         <div class="loginPicShade"></div>
         <div class="loginEyebrow">
           <span>PTU · 劳动教育管理平台</span>
-          <b>DEMO-1</b>
+          <b v-if="demo">DEMO-1</b>
         </div>
         <div class="loginPillars">
           <div class="loginPillar">
@@ -155,7 +157,7 @@ function editSelected() {
       </div>
       <form @submit.prevent="submit" class="loginForm">
         <div class="loginHead">
-          <span class="demo">模拟数据 · DEMO-1</span>
+          <span v-if="demo" class="demo">模拟数据</span>
           <h2>管理员登录</h2>
 
         </div>
@@ -211,7 +213,7 @@ function editSelected() {
         <button class="toggle" @click="compact = !compact" :aria-expanded="!compact" :aria-label="compact ? '展开菜单' : '折叠菜单'"><PanelLeft /></button>
         <div class="school"><School />PTU<template v-if="data.user.college_name"><span>/</span>{{ data.user.college_name }}</template></div>
         <div class="spacer"></div>
-        <span class="demo">模拟数据</span><span class="today">{{ now.format('YYYY年M月D日  dddd') }}</span>
+        <span v-if="data.term?.is_demo" class="demo">模拟数据</span><span class="today">{{ now.format('YYYY年M月D日  dddd') }}</span>
         <button class="mobileLogout" aria-label="切换账号" @click="logout"><LogOut /></button>
       </header>
       <section class="inner">
@@ -221,7 +223,7 @@ function editSelected() {
           <el-button v-if="verifying && ['home', 'activities'].includes(page)" type="primary" @click="edit = {}"
             ><Plus />新建活动</el-button
           >
-          <span v-if="!verifying" class="muted">本学期 · DEMO-1</span>
+          <span v-if="!verifying" class="muted">本学期 · {{ data.term?.rule_version }}</span>
         </div>
         <Activities
           v-if="verifying && page !== 'reviews'"

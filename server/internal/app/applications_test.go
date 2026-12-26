@@ -1479,8 +1479,8 @@ func TestP0BCancelCloseAndDueExpiry(t *testing.T) {
 
 // ---- T24：通过后正常取消释放名额、再申请并通过；唯一有效记录，旧记录不重复统计；截止后不能退出 ----
 
-func TestP0BCancelAfterApproveAndReapply(t *testing.T) {
-	f := p0bSetup(t, "通过后取消与重申", 1)
+func TestP0BConfirmedAndLegacyReapply(t *testing.T) {
+	f := p0bSetup(t, "通过后禁止取消与历史重申", 1)
 	e, id := f.e, f.actID
 	admin, B, C, A, D := f.admin, f.leaderB, f.leaderC, f.applicant, f.other
 	beforeMin := num(findStudent(t, e.state(A), "U-S04")["minutes"])
@@ -1501,24 +1501,14 @@ func TestP0BCancelAfterApproveAndReapply(t *testing.T) {
 		t.Fatal("满员被拒不应留下 D 的报名行")
 	}
 
-	// 通过后正常取消：新版带 expected_state=active、version=2 → left/cancel/v3；释放名额、删除记录。
-	cc := e.ok(http.MethodPut, "/activities/"+id+"/enrollment", A, map[string]any{"active": false, "expected_state": "active", "version": 2})
-	if cc["ok"] != true || str(cc["enrollment_state"]) != "left" || str(cc["enrollment_action"]) != "cancel" || num(cc["version"]) != 3 || num(cc["count"]) != 0 || cc["joined"] != false || cc["already"] != false || str(cc["id"]) != eid {
-		t.Fatalf("通过后取消回执异常: %v", cc)
-	}
+	e.fail(http.MethodPut, "/activities/"+id+"/enrollment", A, map[string]any{"active": false, "expected_state": "active", "version": 2}, 409, "ENROLLMENT_CONFIRMED")
 	row := e.p0bEnroll(id, "U-S04")
-	if row.State != "left" || row.Action != "cancel" || row.Version != 3 || row.EndedAt == nil || e.p0bRecords(id, "U-S04") != 0 {
-		t.Fatalf("取消后行/记录异常: %+v", row)
+	if row.State != "active" || row.Version != 2 || e.p0bRecords(id, "U-S04") != 1 || e.p0bAuditCount(id, "enrollment_leave") != 0 {
+		t.Fatal("已通过不能自行退出")
 	}
-	if n := p0bCount(e, `SELECT count(*) FROM records WHERE id=$1`, oldRecID); n != 0 {
-		t.Fatal("取消后旧劳动记录应被删除，不得保留")
-	}
-	if n := p0bCount(e, `SELECT count(*) FROM record_history WHERE record_id=$1`, oldRecID); n != 0 {
-		t.Fatal("取消后旧记录历史应随记录删除")
-	}
-	if e.p0bAuditCount(id, "enrollment_leave") != 1 {
-		t.Fatal("取消报名应写 enrollment_leave 审计")
-	}
+	// 兼容旧版本已取消的历史数据，仍需验证重申、满员和记录唯一性。
+	e.exec(`DELETE FROM records WHERE id=$1`, oldRecID)
+	e.exec(`UPDATE enrollments SET state='left',last_action='cancel',version=3,ended_at=now() WHERE id=$1`, eid)
 	st := findActivity(t, e.state(A), id)
 	if st["joined"] != false || str(st["enrollment_state"]) != "left" || str(st["enrollment_action"]) != "cancel" || num(st["enrollment_version"]) != 3 || num(st["count"]) != 0 || len(recordsOf(e.state(A), id)) != 0 {
 		t.Fatalf("取消后学生展示异常: %v", st)
@@ -1565,10 +1555,10 @@ func TestP0BCancelAfterApproveAndReapply(t *testing.T) {
 		t.Fatalf("拒绝 D 异常: %v", rj)
 	}
 
-	// 已通过后的取消沿用原截止规则：截止后不能退出报名，状态与记录不变。
+	// 已通过后禁止取消：截止后不能退出报名，状态与记录不变。
 	e.exec(`UPDATE activities SET deadline=$2 WHERE id=$1`, id, e.now().Add(-1*time.Minute))
-	e.fail(http.MethodPut, "/activities/"+id+"/enrollment", A, map[string]any{"active": false, "expected_state": "active", "version": 5}, 409, "DEADLINE_PASSED")
-	e.fail(http.MethodPut, "/activities/"+id+"/enrollment", A, map[string]any{"active": false}, 409, "DEADLINE_PASSED")
+	e.fail(http.MethodPut, "/activities/"+id+"/enrollment", A, map[string]any{"active": false, "expected_state": "active", "version": 5}, 409, "ENROLLMENT_CONFIRMED")
+	e.fail(http.MethodPut, "/activities/"+id+"/enrollment", A, map[string]any{"active": false}, 409, "ENROLLMENT_CONFIRMED")
 	if row = e.p0bEnroll(id, "U-S04"); row.State != "active" || row.Version != 5 || e.p0bRecords(id, "U-S04") != 1 {
 		t.Fatalf("截止后取消失败不应改变已通过报名: %+v", row)
 	}

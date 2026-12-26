@@ -197,6 +197,13 @@ func (a *App) createRound(w *writeCtx) (any, error) {
 	if !act.canRunField(w.user) {
 		return nil, errNotFound("活动不存在或无权操作")
 	}
+	term, err := w.currentTerm()
+	if err != nil {
+		return nil, err
+	}
+	if act.TermID != term.ID {
+		return nil, archivedTerm()
+	}
 	var kind string
 	switch act.Status {
 	case "in":
@@ -401,6 +408,13 @@ func (a *App) attendanceFor(w *writeCtx, id string, in attendanceInput) (any, er
 	}
 	if act == nil || (w.user.IsDemo && act.CollegeID != w.user.CollegeID) || act.Status == "draft" {
 		return nil, errNotFound("活动不存在或无权查看")
+	}
+	term, err := w.currentTerm()
+	if err != nil {
+		return nil, err
+	}
+	if act.TermID != term.ID {
+		return nil, archivedTerm()
 	}
 	fences := activeFences(act)
 	fallbackFence := firstFenceMeta(fences)

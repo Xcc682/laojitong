@@ -128,6 +128,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	if _, err := a.SeedIfEmpty(ctx); err != nil {
 		t.Fatalf("写入种子失败: %v", err)
 	}
+	t.Setenv("LJT_UPLOAD_DIR", t.TempDir())
 	srv := httptest.NewServer(a.Router())
 	t.Cleanup(srv.Close)
 	return &testEnv{t: t, app: a, srv: srv, loc: cfg.Location, tokens: map[string]string{}}
@@ -840,29 +841,20 @@ func TestEnrollmentRulesAndIdempotency(t *testing.T) {
 	}
 	// 16:00–17:00 首尾相接 → 允许：提交待审并由本场带队人审核通过。
 	ap109 := e.enrollApproved("A-109", c01, leader)
-	enrollID := str(ap109["id"])
+	if str(ap109["id"]) == "" {
+		t.Fatal("缺少报名编号")
+	}
 	if str(ap109["record_id"]) == "" || num(ap109["count"]) != 1 {
 		t.Fatalf("相邻场次审核通过后应生成记录且计数 1: %v", ap109)
 	}
-	// 退出两次：只释放一次（已通过报名取消 left/cancel 并删除记录）
-	r := e.ok(http.MethodPut, "/activities/A-109/enrollment", c01, map[string]any{"active": false, "expected_state": "active", "version": num(ap109["version"])})
-	if r["already"] != false || num(r["count"]) != 0 || r["joined"] != false || str(r["enrollment_state"]) != "left" || str(r["enrollment_action"]) != "cancel" || str(r["id"]) != enrollID {
-		t.Errorf("首次退出口径不正确: %v", r)
+	// 正式报名不可退出，旧客户端不传版本也不能释放名额。
+	for _, body := range []map[string]any{{"active": false, "expected_state": "active", "version": ap109["version"]}, {"active": false}} {
+		e.fail(http.MethodPut, "/activities/A-109/enrollment", c01, body, 409, "ENROLLMENT_CONFIRMED")
 	}
-	if recs := recordsOf(e.state(c01), "A-109"); len(recs) != 0 {
-		t.Errorf("取消报名后应删除该场记录，实际 %v", recs)
+	if len(recordsOf(e.state(c01), "A-109")) != 1 {
+		t.Fatal("确认后退出不得删除记录")
 	}
-	r = e.ok(http.MethodPut, "/activities/A-109/enrollment", c01, map[string]any{"active": false})
-	if r["already"] != true || num(r["count"]) != 0 || str(r["enrollment_state"]) != "left" {
-		t.Errorf("重复退出应幂等且不再减名额: %v", r)
-	}
-	// 退出后名额可由他人占用（真实申请 + 审核通过）
-	ap109s02 := e.enrollApproved("A-109", s02, leader)
-	if num(ap109s02["count"]) != 1 || str(ap109s02["enrollment_state"]) != "active" {
-		t.Errorf("他人申请通过后名额应占 1: %v", ap109s02)
-	}
-	// A-108：c01 的种子 active 报名（last_action 为空的历史行）保持有效、无需补审；
-	// 取消后删除原记录，重申复用同一报名行进入待审（不建记录），带队人通过后生成新记录且原记录不复活。
+	r := map[string]any{}
 	r = e.ok(http.MethodPut, "/activities/A-108/enrollment", c01, map[string]any{"active": true})
 	if r["already"] != true || r["joined"] != true || str(r["enrollment_state"]) != "active" || r["enrollment_action"] != nil || num(r["count"]) != 1 || num(r["version"]) != 1 {
 		t.Fatalf("c01 历史 active 报名应保持有效且免审: %v", r)
@@ -872,32 +864,10 @@ func TestEnrollmentRulesAndIdempotency(t *testing.T) {
 	if recBefore == "" || originalEnrollID == "" {
 		t.Fatalf("历史报名应返回既有记录号: %v", r)
 	}
-	rs := e.ok(http.MethodPut, "/activities/A-108/enrollment", c01, map[string]any{"active": false, "expected_state": "active", "version": 1})
-	if str(rs["enrollment_state"]) != "left" || str(rs["enrollment_action"]) != "cancel" || rs["already"] != false || num(rs["count"]) != 0 || str(rs["id"]) != originalEnrollID || num(rs["version"]) != 2 {
-		t.Errorf("取消 A-108 报名回执异常: %v", rs)
+	e.fail(http.MethodPut, "/activities/A-108/enrollment", c01, map[string]any{"active": false, "expected_state": "active", "version": 1}, 409, "ENROLLMENT_CONFIRMED")
+	if e.count(`SELECT count(*) FROM records WHERE id=$1`, recBefore) != 1 {
+		t.Fatal("历史有效记录必须保留")
 	}
-	if e.count(`SELECT count(*) FROM records WHERE id=$1`, recBefore) != 0 || len(recordsOf(e.state(c01), "A-108")) != 0 {
-		t.Errorf("取消报名后原记录应被删除")
-	}
-	r = e.ok(http.MethodPut, "/activities/A-108/enrollment", c01, map[string]any{"active": true})
-	if str(r["id"]) != originalEnrollID || r["already"] != false || r["joined"] != false || str(r["enrollment_state"]) != "pending" || str(r["enrollment_action"]) != "apply" || num(r["version"]) != 3 || num(r["count"]) != 0 {
-		t.Errorf("重申应复用同一报名行并进入待审: %v（原报名 %s）", r, originalEnrollID)
-	}
-	if r["record_id"] != nil || len(recordsOf(e.state(c01), "A-108")) != 0 {
-		t.Errorf("重申待审期间不应生成记录: %v", r)
-	}
-	ap108 := e.approveEnroll("A-108", r, leader)
-	newRecID := str(ap108["record_id"])
-	if newRecID == "" || newRecID == recBefore || str(ap108["id"]) != originalEnrollID || num(ap108["version"]) != 4 || num(ap108["count"]) != 1 || str(ap108["enrollment_state"]) != "active" {
-		t.Fatalf("重申审核通过应生成新的唯一记录: %v（原报名 %s，原记录 %s）", ap108, originalEnrollID, recBefore)
-	}
-	if recs := recordsOf(e.state(c01), "A-108"); len(recs) != 1 || str(recs[0]["id"]) != newRecID {
-		t.Errorf("重新报名通过后应恰好一条新记录: %v", recs)
-	}
-	if e.count(`SELECT count(*) FROM records WHERE id=$1`, recBefore) != 0 || e.count(`SELECT count(*) FROM records WHERE id=$1`, newRecID) != 1 {
-		t.Errorf("旧记录不得复活、新记录应恰有一条")
-	}
-	_ = enrollID
 
 	// 满员：A-107 名额 1 已被 s01 占用
 	full := e.fail(http.MethodPut, "/activities/A-107/enrollment", s02, map[string]any{"active": true}, 409, "FULL")
@@ -919,7 +889,7 @@ func TestEnrollmentRulesAndIdempotency(t *testing.T) {
 	past := e.now().Add(-5 * time.Minute)
 	e.exec(`UPDATE activities SET start_at=$2, deadline=$2, end_at=$3 WHERE id=$1`, "A-102", past, e.now().Add(30*time.Minute))
 	e.fail(http.MethodPut, "/activities/A-102/enrollment", s02, map[string]any{"active": true}, 409, "DEADLINE_PASSED")
-	e.fail(http.MethodPut, "/activities/A-102/enrollment", c01, map[string]any{"active": false, "expected_state": "active", "version": num(ap102["version"])}, 409, "DEADLINE_PASSED")
+	e.fail(http.MethodPut, "/activities/A-102/enrollment", c01, map[string]any{"active": false, "expected_state": "active", "version": num(ap102["version"])}, 409, "ENROLLMENT_CONFIRMED")
 	// 已报者仍在名单中，等待带队人处理（未开展待处理提示）
 	st := e.state(stu1)
 	if a := findActivity(t, st, "A-102"); a["pending_close"] != true || num(a["count"]) != 1 {
@@ -1383,7 +1353,7 @@ func TestAttendanceLiveAndLockout(t *testing.T) {
 	vStart, vEnd := now.Add(-5*time.Minute), now.Add(-2*time.Minute)
 	r = e.ok(http.MethodPost, "/records/"+rS02+"/case", s02, map[string]any{
 		"action": "submit", "start_at": e.iso(vStart), "end_at": e.iso(vEnd),
-		"note": "我已到场并完成清扫，但当时未签到，请核对", "evidence_images": []string{"/api/v1/uploads/evidence/EVI-test-03.jpg"}, "version": num(recS02b["version"]),
+		"note": "我已到场并完成清扫，但当时未签到，请核对", "evidence_images": []string{e.uploadPhoto(s02)}, "version": num(recS02b["version"]),
 	})
 	if str(r["case_state"]) != "SUBMITTED" || str(r["case_id"]) == "" {
 		t.Fatalf("重新提交核对申请失败: %v", r)
@@ -1391,7 +1361,7 @@ func TestAttendanceLiveAndLockout(t *testing.T) {
 	// 同一记录只能有一个在途申请：重复提交被拒绝
 	e.fail(http.MethodPost, "/records/"+rS02+"/case", s02, map[string]any{
 		"action": "submit", "start_at": e.iso(vStart), "end_at": e.iso(vEnd),
-		"note": "重复提交在途申请测试", "evidence_images": []string{"/api/v1/uploads/evidence/EVI-test-03.jpg"}, "version": num(r["version"]),
+		"note": "重复提交在途申请测试", "evidence_images": []string{e.uploadPhoto(s02)}, "version": num(r["version"]),
 	}, 409, "CASE_PENDING")
 	hs = e.state(host)
 	recS02c := findRecord(t, hs, rS02)

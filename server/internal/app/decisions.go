@@ -493,6 +493,11 @@ func runDecision(ctx context.Context, q DBTX, user *User, loc *time.Location, te
 	if aerr != nil {
 		return nil, nil, aerr
 	}
+	for _, rec := range recs {
+		if rec.TermID != term.ID || acts[rec.ActivityID].TermID != term.ID {
+			return nil, nil, archivedTerm()
+		}
+	}
 	plans, summary, aerr := planDecisions(ctx, q, term, loc, recs, acts, ids, vers, in.Action, in.Reason, now)
 	if aerr != nil {
 		return nil, nil, aerr

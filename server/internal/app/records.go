@@ -56,6 +56,13 @@ func (a *App) completion(w *writeCtx) (any, error) {
 	if act == nil || !w.user.manages(act.OwnerID, act.CollegeID) {
 		return nil, errNotFound("活动不存在或无权操作")
 	}
+	term, err := w.currentTerm()
+	if err != nil {
+		return nil, err
+	}
+	if act.TermID != term.ID {
+		return nil, archivedTerm()
+	}
 	if act.Status != "in" && act.Status != "out" && act.Status != "closed" {
 		return nil, errConflict("INVALID_STATE", "仅已开场或已结束的活动可确认任务完成情况", map[string]any{"status": act.Status})
 	}
@@ -352,6 +359,13 @@ func (a *App) caseAction(w *writeCtx) (any, error) {
 	if r == nil {
 		return nil, errNotFound("记录不存在或无权查看")
 	}
+	term, err := w.currentTerm()
+	if err != nil {
+		return nil, err
+	}
+	if r.TermID != term.ID {
+		return nil, archivedTerm()
+	}
 	now := w.now
 	switch in.Action {
 	case "submit":
@@ -393,7 +407,11 @@ func (a *App) caseAction(w *writeCtx) (any, error) {
 			if u == "" {
 				continue
 			}
-			if !validEvidenceURL(u) {
+			var owned bool
+			if err := w.tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM evidence_uploads WHERE url=$1 AND student_id=$2)`, u, w.user.ID).Scan(&owned); err != nil {
+				return nil, err
+			}
+			if !owned || !evidenceExists(u) {
 				return nil, errValidation("evidence_images", "现场照片地址无效，请重新上传")
 			}
 			imgs = append(imgs, u)

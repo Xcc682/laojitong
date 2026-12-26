@@ -111,7 +111,7 @@ func resolveTeam(w *writeCtx, accounts []string, field string) ([]teamMember, er
 	if len(cleaned) == 0 {
 		return []teamMember{}, nil
 	}
-	rows, err := w.tx.Query(w.ctx(), `SELECT id,COALESCE(NULLIF(name,''),account),account FROM users WHERE account=ANY($1) AND role='student' AND college_id=$2`, cleaned, w.user.CollegeID)
+	rows, err := w.tx.Query(w.ctx(), `SELECT id,COALESCE(NULLIF(name,''),account),account FROM enabled_users WHERE account=ANY($1) AND role='student' AND college_id=$2`, cleaned, w.user.CollegeID)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +137,7 @@ func resolveTeam(w *writeCtx, accounts []string, field string) ([]teamMember, er
 		// 补充无效账号的具体原因（不存在 / 非学生 / 非本院），整批拒绝且不落任何名单。
 		type badUser struct{ Name, Role string }
 		bad := map[string]badUser{}
-		brows, berr := w.tx.Query(w.ctx(), `SELECT account,name,role FROM users WHERE account=ANY($1)`, missing)
+		brows, berr := w.tx.Query(w.ctx(), `SELECT account,name,role FROM enabled_users WHERE account=ANY($1)`, missing)
 		if berr != nil {
 			return nil, berr
 		}

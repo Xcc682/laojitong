@@ -323,7 +323,7 @@ async function complete(done) {
       <strong>带队人</strong>
       <template v-if="!leaderDraft">
         <span class="leaderNames">{{ a.leader_name || '待指派' }}</span>
-        <el-button v-if="a.status==='published' || open" @click="editLeaders">{{ a.leader_name ? '调整带队人' : '指派带队人' }}</el-button>
+        <el-button v-if="a.can_import || open" @click="editLeaders">{{ a.leader_name ? '调整带队人' : '指派带队人' }}</el-button>
       </template>
       <template v-else>
         <LeaderPicker v-model="leaderDraft.accounts" :leaders="leaderDraft.leaders || []" aria-label="选择带队人" />
@@ -337,17 +337,17 @@ async function complete(done) {
         ><el-button type="primary" @click="emit('edit')">编辑草稿</el-button></template
       >
       <template v-if="a.status === 'published'"
-        ><el-button @click="act('cancel')">撤销活动</el-button
-        ><el-button v-if="admin" @click="importOpen = true"><UserPlus :size="15" aria-hidden="true" />导入名单</el-button
-        ><el-button @click="openSettings()"><Settings2 :size="15" aria-hidden="true" />现场设置</el-button
-        ><el-button type="primary" @click="act('open')">开场签到</el-button></template
+        ><el-button v-if="a.pending_close" @click="act('close')">关闭未开展场次</el-button><el-button v-else @click="act('cancel')">撤销活动</el-button
+        ><el-button v-if="admin && a.can_import" @click="importOpen = true"><UserPlus :size="15" aria-hidden="true" />导入名单</el-button
+        ><el-button v-if="open || a.can_import" @click="openSettings()"><Settings2 :size="15" aria-hidden="true" />现场设置</el-button
+        ><el-button v-if="a.can_open" type="primary" @click="act('open')">开场签到</el-button></template
       >
       <template v-if="open"
         ><el-button type="primary" @click="screen = true"
           ><component :is="mode === 'qr' ? QrCode : KeyRound" />展示{{ a.status === 'in' ? '签到' : '签退' }}{{ mode === 'qr' ? '二维码' : '码' }}</el-button
         ><el-button v-if="a.status === 'in'" @click="act('switch_out')">切换签退</el-button
-        ><el-button v-if="admin" @click="importOpen = true"><UserPlus :size="15" aria-hidden="true" />导入名单</el-button
-        ><el-button @click="openSettings()"><Settings2 :size="15" aria-hidden="true" />现场设置</el-button
+        ><el-button v-if="admin && a.can_import" @click="importOpen = true"><UserPlus :size="15" aria-hidden="true" />导入名单</el-button
+        ><el-button v-if="open || a.can_import" @click="openSettings()"><Settings2 :size="15" aria-hidden="true" />现场设置</el-button
         ><el-button @click="act('close')">结束并核对</el-button></template
       >
     </div>

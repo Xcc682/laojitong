@@ -1,6 +1,6 @@
 <script setup>
 import { nextTick, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { ShieldCheck, QrCode, KeyRound, Clock3, UserRoundCheck, ImagePlus, Target, UserPlus } from 'lucide-vue-next'
 import { now, api, refresh, busy, admin, fencesOf, error, data, token, coverOf } from '../store'
 import LeaderPicker from './LeaderPicker.vue'
@@ -37,7 +37,7 @@ const form = reactive({
   cover_url: props.initial?.cover_url || '',
   audience_scope: props.initial?.audience_scope || 'all',
   audience_targets: Array.isArray(props.initial?.audience_targets) ? [...props.initial.audience_targets] : [],
-  pre_enroll_accounts: [],
+  pre_enroll_accounts: [...(props.initial?.pre_enroll_accounts || [])],
   leader_accounts: (props.initial?.leaders || []).map((s) => String(s?.account || '').trim()).filter(Boolean),
 })
 const uploadingCover = ref(false)
@@ -262,9 +262,6 @@ function validate(publish) {
   if (form.audience_scope && form.audience_scope !== 'all' && !(form.audience_targets || []).length) {
     if (publish) fail('audience_targets', '请至少选择一个发布对象')
   }
-  if (form.pre_enroll_accounts.length > 0 && Number.isInteger(cap) && cap > 0 && form.pre_enroll_accounts.length > cap) {
-    fail('pre_enroll_accounts', `待导入名单 ${form.pre_enroll_accounts.length} 人超过当前名额 ${cap} 人，请先调大名额`)
-  }
 
   // 2. 带队人
   const leaders = []
@@ -374,7 +371,7 @@ async function send(publish) {
     cover_url: String(form.cover_url || '').trim(),
     audience_scope: form.audience_scope || 'all',
     audience_targets: form.audience_scope === 'all' ? [] : form.audience_targets,
-    pre_enroll_accounts: form.pre_enroll_accounts.length ? [...form.pre_enroll_accounts] : undefined,
+    pre_enroll_accounts: [...form.pre_enroll_accounts],
     fences: checked.payload,
     publish: !!publish,
   }
@@ -387,7 +384,12 @@ async function send(publish) {
       const imp = res?.import_result
       if (imp) {
         const okCnt = (imp.added?.length || 0) + (imp.upgraded_from_pending?.length || 0)
-        const skipCnt = (imp.not_found?.length || 0) + (imp.time_conflict?.length || 0) + (imp.is_leader?.length || 0)
+        const skipped = [
+          ['未找到', imp.not_found], ['时间冲突', imp.time_conflict?.map(x => x.account + '（' + x.activity + '）')],
+          ['本场带队人', imp.is_leader], ['已报名', imp.already_active],
+        ].filter(([, list]) => list?.length)
+        if (skipped.length) ElMessageBox.alert(skipped.map(([label, list]) => label + '　' + list.join('、')).join('\n'), '未新增名单', { confirmButtonText: '知道了' }).catch(() => {})
+        const skipCnt = (imp.already_active?.length || 0) + (imp.not_found?.length || 0) + (imp.time_conflict?.length || 0) + (imp.is_leader?.length || 0)
         ElMessage.success(
           `${publish ? '活动已发布' : '草稿已保存'} · 导入名单成功 ${okCnt} 人` +
             (skipCnt ? `（跳过 ${skipCnt} 人）` : '') +

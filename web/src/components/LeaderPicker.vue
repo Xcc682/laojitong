@@ -19,7 +19,7 @@ const options = computed(() => {
   const map = new Map()
   for (const s of data.students || []) {
     const account = String(s?.account || '').trim()
-    if (!account) continue
+    if (!account || (s.college_id && s.college_id !== data.user?.college_id)) continue
     map.set(account, {
       value: account,
       name: String(s.name || '').trim(),

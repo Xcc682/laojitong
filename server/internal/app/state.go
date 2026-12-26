@@ -114,11 +114,12 @@ func (a *App) buildStateForTerm(ctx context.Context, tx pgx.Tx, u *User, now tim
 	actJSON := make([]map[string]any, 0, len(acts))
 	for _, act := range acts {
 		enroll := myEnroll[act.ID]
-		// 定向发布过滤：仅当学生匹配发布对象、或已有报名行（含导入）、或为本场带队人时可见
-		if u.Role == RoleStudent && act.AudienceScope != "" && act.AudienceScope != "all" && !enroll.Exists && !act.isLeader(u.ID) && !matchesAudience(stuAudInfo, act) {
+		// 定向发布过滤：仅当学生匹配发布对象、或报名有效（含导入）、或为本场带队人时可见
+		if u.Role == RoleStudent && act.AudienceScope != "" && act.AudienceScope != "all" && enroll.State != "active" && enroll.State != "pending" && !act.isLeader(u.ID) && !matchesAudience(stuAudInfo, act) {
 			continue
 		}
 		entry := buildActivityJSON(act, u, counts[act.ID], pendingCounts[act.ID], enroll, now, a.Loc)
+
 		if u.Role == RoleStudent && act.isLeader(u.ID) && (act.Status == "in" || act.Status == "out") {
 			var arrived, left int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE kind='in'),count(*) FILTER(WHERE kind='out') FROM attendance_events WHERE activity_id=$1`, act.ID).Scan(&arrived, &left); err != nil {
@@ -133,7 +134,7 @@ func (a *App) buildStateForTerm(ctx context.Context, tx pgx.Tx, u *User, now tim
 	var recs []*RecordRow
 	switch u.Role {
 	case RoleStudent:
-		recs, err = loadRecords(ctx, tx, `r.student_id=$1 AND r.term_id=$2`, u.ID, term.ID)
+		recs, err = loadRecords(ctx, tx, `r.student_id=$1 AND r.term_id=$2 AND a.status<>'draft'`, u.ID, term.ID)
 	case RoleHost:
 		recs, err = loadRecords(ctx, tx, `r.term_id=$1 AND a.owner_id=$2`, term.ID, u.ID)
 	case RoleAudit, RoleAdmin:
@@ -151,7 +152,7 @@ func (a *App) buildStateForTerm(ctx context.Context, tx pgx.Tx, u *User, now tim
 	var students []*StudentRow
 	switch u.Role {
 	case RoleAudit, RoleAdmin:
-		students, err = loadRosterStudents(ctx, tx, term.ID, u.CollegeID)
+		students, err = loadRosterStudents(ctx, tx, term, u)
 	case RoleHost:
 		students, err = loadStudentsByEnrollment(ctx, tx, term.ID, u.ID)
 	default:

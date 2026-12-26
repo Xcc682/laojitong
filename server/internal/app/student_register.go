@@ -102,6 +102,10 @@ func lookupStudentIDMapping(ctx context.Context, q DBTX, deptCode, majorCode str
 // authMeta：GET /api/v1/auth/meta 返回学院列表供注册选择。
 func (r *readCtx) authMeta() (any, error) {
 	ctx := r.ctx()
+	term, err := r.App.currentTerm(ctx, r.tx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := r.tx.Query(ctx, `SELECT id, name FROM colleges ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -117,7 +121,7 @@ func (r *readCtx) authMeta() (any, error) {
 	}
 	return map[string]any{
 		"ok":       true,
-		"colleges": colleges,
+		"colleges": colleges, "is_demo": term.IsDemo,
 	}, rows.Err()
 }
 
@@ -139,6 +143,10 @@ func (r *readCtx) parseStudentID() (any, error) {
 	}, nil
 }
 
+func normalizeMajor(s string) string {
+	return strings.TrimSuffix(strings.Join(strings.Fields(s), ""), "专业")
+}
+
 func resolveOrCreateCollege(ctx context.Context, tx pgx.Tx, collegeID, collegeName string) (string, string, error) {
 	collegeID = strings.TrimSpace(collegeID)
 	collegeName = strings.TrimSpace(collegeName)
@@ -157,6 +165,9 @@ func resolveOrCreateCollege(ctx context.Context, tx pgx.Tx, collegeID, collegeNa
 	}
 	if utf8.RuneCountInString(collegeName) > 40 {
 		return "", "", errValidation("college_name", "学院名称过长")
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, collegeName); err != nil {
+		return "", "", err
 	}
 	var id string
 	err := tx.QueryRow(ctx, `SELECT id FROM colleges WHERE name=$1`, collegeName).Scan(&id)
@@ -192,16 +203,17 @@ func resolveOrCreateClass(ctx context.Context, tx pgx.Tx, collegeID, className s
 }
 
 // handleRegister：POST /api/v1/auth/register
-// 使用莆田学院 12 位学号注册并自动解析绑定年级、类型与班级。
+// 使用 PTU  12 位学号注册并自动解析绑定年级、类型与班级。
 func (a *App) handleRegister(w *writeCtx) (any, error) {
 	var in struct {
-		StudentNo   string `json:"student_no"`
-		Name        string `json:"name"`
-		Password    string `json:"password"`
-		CollegeID   string `json:"college_id"`
-		CollegeName string `json:"college_name"`
-		Major       string `json:"major"`
-		ClassName   string `json:"class_name"`
+		ActivationCode string `json:"activation_code"`
+		StudentNo      string `json:"student_no"`
+		Name           string `json:"name"`
+		Password       string `json:"password"`
+		CollegeID      string `json:"college_id"`
+		CollegeName    string `json:"college_name"`
+		Major          string `json:"major"`
+		ClassName      string `json:"class_name"`
 	}
 	if err := w.bind(&in); err != nil {
 		return nil, err
@@ -218,22 +230,36 @@ func (a *App) handleRegister(w *writeCtx) (any, error) {
 		return nil, errValidation("password", "密码长度须为 6–72 位")
 	}
 	ctx := w.ctx()
-	// 如果代码对照表已有映射，缺省时自动带入
-	mapping, err := lookupStudentIDMapping(ctx, w.tx, parsed.DeptCode, parsed.MajorCode)
+	term, err := w.currentTerm()
 	if err != nil {
 		return nil, err
 	}
-	collegeID := strings.TrimSpace(in.CollegeID)
-	collegeName := strings.TrimSpace(in.CollegeName)
-	major := strings.TrimSpace(in.Major)
-	if mapping != nil {
-		if collegeID == "" && collegeName == "" {
-			collegeID, _ = mapping["college_id"].(string)
+	collegeID, collegeName, major := strings.TrimSpace(in.CollegeID), strings.TrimSpace(in.CollegeName), in.Major
+	className := ""
+	if !term.IsDemo {
+		var hash string
+		err = w.tx.QueryRow(ctx, `SELECT college_id,major,class_name,activation_hash FROM student_registry WHERE student_no=$1 AND name=$2 FOR UPDATE`, parsed.Raw, name).Scan(&collegeID, &major, &className, &hash)
+		if err != nil && !isNoRows(err) {
+			return nil, err
 		}
-		if major == "" {
-			major, _ = mapping["major_name"].(string)
+		if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(strings.TrimSpace(in.ActivationCode))) != nil {
+			return nil, errValidation("activation_code", "学籍信息或激活码不匹配")
+		}
+	} else {
+		mapping, err := lookupStudentIDMapping(ctx, w.tx, parsed.DeptCode, parsed.MajorCode)
+		if err != nil {
+			return nil, err
+		}
+		if mapping != nil {
+			if collegeID == "" && collegeName == "" || mapping["exact"] == true {
+				collegeID, _ = mapping["college_id"].(string)
+			}
+			if mapped, _ := mapping["major_name"].(string); mapped != "" && (major == "" || mapping["exact"] == true) {
+				major = mapped
+			}
 		}
 	}
+	major = normalizeMajor(major)
 	if n := utf8.RuneCountInString(major); n < 2 || n > 30 {
 		return nil, errValidation("major", "请填写所属专业（2–30 个字）")
 	}
@@ -241,7 +267,7 @@ func (a *App) handleRegister(w *writeCtx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	className := strings.TrimSpace(in.ClassName)
+
 	if className == "" {
 		className = fmt.Sprintf("%s%s%d班", parsed.GradeShort, major, parsed.ClassNo)
 	}
@@ -266,15 +292,12 @@ func (a *App) handleRegister(w *writeCtx) (any, error) {
 	}
 	uid := "U-" + parsed.Raw
 	if _, err := w.tx.Exec(ctx, `
-		INSERT INTO users(id, account, name, role, college_id, class_id, password_hash, is_demo, student_no, major, grade, study_type, created_at)
-		VALUES($1, $2, $3, 'student', $4, $5, $6, false, $2, $7, $8, $9, $10)`,
-		uid, parsed.Raw, name, colID, classID, string(pwHash), major, parsed.Grade, parsed.StudyType, w.now); err != nil {
+		INSERT INTO users(id, account, name, role, college_id, class_id, password_hash, is_demo, student_no, major, grade, study_type, created_at,registry_verified)
+		VALUES($1, $2, $3, 'student', $4, $5, $6, false, $2, $7, $8, $9, $10,$11)`,
+		uid, parsed.Raw, name, colID, classID, string(pwHash), major, parsed.Grade, parsed.StudyType, w.now, !term.IsDemo); err != nil {
 		return nil, err
 	}
-	term, err := w.App.currentTerm(ctx, w.tx)
-	if err != nil {
-		return nil, err
-	}
+
 	if _, err := w.tx.Exec(ctx, `
 		INSERT INTO students_term(term_id, student_id, minutes_total, credit_state, credit_hundredths, updated_at)
 		VALUES($1, $2, 0, 'below', 0, $3)

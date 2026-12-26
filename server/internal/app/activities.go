@@ -10,24 +10,24 @@ import (
 )
 
 type activityInput struct {
-	Title          *string       `json:"title"`
-	Campus         *string       `json:"campus"`
-	Place          *string       `json:"place"`
-	Task           *string       `json:"task"`
-	Standard       *string       `json:"standard"`
-	Notes          *string       `json:"notes"`
-	Capacity       *int          `json:"capacity"`
-	StartAt        *string       `json:"start_at"`
-	EndAt          *string       `json:"end_at"`
-	SignupStart    *string       `json:"signup_start"`
-	LeaderAccounts *[]string     `json:"leader_accounts"`
-	Deadline       *string       `json:"deadline"`
-	Publish        *bool         `json:"publish"`
-	Version        *int          `json:"version"`
-	GeoLat         *float64      `json:"geo_lat"`
-	GeoLng         *float64      `json:"geo_lng"`
-	GeoRadiusM     *int          `json:"geo_radius_m"`
-	Fences         *[]fenceInput `json:"fences"`
+	Title             *string           `json:"title"`
+	Campus            *string           `json:"campus"`
+	Place             *string           `json:"place"`
+	Task              *string           `json:"task"`
+	Standard          *string           `json:"standard"`
+	Notes             *string           `json:"notes"`
+	Capacity          *int              `json:"capacity"`
+	StartAt           *string           `json:"start_at"`
+	EndAt             *string           `json:"end_at"`
+	SignupStart       *string           `json:"signup_start"`
+	LeaderAccounts    *[]string         `json:"leader_accounts"`
+	Deadline          *string           `json:"deadline"`
+	Publish           *bool             `json:"publish"`
+	Version           *int              `json:"version"`
+	GeoLat            *float64          `json:"geo_lat"`
+	GeoLng            *float64          `json:"geo_lng"`
+	GeoRadiusM        *int              `json:"geo_radius_m"`
+	Fences            *[]fenceInput     `json:"fences"`
 	AttendanceMode    *string           `json:"attendance_mode"`
 	CoverURL          *string           `json:"cover_url"`
 	AudienceScope     *string           `json:"audience_scope"`
@@ -413,7 +413,17 @@ func (a *App) createActivity(w *writeCtx) (any, error) {
 		}
 	}
 	// 锁顺序：按 student_id 升序锁 students_term → 写入/锁定活动行 → 检查冲突 → 写名单。
-	if err := lockTeamStudents(w, term.ID, students); err != nil {
+	var accounts []string
+	if in.PreEnrollAccounts != nil {
+		accounts = *in.PreEnrollAccounts
+	}
+	var participants *importPlan
+	if publish {
+		participants, err = prepareImport(w, term.ID, students, accounts)
+	} else {
+		err = lockTeamStudents(w, term.ID, students)
+	}
+	if err != nil {
 		return nil, err
 	}
 	status := "draft"
@@ -440,12 +450,17 @@ func (a *App) createActivity(w *writeCtx) (any, error) {
 	}
 	var imported *importResult
 	activeCnt := 0
-	if in.PreEnrollAccounts != nil && len(*in.PreEnrollAccounts) > 0 {
+	if !publish {
+		if err = saveDraftAccounts(w, id, accounts); err != nil {
+			return nil, err
+		}
+	}
+	if participants != nil {
 		createdAct, err := loadActivity(w.ctx(), w.tx, id)
 		if err != nil {
 			return nil, err
 		}
-		imported, err = a.importParticipantsTx(w, createdAct, *in.PreEnrollAccounts)
+		imported, err = a.importParticipantsTx(w, createdAct, participants)
 		if err != nil {
 			return nil, err
 		}
@@ -533,7 +548,18 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 	if *in.Version != pre.Version {
 		return nil, errConflict("STALE_VERSION", "活动已被修改，请刷新后重试", map[string]any{"current_version": pre.Version})
 	}
+	if pre.TermID != term.ID {
+		return nil, archivedTerm()
+	}
 	var draftMembers []teamMember
+	var participants *importPlan
+	accounts := pre.DraftAccounts
+	if in.PreEnrollAccounts != nil {
+		accounts = *in.PreEnrollAccounts
+	}
+	if pre.Status != "draft" && in.PreEnrollAccounts != nil {
+		return nil, errValidation("pre_enroll_accounts", "请使用活动名单导入")
+	}
 	if pre.Status == "draft" {
 		raw, provided := in.leaderAccounts()
 		if !provided {
@@ -543,7 +569,12 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err = lockTeamStudents(w, term.ID, memberIDs(draftMembers)); err != nil {
+		if in.Publish != nil && *in.Publish {
+			participants, err = prepareImport(w, term.ID, memberIDs(draftMembers), accounts)
+		} else {
+			err = lockTeamStudents(w, term.ID, memberIDs(draftMembers))
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -607,12 +638,18 @@ func (a *App) patchActivity(w *writeCtx) (any, error) {
 		if err = writeTeam(w, id, students); err != nil {
 			return nil, err
 		}
-		if in.PreEnrollAccounts != nil && len(*in.PreEnrollAccounts) > 0 {
+		if publish {
+			accounts = nil
+		}
+		if err = saveDraftAccounts(w, id, accounts); err != nil {
+			return nil, err
+		}
+		if participants != nil {
 			updAct, err := loadActivity(w.ctx(), w.tx, id)
 			if err != nil {
 				return nil, err
 			}
-			draftImport, err = a.importParticipantsTx(w, updAct, *in.PreEnrollAccounts)
+			draftImport, err = a.importParticipantsTx(w, updAct, participants)
 			if err != nil {
 				return nil, err
 			}
@@ -775,6 +812,7 @@ func (a *App) activityAction(w *writeCtx) (any, error) {
 		return nil, err
 	}
 	var publishMembers []teamMember
+	var participants *importPlan
 	if in.Action == "publish" {
 		// 草稿发布需先按最终名单锁学生学期行，再锁活动行，避免与改派/报名并发死锁。
 		pre, err := loadActivity(w.ctx(), w.tx, id)
@@ -801,7 +839,8 @@ func (a *App) activityAction(w *writeCtx) (any, error) {
 			if err != nil {
 				return nil, err
 			}
-			if err = lockTeamStudents(w, term.ID, memberIDs(publishMembers)); err != nil {
+			participants, err = prepareImport(w, term.ID, memberIDs(publishMembers), pre.DraftAccounts)
+			if err != nil {
 				return nil, err
 			}
 		}
@@ -822,6 +861,9 @@ func (a *App) activityAction(w *writeCtx) (any, error) {
 	if *in.Version != act.Version {
 		return nil, errConflict("STALE_VERSION", "活动已被修改，请刷新后重试", map[string]any{"current_version": act.Version})
 	}
+	if act.TermID != term.ID {
+		return nil, archivedTerm()
+	}
 	now := w.now
 	extra := map[string]any{}
 	switch in.Action {
@@ -839,11 +881,22 @@ func (a *App) activityAction(w *writeCtx) (any, error) {
 				return nil, err
 			}
 		}
-		if _, err := w.tx.Exec(w.ctx(), `UPDATE activities SET status='published', updated_at=$2, version=version+1 WHERE id=$1`, id, now); err != nil {
+		if _, err := w.tx.Exec(w.ctx(), `UPDATE activities SET status='published',draft_accounts='{}', updated_at=$2, version=version+1 WHERE id=$1`, id, now); err != nil {
 			return nil, err
 		}
 		if err = writeTeam(w, id, students); err != nil {
 			return nil, err
+		}
+		if participants != nil {
+			published, err := loadActivity(w.ctx(), w.tx, id)
+			if err != nil {
+				return nil, err
+			}
+			res, err := a.importParticipantsTx(w, published, participants)
+			if err != nil {
+				return nil, err
+			}
+			extra["import_result"] = res
 		}
 		w.audit("activity_publish", "activity", id, map[string]any{"leaders": students})
 	case "cancel":
@@ -992,7 +1045,7 @@ func (a *App) enrollment(w *writeCtx) (any, error) {
 		return nil, err
 	}
 	if in.Active == nil {
-		return nil, errValidation("active", "缺少 active 字段（true 报名 / false 撤回申请或取消报名）")
+		return nil, errValidation("active", "缺少 active 字段（true 报名 / false 撤回待审申请）")
 	}
 	term, err := w.currentTerm()
 	if err != nil {
@@ -1030,8 +1083,8 @@ func (a *App) enrollment(w *writeCtx) (any, error) {
 		if act.isLeader(w.user.ID) {
 			return nil, errConflict("LEADER_CONFLICT", "本场由你带队，不能同时报名", nil)
 		}
-		// 发布对象校验：已有报名记录的学生保留原权限；新申请须匹配发布对象。
-		if noRow && act.AudienceScope != "" && act.AudienceScope != "all" {
+		// 发布对象校验：当前有效报名保留权限；新申请须匹配发布对象。
+		if state != "active" && state != "pending" && act.AudienceScope != "" && act.AudienceScope != "all" {
 			info, err := loadStudentAudienceInfo(w.ctx(), w.tx, w.user.ID)
 			if err != nil {
 				return nil, err
@@ -1083,6 +1136,9 @@ func (a *App) enrollment(w *writeCtx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if len(act.Leaders) == 0 {
+			return nil, errConflict("LEADER_REQUIRED", "暂未安排带队人，报名暂停", nil)
+		}
 		enrollID := existingID
 		var newVersion int
 		reapply := !noRow
@@ -1099,7 +1155,7 @@ func (a *App) enrollment(w *writeCtx) (any, error) {
 		w.audit("enrollment_apply", "activity", id, map[string]any{"enrollment_id": enrollID, "version": newVersion, "reapply": reapply})
 		return enrollmentResp(enrollID, id, "pending", "apply", newVersion, count, false, false), nil
 	}
-	// ---- active=false：撤回申请（pending）或取消报名（active）----
+	// ---- active=false：撤回申请（pending），报名成功后不能退出----
 	expectedState := trimExpectedState(in.ExpectedState)
 	switch state {
 	case "pending":
@@ -1109,6 +1165,9 @@ func (a *App) enrollment(w *writeCtx) (any, error) {
 		}
 		if in.Version != nil && *in.Version != version {
 			return nil, errConflict("STALE_VERSION", "报名申请版本已变化，请刷新后重试", map[string]any{"current_state": state, "current_version": version, "current_action": actionOrNil(lastAction)})
+		}
+		if act.Status != "published" || act.Deadline == nil || !now.Before(*act.Deadline) {
+			return nil, errConflict("DEADLINE_PASSED", "申请期已结束，不能撤回", nil)
 		}
 		var newVersion int
 		if err := w.tx.QueryRow(w.ctx(), `UPDATE enrollments SET state='left',last_action='withdraw',ended_at=$2,version=version+1 WHERE id=$1 RETURNING version`, existingID, now).Scan(&newVersion); err != nil {
@@ -1121,34 +1180,14 @@ func (a *App) enrollment(w *writeCtx) (any, error) {
 		w.audit("enrollment_withdraw", "activity", id, map[string]any{"enrollment_id": existingID, "version": newVersion, "application_version": version})
 		return enrollmentResp(existingID, id, "left", "withdraw", newVersion, count, false, false), nil
 	case "active":
-		// 已通过后退出是“取消报名”，不是撤回申请：若请求仍按待审撤回（expected_state=pending）或版本过期，返回冲突。
+		// 保留迟到的撤回请求的版本冲突语义。
 		if expectedState != "" && expectedState != "active" {
-			return nil, errConflict("STATE_CHANGED", "报名状态已变为已通过，不能按撤回申请处理；请刷新后使用取消报名", map[string]any{"current_state": state, "current_version": version, "current_action": actionOrNil(lastAction)})
+			return nil, errConflict("STATE_CHANGED", "报名已通过，不能撤回申请", map[string]any{"current_state": state, "current_version": version, "current_action": actionOrNil(lastAction)})
 		}
 		if in.Version != nil && *in.Version != version {
 			return nil, errConflict("STALE_VERSION", "报名状态版本已变化，请刷新后重试", map[string]any{"current_state": state, "current_version": version, "current_action": actionOrNil(lastAction)})
 		}
-		// 已通过后的取消报名沿用原规则：published 且 now < deadline 才允许。
-		if act.Status == "published" {
-			if act.Deadline == nil || !now.Before(*act.Deadline) {
-				return nil, errConflict("DEADLINE_PASSED", "报名已截止，不能退出报名", nil)
-			}
-		} else {
-			return nil, errConflict("PHASE_CHANGED", "活动已开场或已结束，不能退出报名", nil)
-		}
-		var newVersion int
-		if err := w.tx.QueryRow(w.ctx(), `UPDATE enrollments SET state='left',last_action='cancel',ended_at=$2,version=version+1 WHERE id=$1 RETURNING version`, existingID, now).Scan(&newVersion); err != nil {
-			return nil, err
-		}
-		if _, err := w.tx.Exec(w.ctx(), `DELETE FROM records WHERE enrollment_id=$1`, existingID); err != nil {
-			return nil, err
-		}
-		count, err := activeEnrollmentCount(w.ctx(), w.tx, id)
-		if err != nil {
-			return nil, err
-		}
-		w.audit("enrollment_leave", "activity", id, map[string]any{"enrollment_id": existingID, "version": newVersion, "action": "cancel", "record_deleted": true})
-		return enrollmentResp(existingID, id, "left", "cancel", newVersion, count, false, false), nil
+		return nil, errConflict("ENROLLMENT_CONFIRMED", "报名已成功，不能取消", map[string]any{"current_state": state, "current_version": version})
 	default:
 		// 无报名行，或已撤回/已取消/未通过/已失效/活动已撤销：无需再操作，幂等返回当前状态。
 		count, err := activeEnrollmentCount(w.ctx(), w.tx, id)

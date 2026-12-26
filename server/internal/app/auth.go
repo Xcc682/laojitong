@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -46,7 +47,7 @@ func (a *App) handleSession(w *writeCtx) (any, error) {
 		return nil, errValidation("password", "请输入密码")
 	}
 	var uid, hash string
-	err := w.tx.QueryRow(w.ctx(), `SELECT id,password_hash FROM users WHERE account=$1 OR (student_no<>'' AND student_no=$1)`, in.Account).Scan(&uid, &hash)
+	err := w.tx.QueryRow(w.ctx(), `SELECT id,password_hash FROM enabled_users WHERE account=$1 OR (student_no<>'' AND student_no=$1)`, in.Account).Scan(&uid, &hash)
 	if err != nil && !isNoRows(err) {
 		return nil, err
 	}
@@ -116,7 +117,7 @@ func ruleJSON(t *Term) map[string]any {
 		"target_minutes":    t.TargetMinutes,
 		"credit_hundredths": t.CreditHundredths,
 		"is_demo":           t.IsDemo,
-		"note":              "演示规则 DEMO-1：学期累计有效 480 分钟可认定 0.50 学分，单学期最多一次；模拟数据，不代表学校成绩。",
+		"note":              fmt.Sprintf("%s · 学期累计有效 %d 分钟可认定 %.2f 学分", t.RuleVersion, t.TargetMinutes, float64(t.CreditHundredths)/100),
 	}
 }
 

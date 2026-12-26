@@ -38,7 +38,7 @@ import {
   cover,
   avatarOf,
   toast,
-  isPastTerm,
+  isPastTerm, participationGroup,
   selectTerm,
   termLabel,
 } from '../service'
@@ -119,44 +119,42 @@ const ledgerItems = computed(() => {
   for (const r of db.records) {
     const a = activity(r.activity_id)
     const isTodo = todo(r)
-    let badgeMain = '', badgeSub = '', badgeTone = 'gray', cat = 'all'
+    let badgeMain = '', badgeSub = '', badgeTone = 'gray'
     if (r.status === 'approved') {
       badgeMain = '+' + (r.minutes || 0) + ' 分钟'
       badgeSub = '已通过'
       badgeTone = 'pine'
-      cat = 'approved'
     } else if (isTodo) {
       badgeMain = !r.in_at ? '未签到' : !r.out_at ? '未签退' : r.status === 'returned' ? '需补充' : '异常'
       badgeSub = '去核对 ›'
       badgeTone = !r.in_at ? 'red' : 'amber'
-      cat = 'todo'
     } else if (r.status === 'submitted' || r.status === 'verified' || r.status === 'ready') {
       badgeMain = status[r.status] || '审核中'
       badgeSub = r.suggested ? '建议 ' + r.suggested + ' 分钟' : '查看详情 ›'
       badgeTone = 'amber'
-      cat = 'pending'
+    } else if (r.status === 'rejected') {
+      badgeMain = '未通过'
+      badgeSub = '查看详情 ›'
+      badgeTone = 'red'
     } else if (a.status === 'in') {
       badgeMain = r.in_at ? '已签到' : '去签到'
       badgeSub = r.in_at ? '进行中' : '现场打卡 ›'
       badgeTone = 'pine'
-      cat = 'enrolled'
     } else if (a.status === 'out') {
-      badgeMain = r.out_at ? '已签退' : '去签退'
-      badgeSub = r.out_at ? '待核实' : '现场打卡 ›'
+      badgeMain = r.out_at ? '已签退' : r.in_at ? '去签退' : '未签到'
+      badgeSub = r.out_at ? '待核实' : r.in_at ? '现场打卡 ›' : '结场后可申请补签'
       badgeTone = 'pine'
-      cat = 'enrolled'
     } else {
       badgeMain = '已报名'
       badgeSub = a.status === 'published' ? '待开始' : (status[r.status] || '')
       badgeTone = 'pine'
-      cat = 'enrolled'
     }
     out.push({
       key: 'r-' + r.id,
       sortAt: String(r.activity_start_at || a.start_at || ''),
       activity: a,
       record: r,
-      cat,
+      cat: participationGroup(r.status, a.enrollment_state),
       isTodo,
       badgeMain,
       badgeSub,
@@ -166,32 +164,27 @@ const ledgerItems = computed(() => {
   }
   for (const a of db.activities) {
     if (a.leading || byAct.has(a.id) || !a.enrollment_state) continue
-    let badgeMain = '', badgeSub = '', badgeTone = 'gray', cat = 'all'
+    let badgeMain = '', badgeSub = '', badgeTone = 'gray'
     if (a.enrollment_state === 'pending') {
       badgeMain = '审核中'
       badgeSub = '待带队审核'
       badgeTone = 'amber'
-      cat = 'pending'
     } else if (a.enrollment_state === 'rejected') {
       badgeMain = '未通过'
       badgeSub = '查看详情 ›'
       badgeTone = 'red'
-      cat = 'done'
     } else if (a.enrollment_state === 'expired') {
       badgeMain = '已失效'
       badgeSub = '开场未通过'
       badgeTone = 'gray'
-      cat = 'done'
     } else if (a.enrollment_state === 'cancelled' || a.status === 'cancelled') {
       badgeMain = '已撤销'
       badgeSub = a.reason || '活动取消'
       badgeTone = 'gray'
-      cat = 'done'
     } else if (a.enrollment_state === 'left') {
       badgeMain = a.enrollment_action === 'cancel' ? '已取消' : '已撤回'
       badgeSub = '查看活动'
       badgeTone = 'gray'
-      cat = 'done'
     } else {
       continue
     }
@@ -200,7 +193,7 @@ const ledgerItems = computed(() => {
       sortAt: String(a.start_at || ''),
       activity: a,
       record: null,
-      cat,
+      cat: participationGroup('', a.enrollment_state),
       isTodo: false,
       badgeMain,
       badgeSub,

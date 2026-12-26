@@ -1,34 +1,32 @@
 <script setup>
 import { computed, ref } from 'vue'
+import { useEvidence } from '../evidence'
+import { useTermState } from '../termState'
 import { onLoad, onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import AppSheet from '../components/AppSheet.vue'
 import Sprout from '../components/Sprout.vue'
 import {
-  db,
-  me,
-  activity,
   status,
   tone,
   credits,
   fmt,
   when,
-  refresh, pullRefresh,
   releasePullRefresh, resumePullRefresh,
   go,
-  error,
   title,
   placeOf,
   cover,
-  loaded,
   geoRejLabel,
-  resolveAssetUrl,
+
 } from '../service'
+const { state, archived, refresh, pullRefresh, loaded, error } = useTermState()
 const id = ref(''),
   allRej = ref(false)
-const r = computed(() => db.records.find((x) => x.id === id.value))
-const a = computed(() => activity(r.value?.activity_id))
-const target = computed(() => Number(db.rule?.target_minutes || 480))
+const me = computed(() => state.value?.students?.[0] || {})
+const r = computed(() => state.value?.records?.find((x) => x.id === id.value))
+const a = computed(() => state.value?.activities?.find(x => x.id === r.value?.activity_id) || {})
+const target = computed(() => Number(state.value?.rule?.target_minutes || 480))
 const reason = computed(() => {
   const x = r.value
   if (!x) return ''
@@ -69,6 +67,7 @@ const range = computed(() => {
 const tip = computed(() => {
   const x = r.value
   if (!x) return null
+  if (archived.value) return { tone: 'faint', text: '往期归档' }
   if (x.status === 'exception') return { tone: 'amber', text: reason.value + '，可申请补签' }
   if (x.status === 'returned') return { tone: 'amber', text: '需补充：' + (x.reason || '请补充说明与现场照片') }
   if (x.status === 'rejected') return { tone: 'red', text: '未通过：' + (x.reason || '缺少有效依据') }
@@ -112,17 +111,12 @@ const rejWhat = (g) => {
   if (g.radius_m != null && Number.isFinite(Number(g.radius_m))) parts.push(`围栏 ${Math.round(Number(g.radius_m))} 米`)
   return parts.join(' · ')
 }
-// 已成功签到签退并认定的记录不再显示「申请核对」入口
-const canApply = computed(() => {
-  const x = r.value
-  if (!x) return false
-  if (x.status === 'approved' && x.in_at && x.out_at) return false
-  return ['exception', 'returned', 'rejected'].includes(x.status) || (x.status === 'approved' && (!x.in_at || !x.out_at))
-})
-const applyLabel = computed(() => (r.value?.status === 'returned' ? '补充材料' : '申请补签'))
-const evidenceUrls = computed(() => (Array.isArray(r.value?.evidence_images) ? r.value.evidence_images.filter(Boolean).map(resolveAssetUrl) : []))
+const canApply = computed(() => !archived.value && ['exception', 'returned', 'rejected', 'approved'].includes(r.value?.status))
+const applyLabel = computed(() => r.value?.status === 'returned' ? '补充材料' :
+  r.value?.in_at && r.value?.out_at ? '申请更正' : '申请补签')
+const evidenceUrls = useEvidence(() => r.value?.evidence_images)
 function previewEvidence(idx) {
-  uni.previewImage({ current: evidenceUrls.value[idx], urls: evidenceUrls.value })
+  if (evidenceUrls.value[idx]) uni.previewImage({ current: evidenceUrls.value[idx], urls: evidenceUrls.value.filter(Boolean) })
 }
 const dotClass = (h) =>
   /通过|认定/.test(h.action)
@@ -177,7 +171,7 @@ onPullDownRefresh(pullRefresh)
           <view class="barFill revealProgress" :style="{ width: Math.min(100, (me.minutes / target) * 100) + '%' }"></view>
         </view>
         <view class="cumLine">
-          <text>学期累计 {{ me.minutes }} 分钟</text><text>·</text><text>{{ credits[me.credit] }}</text
+          <text>学期累计 {{ me.minutes }} 分钟</text><text>·</text><text>{{ me.credit === 'granted' ? '已获 ' + ((state.rule.credit_hundredths || 50) / 100).toFixed(2) + ' 学分' : credits[me.credit] }}</text
           >
         </view>
       </view>
@@ -328,7 +322,7 @@ onPullDownRefresh(pullRefresh)
 
     <view v-if="canApply" class="actionbar">
       <view class="actionbar-inner">
-        <button role="button" tabindex="0" class="btn btn-primary" @tap="go('apply', r.id)" >{{ applyLabel }}</button>
+        <button role="button" tabindex="0" class="btn btn-primary" @tap="go('apply', r.id, '', state.term.id)" >{{ applyLabel }}</button>
       </view>
     </view>
     <AppSheet />

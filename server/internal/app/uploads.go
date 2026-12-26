@@ -129,7 +129,7 @@ func validEvidenceURL(u string) bool {
 	if len(u) > 500 || strings.Contains(u, "..") || strings.ContainsAny(u, "\r\n\t ") {
 		return false
 	}
-	return strings.HasPrefix(u, "/api/v1/uploads/evidence/") && safeCoverName.MatchString(filepath.Base(u))
+	return u == "/api/v1/uploads/evidence/"+filepath.Base(u) && safeCoverName.MatchString(filepath.Base(u))
 }
 
 // handleUploadEvidence 接收学生核对申请的现场证明照片（JPEG/PNG/WebP，≤5MB）。
@@ -138,6 +138,10 @@ func (a *App) handleUploadEvidence(c *gin.Context) {
 	u := currentUser(c)
 	if u == nil {
 		writeError(c, rid, errUnauth("UNAUTHORIZED", "请先登录"))
+		return
+	}
+	if u.Role != RoleStudent {
+		writeError(c, rid, errForbidden("仅学生可上传证明照片"))
 		return
 	}
 	if err := c.Request.ParseMultipartForm(maxCoverBytes + (1 << 20)); err != nil {
@@ -174,14 +178,18 @@ func (a *App) handleUploadEvidence(c *gin.Context) {
 		writeError(c, rid, errInternal("创建上传目录失败"))
 		return
 	}
-	name := newID("EVI") + ext
+	name := "EVI-" + newToken() + ext
 	if err := os.WriteFile(filepath.Join(dir, name), raw, 0o644); err != nil {
 		writeError(c, rid, errInternal("保存图片失败"))
 		return
 	}
+	if _, err := a.DB.Exec(c.Request.Context(), `INSERT INTO evidence_uploads (url,student_id) VALUES($1,$2)`, "/api/v1/uploads/evidence/"+name, u.ID); err != nil {
+		_ = os.Remove(filepath.Join(dir, name))
+		writeError(c, rid, err)
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{
-		"ok":  true,
-		"url": "/api/v1/uploads/evidence/" + name,
+		"ok": true, "url": "/api/v1/uploads/evidence/" + name,
 	})
 }
 
@@ -191,12 +199,34 @@ func (a *App) handleGetEvidence(c *gin.Context) {
 		writeError(c, requestIDOf(c), errNotFound("图片不存在"))
 		return
 	}
+	u := currentUser(c)
+	var allowed bool
+	err := a.DB.QueryRow(c.Request.Context(), `SELECT EXISTS(SELECT 1 FROM evidence_uploads x WHERE url=$1 AND
+ (x.student_id=$2 OR EXISTS(SELECT 1 FROM records r JOIN activities a ON a.id=r.activity_id WHERE r.student_id=x.student_id
+ AND (r.evidence_images ? x.url OR EXISTS(SELECT 1 FROM cases k WHERE k.record_id=r.id AND k.evidence_images ? x.url))
+ AND (($3 AND a.college_id=$4) OR ($5 AND a.owner_id=$2)))))`, "/api/v1/uploads/evidence/"+name, u.ID, u.canAudit(), u.CollegeID, u.Role == RoleHost).Scan(&allowed)
+	if err != nil {
+		writeError(c, requestIDOf(c), err)
+		return
+	}
+	if !allowed {
+		writeError(c, requestIDOf(c), errNotFound("图片不存在"))
+		return
+	}
 	full := filepath.Join(evidenceUploadDir(), name)
 	info, err := os.Stat(full)
 	if err != nil || info.IsDir() {
 		writeError(c, requestIDOf(c), errNotFound("图片不存在"))
 		return
 	}
-	c.Header("Cache-Control", "public, max-age=86400")
+	c.Header("Cache-Control", "private, no-store")
 	c.File(full)
+}
+
+func evidenceExists(url string) bool {
+	if !validEvidenceURL(url) {
+		return false
+	}
+	f, err := os.Stat(filepath.Join(evidenceUploadDir(), filepath.Base(url)))
+	return err == nil && f.Mode().IsRegular() && f.Size() > 0
 }

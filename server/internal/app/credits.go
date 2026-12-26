@@ -3,9 +3,22 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 )
+
+// 同一份托管范围用于学期名册、授分和导出。禁止托管外院演示账号。
+func delegatedColleges(ctx context.Context, q DBTX, u *User, t *Term) ([]string, error) {
+	ids := []string{}
+	fallback := strings.TrimSpace(os.Getenv("LJT_CREDIT_FALLBACK_ACCOUNT"))
+	if u.Role != RoleAdmin || !(t.IsDemo && u.ID == "U-ADMIN" || !u.IsDemo && fallback != "" && u.Account == fallback) {
+		return ids, nil
+	}
+	err := q.QueryRow(ctx, `SELECT ARRAY(SELECT id FROM colleges c WHERE c.id<>$1 AND NOT EXISTS
+ (SELECT 1 FROM users x WHERE x.college_id=c.id AND x.role IN ('audit','admin') AND ($2 OR NOT x.is_demo)))`, u.CollegeID, t.IsDemo).Scan(&ids)
+	return ids, err
+}
 
 type creditInput struct {
 	StudentID string `json:"student_id"`
@@ -33,7 +46,7 @@ func (a *App) credits(w *writeCtx) (any, error) {
 		return nil, errValidation("version", "缺少版本号 version")
 	}
 	if in.Action != "grant" && in.Action != "revoke" {
-		return nil, errValidation("action", "action 须为 grant（认定 0.50 学分）或 revoke（撤销学分）")
+		return nil, errValidation("action", "action 须为 grant（认定学分）或 revoke（撤销学分）")
 	}
 	if in.Action == "revoke" && in.Reason == "" {
 		return nil, errValidation("reason", "撤销学分须填写理由")
@@ -43,14 +56,18 @@ func (a *App) credits(w *writeCtx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// 校验学生存在、角色为 student 且属于审核人本院
-	var role, collegeID, sname string
-	err = w.tx.QueryRow(ctx, `SELECT role,college_id,name FROM users WHERE id=$1`, in.StudentID).Scan(&role, &collegeID, &sname)
-	if err != nil && !isNoRows(err) {
+	extra, err := delegatedColleges(ctx, w.tx, w.user, term)
+	if err != nil {
 		return nil, err
 	}
-	if isNoRows(err) || role != RoleStudent || collegeID != w.user.CollegeID {
+	var sname string
+	err = w.tx.QueryRow(ctx, `SELECT name FROM enabled_users WHERE id=$1 AND role='student'
+ AND (college_id=$2 OR (NOT is_demo AND college_id=ANY($3))) AND ($4 OR NOT is_demo)`, in.StudentID, w.user.CollegeID, extra, term.IsDemo).Scan(&sname)
+	if isNoRows(err) {
 		return nil, errNotFound("学生不存在或无权操作")
+	}
+	if err != nil {
+		return nil, err
 	}
 	locked, err := lockStudentTerms(ctx, w.tx, term.ID, []string{in.StudentID})
 	if err != nil {
@@ -127,10 +144,10 @@ func (a *App) credits(w *writeCtx) (any, error) {
 		rev := c.Revision + 1
 		if _, err := w.tx.Exec(ctx, `INSERT INTO credit_decisions(id,term_id,student_id,revision,action,credit_hundredths,state_before,state_after,basis_decision_ids,rule_version,reason,actor_id,actor_name,created_at)
 			VALUES($1,$2,$3,$4,'grant',$5,$6,'granted',$7::jsonb,$8,$9,$10,$11,$12)`,
-			cdID, term.ID, in.StudentID, rev, CreditHundredth, stateBefore, mustJSON(eff), term.RuleVersion, in.Reason, w.user.ID, w.user.Name, now); err != nil {
+			cdID, term.ID, in.StudentID, rev, term.CreditHundredths, stateBefore, mustJSON(eff), term.RuleVersion, in.Reason, w.user.ID, w.user.Name, now); err != nil {
 			return nil, err
 		}
-		c.State, c.Hundredths, c.Basis, c.Reason, c.Actor, c.Revision, c.Version = "granted", CreditHundredth, eff, in.Reason, w.user.Name, rev, c.Version+1
+		c.State, c.Hundredths, c.Basis, c.Reason, c.Actor, c.Revision, c.Version = "granted", term.CreditHundredths, eff, in.Reason, w.user.Name, rev, c.Version+1
 		if _, err := w.tx.Exec(ctx, `UPDATE students_term SET credit_state=$3, credit_hundredths=$4, basis_decision_ids=$5::jsonb, credit_reason=$6, credit_actor=$7, revision=$8, version=$9, updated_at=$10 WHERE term_id=$1 AND student_id=$2`,
 			term.ID, in.StudentID, c.State, c.Hundredths, mustJSON(c.Basis), c.Reason, c.Actor, c.Revision, c.Version, now); err != nil {
 			return nil, err

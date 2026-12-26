@@ -248,11 +248,12 @@ func (a *App) reviewEnrollment(w *writeCtx) (any, error) {
 	if student == w.user.ID {
 		return nil, errForbidden("不能审核本人申请")
 	}
-	// 申请人必须仍是本院学生（防止历史脏数据或账号变更后误通过）。
+	// 申请人与待审队列使用相同的学院规则。
 	var role, college string
-	err = w.tx.QueryRow(w.ctx(), `SELECT COALESCE(role,''),COALESCE(college_id,'') FROM users WHERE id=$1`, student).Scan(&role, &college)
-	if isNoRows(err) || (err == nil && (role != RoleStudent || college != act.CollegeID)) {
-		return nil, errConflict("INVALID_APPLICANT", "申请人不是本院学生，不能审核", map[string]any{"student_id": student})
+	var demo bool
+	err = w.tx.QueryRow(w.ctx(), `SELECT COALESCE(role,''),COALESCE(college_id,''),is_demo FROM users WHERE id=$1`, student).Scan(&role, &college, &demo)
+	if isNoRows(err) || (err == nil && (role != RoleStudent || (demo && college != act.CollegeID))) {
+		return nil, errConflict("INVALID_APPLICANT", "申请人身份已变化，不能审核", map[string]any{"student_id": student})
 	}
 	if err != nil {
 		return nil, err

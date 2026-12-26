@@ -164,7 +164,7 @@ func (s *seedData) run() {
 	}
 	prevName := fmt.Sprintf("%d-%d 学年第二学期（历史学期）", y-1, y)
 	if s.today.Month() < 8 {
-		prevName = fmt.Sprintf("%d-%d 学年第一学期（历史学期）", y, y+1)
+		prevName = fmt.Sprintf("%d-%d 学年第一学期（历史学期）", y-1, y)
 	}
 	// 学期
 	s.exec(`INSERT INTO terms(id,name,start_date,end_date,rule_version,target_minutes,credit_hundredths,is_demo) VALUES($1,$2,$3::date,$4::date,$5,$6,$7,true)`,
@@ -377,6 +377,11 @@ func (s *seedData) seedFutureActivities() {
 	}
 	for i := range list {
 		a := s.act(list[i])
+		leader := "U-C28"
+		if a.id == "A-110" {
+			leader = "U-C27"
+		}
+		s.exec(`INSERT INTO activity_leaders(activity_id,student_id) VALUES($1,$2)`, a.id, leader)
 		if a.id == "A-107" {
 			s.enroll(a, "U-S01", s.ref.Add(-20*time.Hour))
 		}

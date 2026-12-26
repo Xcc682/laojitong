@@ -117,7 +117,7 @@ export const status = {
 export const credits = {
   below: '未达标',
   eligible: '已达标待确认',
-  granted: '已获 0.50 学分',
+  get granted() { return '已获 ' + ((db.rule?.credit_hundredths || 50) / 100).toFixed(2) + ' 学分' },
   pending: '学分复核中',
   revoked: '学分已撤销',
 }
@@ -276,10 +276,17 @@ export function signupPhase(a, at = now.value) {
   if (!Number.isFinite(end) || t >= end) return 'ended'
   return 'open'
 }
+export function participationGroup(status, enrollment) {
+  if (status === 'approved') return 'approved'
+  if (status === 'returned' || status === 'exception') return 'todo'
+  if (['submitted','verified','ready'].includes(status) || enrollment === 'pending') return 'pending'
+  if (status === 'rejected') return 'done'
+  return status === 'active' || enrollment === 'active' ? 'enrolled' : 'done'
+}
 export const leftLabel = (a) => (a?.enrollment_action === 'withdraw' ? '已撤回' : '已取消报名')
 // studentView 是学生端唯一的状态判断来源：卡片、详情、首页筛选、我的报名申请与快捷签到资格共用。
 // 学生状态以 enrollment_state + enrollment_action + joined（仅 active 为 true）为准。
-export function studentView(a, at = now.value) {
+export function studentView(a, at = now.value, records = db.records) {
   const view = {
     kind: 'none',
     label: '',
@@ -298,7 +305,7 @@ export function studentView(a, at = now.value) {
     seatLeft: 0,
   }
   if (!a || !a.id) return view
-  const r = record(a.id)
+  const r = records.find(r => r.activity_id === a.id)
   const es = a.enrollment_state || ''
   const ea = a.enrollment_action || null
   const active = es === 'active' || a.joined === true
@@ -315,10 +322,9 @@ export function studentView(a, at = now.value) {
     phase,
     seatLeft,
     full: capacity > 0 && seatLeft <= 0,
-    canWithdraw: a.status === 'published' && es === 'pending',
-    canCancel: a.status === 'published' && active && phase === 'open',
+    canWithdraw: a.status === 'published' && es === 'pending' && phase === 'open',
   })
-  const openSeat = phase === 'open' && !view.full
+  const openSeat = phase === 'open' && !view.full && a.has_leader !== false
   if (a.status === 'draft') return Object.assign(view, { kind: 'draft', label: '草稿' })
   if (a.status === 'cancelled') return Object.assign(view, { kind: 'cancelled', label: '活动已撤销' })
   if (a.status === 'closed') {
@@ -335,7 +341,7 @@ export function studentView(a, at = now.value) {
   if (leading) return Object.assign(view, { kind: 'leading', label: '我带队', tone: 'blue' })
   if (a.status === 'in' || a.status === 'out') {
     if (active) {
-      Object.assign(view, { kind: 'active', canAttend: true })
+      Object.assign(view, { kind: 'active', canAttend: a.status === 'in' ? !r?.in_at : !!r?.in_at && !r?.out_at })
       if (a.status === 'in') {
         return r?.in_at
           ? Object.assign(view, { label: '已签到', tone: 'blue' })
@@ -362,6 +368,7 @@ export function studentView(a, at = now.value) {
   if (es === 'expired') return Object.assign(view, { kind: 'expired', label: '已失效', tone: 'gray' })
   if (es === 'cancelled') return Object.assign(view, { kind: 'cancelled', label: '活动已撤销', tone: 'gray' })
   if (phase === 'upcoming') return Object.assign(view, { kind: 'upcoming', label: '未开放', tone: 'blue' })
+  if (phase === 'open' && !view.full && a.has_leader === false) return Object.assign(view, { kind: 'paused', label: '暂停报名' })
   if (phase === 'open') {
     return view.full
       ? Object.assign(view, { kind: 'full', label: '已满员', tone: 'amber' })
@@ -378,8 +385,8 @@ export function badge(a) {
   return [v.label, v.tone]
 }
 let openingPage = false
-export function go(name, id = '', mode = '') {
-  const url = '/pages/' + name + '?id=' + encodeURIComponent(id) + (mode ? '&mode=' + encodeURIComponent(mode) : '')
+export function go(name, id = '', mode = '', termId = '') {
+  const url = '/pages/' + name + '?id=' + encodeURIComponent(id) + (mode ? '&mode=' + encodeURIComponent(mode) : '') + (termId ? '&term_id=' + encodeURIComponent(termId) : '')
   // #ifdef MP-WEIXIN
   // 等微信完成本次转场再允许下一次跳转，不使用固定时间锁。
   if (openingPage) return
@@ -507,6 +514,7 @@ window.addEventListener('storage', sessionChanged)
 if (import.meta.hot) import.meta.hot.dispose(() => window.removeEventListener('storage', sessionChanged))
 // #endif
 export function logout() {
+  if (getToken()) request('/sessions/current', null, 'DELETE').catch(() => {})
   uni.removeStorageSync('ljt-token')
   clearSession()
   if (redirect) return
@@ -533,7 +541,7 @@ export function request(path, body, method = body ? 'POST' : 'GET') {
         header,
         timeout: 10000,
         success: (res) => {
-          if (res.statusCode === 401 && path !== '/sessions' && path !== '/auth/register' && token === getToken()) logout()
+          if (res.statusCode === 401 && !path.startsWith('/sessions') && path !== '/auth/register' && token === getToken()) logout()
           if (res.statusCode >= 200 && res.statusCode < 300 && typeof res.data === 'object' && res.data)
             return resolve(res.data)
           const err = Error(res.data?.message || '请求失败，请刷新后重试')

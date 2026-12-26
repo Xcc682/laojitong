@@ -196,7 +196,7 @@ func (r *readCtx) activityFences() (any, error) {
 	}
 	if r.user.Role == "student" && act.AudienceScope != "" && act.AudienceScope != "all" && !act.isLeader(r.user.ID) {
 		var hasEnroll int
-		if err := r.tx.QueryRow(r.ctx(), `SELECT count(*) FROM enrollments WHERE activity_id=$1 AND student_id=$2`, act.ID, r.user.ID).Scan(&hasEnroll); err != nil {
+		if err := r.tx.QueryRow(r.ctx(), `SELECT count(*) FROM enrollments WHERE activity_id=$1 AND student_id=$2 AND state IN ('active','pending')`, act.ID, r.user.ID).Scan(&hasEnroll); err != nil {
 			return nil, err
 		}
 		if hasEnroll == 0 {

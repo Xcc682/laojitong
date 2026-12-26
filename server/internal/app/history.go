@@ -19,11 +19,8 @@ func loadStudentRankings(ctx context.Context, tx pgx.Tx, termID, studentID, coll
 	}
 	var myMajor string
 	err = tx.QueryRow(ctx, `
-		SELECT CASE
-			WHEN COALESCE(u.major,'') <> '' THEN u.major
-			ELSE regexp_replace(regexp_replace(COALESCE(c.name,''), '^\d{2,4}级?', ''), '\d+班$', '')
-		END
-		FROM users u
+		SELECT `+canonicalMajorSQL("u", "c")+`
+ FROM enabled_users u
 		LEFT JOIN classes c ON c.id = u.class_id
 		WHERE u.id = $1`, studentID).Scan(&myMajor)
 	if isNoRows(err) {
@@ -41,15 +38,12 @@ func loadStudentRankings(ctx context.Context, tx pgx.Tx, termID, studentID, coll
 				u.id,
 				u.college_id,
 				COALESCE(u.class_id,'') AS class_id,
-				CASE
-					WHEN COALESCE(u.major,'') <> '' THEN u.major
-					ELSE regexp_replace(regexp_replace(COALESCE(c.name,''), '^\d{2,4}级?', ''), '\d+班$', '')
-				END AS major_key,
+				`+canonicalMajorSQL("u", "c")+` AS major_key,
 				COALESCE(st.minutes_total,0) AS mins
-			FROM users u
+			FROM enabled_users u
 			LEFT JOIN classes c ON c.id = u.class_id
 			LEFT JOIN students_term st ON st.student_id=u.id AND st.term_id=$1
-			WHERE u.role='student'
+			WHERE u.role='student' AND u.is_demo=(SELECT is_demo FROM users WHERE id=$6)
 		)
 		SELECT
 			COALESCE(COUNT(*) FILTER (WHERE $3<>'' AND class_id=$3), 0),
@@ -60,7 +54,7 @@ func loadStudentRankings(ctx context.Context, tx pgx.Tx, termID, studentID, coll
 			COALESCE(1 + COUNT(*) FILTER (WHERE college_id=$2 AND mins > $4), 1),
 			COALESCE(COUNT(*), 0),
 			COALESCE(1 + COUNT(*) FILTER (WHERE mins > $4), 1)
-		FROM all_stu`, termID, collegeID, classID, myMinutes, myMajor).
+		FROM all_stu`, termID, collegeID, classID, myMinutes, myMajor, studentID).
 		Scan(&classTotal, &classRank, &majorTotal, &majorRank, &collegeTotal, &collegeRank, &schoolTotal, &schoolRank)
 	if err != nil {
 		return nil, err
@@ -97,6 +91,10 @@ func (r *readCtx) myHistory() (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	info, err := loadStudentAudienceInfo(ctx, r.tx, r.user.ID)
+	if err != nil {
+		return nil, err
+	}
 	filterTerm := r.c.Query("term_id")
 	args := []any{r.user.ID}
 	where := `e.student_id=$1`
@@ -106,18 +104,20 @@ func (r *readCtx) myHistory() (any, error) {
 	}
 	rows, err := r.tx.Query(ctx, `
 		SELECT
-			e.id, e.state, COALESCE(e.last_action,''),
+			e.id, e.state, COALESCE(e.last_action,''),a.audience_scope,a.audience_targets,
 			a.id, a.term_id, t.name, a.title, a.campus, a.place, a.status,
 			COALESCE(ow.name,''), COALESCE(a.cover_url,''),
 			a.start_at, a.end_at,
 			r.id, COALESCE(r.status,''), COALESCE(r.minutes,0), COALESCE(r.completion,''),
-			ev_in.server_at, ev_out.server_at
+			ev_in.server_at, ev_out.server_at,COALESCE(d.action='approve',false),
+ COALESCE((SELECT string_agg(l.name,'、' ORDER BY l.id) FROM activity_leaders al JOIN users l ON al.student_id=l.id WHERE al.activity_id=a.id),'')
 		FROM enrollments e
 		JOIN activities a ON a.id=e.activity_id
 		JOIN terms t ON t.id=a.term_id
 		LEFT JOIN users ow ON ow.id=a.owner_id
 		LEFT JOIN records r ON r.enrollment_id=e.id
-		LEFT JOIN attendance_events ev_in ON ev_in.enrollment_id=e.id AND ev_in.kind='in'
+		LEFT JOIN decisions d ON d.id=r.current_decision_id
+ LEFT JOIN attendance_events ev_in ON ev_in.enrollment_id=e.id AND ev_in.kind='in'
 		LEFT JOIN attendance_events ev_out ON ev_out.enrollment_id=e.id AND ev_out.kind='out'
 		WHERE `+where+` AND a.status <> 'draft'
 		ORDER BY COALESCE(a.start_at, e.enrolled_at) DESC, e.id DESC`, args...)
@@ -131,27 +131,30 @@ func (r *readCtx) myHistory() (any, error) {
 	approvedCount := 0
 	for rows.Next() {
 		var eid, eState, eAction string
+		var scope ActivityRow
 		var aid, termID, termName, aTitle, campus, place, aStatus, ownerName, coverURL string
 		var recID pgtype.Text
 		var recStatus, completion string
 		var recMinutes int
+		var effective bool
+		var leaderName string
 		var startAt, endAt, inAt, outAt pgtype.Timestamptz
 		if err := rows.Scan(
-			&eid, &eState, &eAction,
+			&eid, &eState, &eAction, &scope.AudienceScope, &scope.AudienceTargets,
 			&aid, &termID, &termName, &aTitle, &campus, &place, &aStatus,
 			&ownerName, &coverURL,
 			&startAt, &endAt,
 			&recID, &recStatus, &recMinutes, &completion,
-			&inAt, &outAt,
+			&inAt, &outAt, &effective, &leaderName,
 		); err != nil {
 			return nil, err
 		}
-		if recStatus == "approved" {
+		if effective {
 			totalApprovedMinutes += recMinutes
 			approvedCount++
 		}
 		m := map[string]any{
-			"enrollment_id":     eid,
+			"enrollment_id": eid, "can_view_activity": eState == "pending" || eState == "active" || matchesAudience(info, &scope),
 			"enrollment_state":  eState,
 			"enrollment_action": eAction,
 			"activity_id":       aid,
@@ -161,12 +164,12 @@ func (r *readCtx) myHistory() (any, error) {
 			"campus":            campus,
 			"place":             place,
 			"activity_status":   aStatus,
-			"owner_name":        ownerName,
-			"cover_url":         coverURL,
-			"record_id":         "",
-			"record_status":     recStatus,
-			"minutes":           recMinutes,
-			"completion":        completion,
+			"owner_name":        ownerName, "leader_name": leaderName, "has_effective": effective,
+			"cover_url":     coverURL,
+			"record_id":     "",
+			"record_status": recStatus,
+			"minutes":       recMinutes,
+			"completion":    completion,
 		}
 		if recID.Valid {
 			m["record_id"] = recID.String

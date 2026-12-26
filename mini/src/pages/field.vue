@@ -16,6 +16,7 @@ const fenceLead=computed(()=>{
 })
 const verifyMode=computed(()=>a.value.attendance_mode==='qr'?'qr':'code')
 const running=computed(()=>a.value.leading && ['in','out'].includes(a.value.status))
+const expired=computed(()=>a.value.status==='published' && !now.value.isBefore(a.value.end_at))
 const allowed=computed(()=>a.value.leading && (running.value || a.value.status==='published'))
 const pendingPrompt=ref(0)
 const pendingApps=computed(()=>Math.max(0,Number(a.value.pending_count)||0))
@@ -143,6 +144,7 @@ async function change(){
 <template>
  <view class="wrap fieldPage">
   <view v-if="error" class="alert fieldAlert" role="button" tabindex="0" @tap="refresh">{{error}} · 重试</view>
+  <view v-else-if="expired" class="empty">已过开场时间，待管理员关闭</view>
   <template v-else-if="allowed">
    <!-- 活动封面只作背景，信息放在卡内 -->
    <view class="fieldBackdrop" aria-hidden="true">

@@ -41,7 +41,7 @@ const rows = computed(() =>
   items.value
     .filter((it) => !!it.record_id && it.record_status !== 'active')
     .map((it) => {
-      const approved = it.record_status === 'approved'
+      const approved = it.has_effective ?? (it.record_status === 'approved')
       const isTodo = it.record_status === 'exception' || it.record_status === 'returned'
       const isPending = ['submitted', 'verified', 'ready'].includes(it.record_status)
       let chipText = ''
@@ -78,18 +78,22 @@ const totalHours = computed(() => (totalMinutes.value / 60).toFixed(2))
 const approvedCount = computed(() => rows.value.filter((r) => r.approved).length)
 const pendingCount = computed(() => rows.value.filter((r) => r.isTodo || r.isPending).length)
 
+let epoch = 0
 async function load() {
+  const current = ++epoch
   loading.value = !items.value.length
   err.value = ''
   try {
     const q = termId.value ? '?term_id=' + encodeURIComponent(termId.value) : ''
     const res = await request('/my-history' + q)
+    if (current !== epoch) return
     items.value = Array.isArray(res.items) ? res.items : []
     terms.value = Array.isArray(res.terms) ? res.terms : []
   } catch (e) {
+    if (current !== epoch) return
     err.value = e.message || '加载失败，请重试'
   } finally {
-    loading.value = false
+    if (current === epoch) loading.value = false
   }
 }
 
@@ -120,7 +124,7 @@ onPullDownRefresh(() => finishPullRefresh(load))
       <view class="hoursStatsRow">
         <view class="hoursMini">
           <text class="hoursMiniNum num">{{ approvedCount }}</text>
-          <text class="hoursMiniLbl">已完成场次</text>
+          <text class="hoursMiniLbl">已计入场次</text>
         </view>
         <view class="hoursSep"></view>
         <view class="hoursMini">
@@ -147,7 +151,7 @@ onPullDownRefresh(() => finishPullRefresh(load))
         tabindex="0"
         hover-class="billHover"
         :hover-start-time="0"
-        @tap="go('record', it.record_id)"
+        @tap="go('record', it.record_id, '', it.term_id)"
       >
         <view class="billIcon" :class="it.approved ? 'pine' : it.isTodo ? 'terra' : 'slate'">
           <SvgIcon

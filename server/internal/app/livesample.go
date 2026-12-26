@@ -11,7 +11,14 @@ import (
 // 否则新建一场从现在前 5 分钟开始、持续 60 分钟的现场场次（仅供演示数据环境，启动时调用）。
 func (a *App) EnsureLiveSample(ctx context.Context) (bool, error) {
 	now := a.now().Truncate(time.Second)
-	termID := termIDFor(now, a.Loc)
+	term, termErr := a.currentTerm(ctx, a.DB)
+	if termErr != nil {
+		return false, termErr
+	}
+	if !term.IsDemo {
+		return false, nil
+	}
+	termID := term.ID
 	var n int
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM activities WHERE term_id=$1 AND status IN ('in','out') AND end_at > $2`, termID, now).Scan(&n); err != nil {
 		return false, err

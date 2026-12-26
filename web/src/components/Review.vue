@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   data,
@@ -21,6 +21,22 @@ import {
 } from '../store'
 const props = defineProps({ r: Object }),
   emit = defineEmits(['close'])
+const photos = ref([])
+watch(() => JSON.stringify(props.r.evidence_images || []), (json, _, onCleanup) => {
+  const urls = []
+  let expired = false
+  photos.value = []
+  onCleanup(() => { expired = true; urls.forEach(url => URL.revokeObjectURL(url)) })
+  Promise.all(JSON.parse(json).map(async path => {
+    if (!path.startsWith('/api/v1/uploads/evidence/')) return ''
+    const blob = await api(path.slice(7), null, 'GET', true)
+    if (expired) return ''
+    const url = URL.createObjectURL(blob)
+    urls.push(url)
+    return url
+  })).then(list => { if (!expired) photos.value = list.filter(Boolean) })
+    .catch(() => { if (!expired) ElMessage.error('证明照片加载失败') })
+}, { immediate: true })
 const a = computed(() => activity(props.r.activity_id))
 const start = ref(props.r.proposed_start || props.r.in_at || null),
   end = ref(props.r.proposed_end || props.r.out_at || null)
@@ -218,10 +234,10 @@ async function act(action) {
           ><dt>现场照片</dt>
           <dd style="display:flex;flex-wrap:wrap;gap:8px">
             <el-image
-              v-for="(u, i) in r.evidence_images"
+              v-for="(u, i) in photos"
               :key="u"
               :src="u"
-              :preview-src-list="r.evidence_images"
+              :preview-src-list="photos"
               :initial-index="i"
               fit="cover"
               preview-teleported
@@ -242,7 +258,7 @@ async function act(action) {
           <dd>{{ r.reason }}</dd></template
         >
         <dt>记录编号</dt>
-        <dd>{{ r.id }} · v{{ r.version }} · DEMO-1</dd>
+        <dd>{{ r.id }} · v{{ r.version }} · {{ data.term?.rule_version }}</dd>
       </dl>
       <div v-if="iv" class="iv">
         <div class="ivHead">

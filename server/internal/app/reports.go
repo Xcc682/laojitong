@@ -80,6 +80,12 @@ func (a *App) handleReportTerms(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 	classFilter := strings.TrimSpace(c.Query("class_name"))
+	classID := strings.TrimSpace(c.Query("class_id"))
+	source := strings.TrimSpace(c.Query("source"))
+	if source != "" && source != "demo" && source != "registered" {
+		writeError(c, rid, errValidation("source", "请选择账号类型"))
+		return
+	}
 	format := strings.ToLower(strings.TrimSpace(c.DefaultQuery("format", "csv")))
 	now := a.now()
 
@@ -99,22 +105,24 @@ func (a *App) handleReportTerms(c *gin.Context) {
 		writeError(c, rid, err)
 		return
 	}
-	type clsRow struct{ id, name string }
+	extra, err := delegatedColleges(ctx, tx, u, term)
+	if err != nil {
+		writeError(c, rid, err)
+		return
+	}
+	type clsRow struct{ id, name, college string }
 	var classes []clsRow
 	{
-		var rows pgx.Rows
-		if classFilter != "" {
-			rows, err = tx.Query(ctx, `SELECT id,name FROM classes WHERE college_id=$1 AND name=$2 ORDER BY sort,id`, u.CollegeID, classFilter)
-		} else {
-			rows, err = tx.Query(ctx, `SELECT id,name FROM classes WHERE college_id=$1 ORDER BY sort,id`, u.CollegeID)
-		}
+		rows, err := tx.Query(ctx, `SELECT c.id,c.name,col.name FROM classes c JOIN colleges col ON col.id=c.college_id
+ WHERE (c.college_id=$1 OR (c.college_id=ANY($2) AND EXISTS(SELECT 1 FROM users s WHERE s.class_id=c.id AND NOT s.is_demo AND s.role='student')))
+ AND ($3='' OR c.name=$3) AND ($4='' OR c.id=$4) ORDER BY c.sort,c.id`, u.CollegeID, extra, classFilter, classID)
 		if err != nil {
 			writeError(c, rid, err)
 			return
 		}
 		for rows.Next() {
 			var cr clsRow
-			if err := rows.Scan(&cr.id, &cr.name); err != nil {
+			if err := rows.Scan(&cr.id, &cr.name, &cr.college); err != nil {
 				rows.Close()
 				writeError(c, rid, err)
 				return
@@ -136,9 +144,9 @@ func (a *App) handleReportTerms(c *gin.Context) {
 			count(*) FILTER (WHERE COALESCE(st.minutes_total,0) >= $2),
 			count(*) FILTER (WHERE st.credit_state='granted'),
 			count(*) FILTER (WHERE st.credit_state='pending')
-			FROM users u LEFT JOIN students_term st ON st.student_id=u.id AND st.term_id=$1
-			WHERE u.role='student' AND u.college_id=$3
-			GROUP BY u.class_id`, term.ID, term.TargetMinutes, u.CollegeID)
+			FROM enabled_users u LEFT JOIN students_term st ON st.student_id=u.id AND st.term_id=$1
+			WHERE u.role='student' AND (u.college_id=$3 OR (NOT u.is_demo AND u.college_id=ANY($4))) AND ($5 OR NOT u.is_demo) AND ($6='' OR u.is_demo=($6='demo'))
+			GROUP BY u.class_id`, term.ID, term.TargetMinutes, u.CollegeID, extra, term.IsDemo, source)
 		if err != nil {
 			writeError(c, rid, err)
 			return
@@ -172,25 +180,28 @@ func (a *App) handleReportTerms(c *gin.Context) {
 		if p, ok := aggs[cl.id]; ok {
 			x = *p
 		}
+		if source != "" && x.roster == 0 {
+			continue
+		}
 		rate := "—"
 		if x.roster > 0 {
 			rate = fmt.Sprintf("%.1f%%", float64(x.reached)/float64(x.roster)*100)
 		}
 		csvRows = append(csvRows, []string{
-			meta.Batch, exportedAt, "模拟数据（DEMO）", term.ID, term.RuleVersion, csvSafe(collegeName), csvSafe(cl.name),
+			meta.Batch, exportedAt, term.dataLabel(), term.ID, term.RuleVersion, csvSafe(cl.college), csvSafe(cl.name),
 			fmt.Sprintf("%d", x.roster), fmt.Sprintf("%d", x.reached), fmt.Sprintf("%d", x.granted), fmt.Sprintf("%d", x.pending),
 			fmt.Sprintf("%d", x.minutes), rate,
 		})
 		jsonRows = append(jsonRows, map[string]any{
-			"class_name": cl.name, "roster": x.roster, "reached": x.reached, "granted": x.granted, "pending": x.pending,
+			"class_id": cl.id, "class_name": cl.name, "college_name": cl.college, "roster": x.roster, "reached": x.reached, "granted": x.granted, "pending": x.pending,
 			"minutes_total": x.minutes, "rate": rate,
 		})
 	}
-	a.logExport(ctx, meta, "export_terms", map[string]any{"format": format, "class_name": classFilter, "rows": len(csvRows)})
+	a.logExport(ctx, meta, "export_terms", map[string]any{"format": format, "class_name": classFilter, "class_id": classID, "source": source, "rows": len(csvRows)})
 	if format == "json" {
 		writeJSON(c, http.StatusOK, map[string]any{
-			"ok": true, "export_batch": meta.Batch, "exported_at": exportedAt, "demo": true, "term": term.ID, "rule_version": term.RuleVersion,
-			"filters": map[string]any{"class_name": classFilter}, "rows": jsonRows, "total": len(jsonRows),
+			"ok": true, "export_batch": meta.Batch, "exported_at": exportedAt, "demo": term.IsDemo, "term": term.ID, "rule_version": term.RuleVersion,
+			"filters": map[string]any{"class_name": classFilter, "class_id": classID, "source": source}, "rows": jsonRows, "total": len(jsonRows),
 		})
 		return
 	}
@@ -263,6 +274,12 @@ func (a *App) handleReportActivities(c *gin.Context) {
 	ctx := c.Request.Context()
 	activityFilter := strings.TrimSpace(c.Query("activity_id"))
 	classFilter := strings.TrimSpace(c.Query("class_name"))
+	classID := strings.TrimSpace(c.Query("class_id"))
+	source := strings.TrimSpace(c.Query("source"))
+	if source != "" && source != "demo" && source != "registered" {
+		writeError(c, rid, errValidation("source", "请选择账号类型"))
+		return
+	}
 	format := strings.ToLower(strings.TrimSpace(c.DefaultQuery("format", "csv")))
 	now := a.now()
 
@@ -282,31 +299,31 @@ func (a *App) handleReportActivities(c *gin.Context) {
 		writeError(c, rid, err)
 		return
 	}
-	rows, err := tx.Query(ctx, `SELECT a.id,a.title,a.status,COALESCE(c.name,''),r.student_id,r.id,r.version,r.revision,r.completion,r.status,r.minutes,
+	rows, err := tx.Query(ctx, `SELECT a.id,a.title,a.status,COALESCE(c.name,''),COALESCE(c.id,''),r.student_id,r.id,r.version,r.revision,r.completion,r.status,r.minutes,
 			COALESCE(d.action,''),COALESCE(d.source,''),d.start_at,d.end_at,COALESCE(d.id,''),r.anomaly,
 			COALESCE(ein.input_method,''),COALESCE(eout.input_method,'')
-		FROM records r JOIN activities a ON a.id=r.activity_id JOIN users su ON su.id=r.student_id LEFT JOIN classes c ON c.id=su.class_id
+		FROM records r JOIN activities a ON a.id=r.activity_id JOIN enabled_users su ON su.id=r.student_id LEFT JOIN classes c ON c.id=su.class_id
 		LEFT JOIN decisions d ON d.id=r.current_decision_id
 		LEFT JOIN attendance_events ein ON ein.enrollment_id=r.enrollment_id AND ein.record_id=r.id AND ein.kind='in'
 		LEFT JOIN attendance_events eout ON eout.enrollment_id=r.enrollment_id AND eout.record_id=r.id AND eout.kind='out'
-		WHERE a.college_id=$1 AND a.term_id=$2 AND ($3='' OR a.id=$3) AND ($4='' OR c.name=$4)
-		ORDER BY a.start_at NULLS LAST, a.id, c.sort NULLS LAST, r.student_id, r.id`, u.CollegeID, term.ID, activityFilter, classFilter)
+		WHERE a.status<>'draft' AND a.college_id=$1 AND a.term_id=$2 AND ($3='' OR a.id=$3) AND ($4='' OR c.name=$4) AND ($5='' OR c.id=$5) AND ($6='' OR su.is_demo=($6='demo'))
+		ORDER BY a.start_at NULLS LAST, a.id, c.sort NULLS LAST, r.student_id, r.id`, u.CollegeID, term.ID, activityFilter, classFilter, classID, source)
 	if err != nil {
 		writeError(c, rid, err)
 		return
 	}
 	type row struct {
-		actID, actTitle, actStatus, className, studentID, recID  string
-		version, revision, minutes                               int
-		completion, status, decAction, decSource, decID, anomaly string
-		inMethod, outMethod                                      string
-		decStart, decEnd                                         *time.Time
+		actID, actTitle, actStatus, className, classID, studentID, recID string
+		version, revision, minutes                                       int
+		completion, status, decAction, decSource, decID, anomaly         string
+		inMethod, outMethod                                              string
+		decStart, decEnd                                                 *time.Time
 	}
 	var list []row
 	for rows.Next() {
 		var x row
 		var ds, de pgtype.Timestamptz
-		if err := rows.Scan(&x.actID, &x.actTitle, &x.actStatus, &x.className, &x.studentID, &x.recID, &x.version, &x.revision, &x.completion, &x.status, &x.minutes,
+		if err := rows.Scan(&x.actID, &x.actTitle, &x.actStatus, &x.className, &x.classID, &x.studentID, &x.recID, &x.version, &x.revision, &x.completion, &x.status, &x.minutes,
 			&x.decAction, &x.decSource, &ds, &de, &x.decID, &x.anomaly, &x.inMethod, &x.outMethod); err != nil {
 			rows.Close()
 			writeError(c, rid, err)
@@ -328,6 +345,9 @@ func (a *App) handleReportActivities(c *gin.Context) {
 		"当前版本", "修订号", "完成情况", "时间来源", "生效起点", "生效终点", "有效分钟", "记录状态", "状态码", "审核决定", "决定编号"}
 	csvRows := make([][]string, 0, len(list))
 	jsonRows := make([]map[string]any, 0, len(list))
+	if !term.IsDemo {
+		header[10] = "学生编号"
+	}
 	for _, x := range list {
 		effective := 0
 		source := "无"
@@ -354,24 +374,24 @@ func (a *App) handleReportActivities(c *gin.Context) {
 			decID = x.decID
 		}
 		csvRows = append(csvRows, []string{
-			meta.Batch, exportedAt, "模拟数据（DEMO）", term.ID, term.RuleVersion, csvSafe(collegeName),
+			meta.Batch, exportedAt, term.dataLabel(), term.ID, term.RuleVersion, csvSafe(collegeName),
 			csvSafe(x.actID), csvSafe(x.actTitle), activityStatusLabel(x.actStatus), csvSafe(x.className), csvSafe(x.studentID), csvSafe(x.recID),
 			fmt.Sprintf("%d", x.version), fmt.Sprintf("%d", x.revision), completionLabel(x.completion), source, es, ee,
 			fmt.Sprintf("%d", effective), recordStatusLabel(x.status), x.status, decLabel, csvSafe(decID),
 		})
 		jsonRows = append(jsonRows, map[string]any{
 			"activity_id": x.actID, "activity_title": x.actTitle, "activity_status": x.actStatus,
-			"class_name": x.className, "student_id": x.studentID, "record_id": x.recID,
+			"class_id": x.classID, "class_name": x.className, "student_id": x.studentID, "record_id": x.recID,
 			"version": x.version, "revision": x.revision, "completion": x.completion,
-			"time_source": source, "effective_start": es, "effective_end": ee, "minutes": effective,
+			"has_effective": x.decAction == "approve", "time_source": source, "effective_start": es, "effective_end": ee, "minutes": effective,
 			"status": x.status, "decision": decLabel, "decision_id": decID,
 		})
 	}
-	a.logExport(ctx, meta, "export_activities", map[string]any{"format": format, "activity_id": activityFilter, "class_name": classFilter, "rows": len(csvRows)})
+	a.logExport(ctx, meta, "export_activities", map[string]any{"format": format, "activity_id": activityFilter, "class_name": classFilter, "class_id": classID, "source": source, "rows": len(csvRows)})
 	if format == "json" {
 		writeJSON(c, http.StatusOK, map[string]any{
-			"ok": true, "export_batch": meta.Batch, "exported_at": exportedAt, "demo": true, "term": term.ID, "rule_version": term.RuleVersion,
-			"filters": map[string]any{"activity_id": activityFilter, "class_name": classFilter}, "rows": jsonRows, "total": len(jsonRows),
+			"ok": true, "export_batch": meta.Batch, "exported_at": exportedAt, "demo": term.IsDemo, "term": term.ID, "rule_version": term.RuleVersion,
+			"filters": map[string]any{"activity_id": activityFilter, "class_name": classFilter, "class_id": classID, "source": source}, "rows": jsonRows, "total": len(jsonRows),
 		})
 		return
 	}
@@ -396,4 +416,11 @@ func attendanceSource(in, out string) string {
 	default:
 		return "现场打卡"
 	}
+}
+
+func (t *Term) dataLabel() string {
+	if t.IsDemo {
+		return "模拟数据（DEMO）"
+	}
+	return "正式数据"
 }

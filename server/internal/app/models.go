@@ -27,10 +27,11 @@ type ActivityRow struct {
 	CoverURL                                                                 string
 	AudienceScope                                                            string
 	AudienceTargets                                                          []AudienceTarget
+	DraftAccounts                                                            []string
 }
 
 const activityCols = `a.id,a.term_id,a.college_id,a.owner_id,COALESCE(ou.name,''),COALESCE(col.name,''),a.title,a.campus,a.place,a.task,a.standard,a.notes,a.capacity,
-	a.signup_start,a.start_at,a.end_at,a.deadline,a.closed_at,a.opened_at,a.switched_out_at,a.status,a.reason,a.created_at,a.updated_at,a.version,a.geo_lat,a.geo_lng,a.geo_radius_m,COALESCE(a.attendance_mode,'code'),COALESCE(a.cover_url,''),COALESCE(a.audience_scope,'all'),COALESCE(a.audience_targets,'[]'::jsonb),COALESCE((
+	a.signup_start,a.start_at,a.end_at,a.deadline,a.closed_at,a.opened_at,a.switched_out_at,a.status,a.reason,a.created_at,a.updated_at,a.version,a.geo_lat,a.geo_lng,a.geo_radius_m,COALESCE(a.attendance_mode,'code'),COALESCE(a.cover_url,''),COALESCE(a.audience_scope,'all'),COALESCE(a.audience_targets,'[]'::jsonb),a.draft_accounts,COALESCE((
     SELECT jsonb_agg(jsonb_build_object('id',f.id,'name',f.name,'lat',f.lat,'lng',f.lng,'radius_m',f.radius_m,'sort_order',f.sort_order) ORDER BY f.sort_order, f.id)
     FROM activity_fences f WHERE f.activity_id=a.id
   ),'[]'::jsonb),COALESCE((
@@ -43,7 +44,7 @@ func scanActivity(row interface{ Scan(...any) error }) (*ActivityRow, error) {
 	var signupStart, startAt, endAt, deadline, closedAt, openedAt, sw pgtype.Timestamptz
 	var lat, lng pgtype.Float8
 	err := row.Scan(&a.ID, &a.TermID, &a.CollegeID, &a.OwnerID, &a.OwnerName, &a.CollegeName, &a.Title, &a.Campus, &a.Place, &a.Task, &a.Standard, &a.Notes, &a.Capacity,
-		&signupStart, &startAt, &endAt, &deadline, &closedAt, &openedAt, &sw, &a.Status, &a.Reason, &a.CreatedAt, &a.UpdatedAt, &a.Version, &lat, &lng, &a.GeoRadiusM, &a.AttendanceMode, &a.CoverURL, &a.AudienceScope, &a.AudienceTargets, &a.Fences, &a.Leaders)
+		&signupStart, &startAt, &endAt, &deadline, &closedAt, &openedAt, &sw, &a.Status, &a.Reason, &a.CreatedAt, &a.UpdatedAt, &a.Version, &lat, &lng, &a.GeoRadiusM, &a.AttendanceMode, &a.CoverURL, &a.AudienceScope, &a.AudienceTargets, &a.DraftAccounts, &a.Fences, &a.Leaders)
 	if err != nil {
 		return nil, err
 	}
@@ -239,6 +240,9 @@ func buildActivityJSON(a *ActivityRow, viewer *User, count, pending int, enroll 
 		"college_name":     a.CollegeName,
 		"term_id":          a.TermID,
 		"pending_close":    pendingClose,
+		"has_leader":       len(a.Leaders) > 0,
+		"can_import":       a.canImport(now),
+		"can_open":         a.Status == "published" && a.StartAt != nil && a.EndAt != nil && !now.Before(a.StartAt.Add(-15*time.Minute)) && now.Before(*a.EndAt),
 		"enrollment_state": es,
 		"geo_radius_m":     a.GeoRadiusM,
 		"attendance_mode":  attendanceModeOf(a.AttendanceMode),
@@ -281,6 +285,9 @@ func buildActivityJSON(a *ActivityRow, viewer *User, count, pending int, enroll 
 		out["leader_name"] = strings.Join(names, "、")
 		if viewer != nil && viewer.canPublish() {
 			out["leaders"] = a.Leaders
+			if a.Status == "draft" {
+				out["pre_enroll_accounts"] = a.DraftAccounts
+			}
 		}
 		// 精确场地坐标只对带队人与学院审核人可见；学生端只需知道围栏半径。
 		out["geo_lat"] = a.GeoLat
@@ -664,6 +671,7 @@ func buildRecordJSON(r *RecordRow, loc *time.Location) map[string]any {
 		"completion_note":     r.CompletionNote,
 		"status":              r.Status,
 		"suggested":           suggestedMinutes(r),
+		"has_effective":       r.DecAction == "approve",
 		"minutes":             r.Minutes,
 		"version":             r.Version,
 		"case_note":           r.CaseNote,
@@ -692,33 +700,37 @@ func buildRecordJSON(r *RecordRow, loc *time.Location) map[string]any {
 
 // StudentRow 是名册中的一名学生及其本学期学分状态。
 type StudentRow struct {
-	ID, Name, ClassName, ClassID, Account string
-	Minutes                               int
-	Credit                                string
-	Version                               int
-	CreditHundredths                      int
-	TermID                                string
+	ID, Name, ClassName, ClassID, Account, CollegeID string
+	IsDemo                                           bool
+	Minutes                                          int
+	Credit                                           string
+	Version                                          int
+	CreditHundredths                                 int
+	TermID                                           string
 }
 
 func buildStudentJSON(s *StudentRow) map[string]any {
 	return map[string]any{
 		"id":         s.ID,
 		"name":       s.Name,
-		"class_name": s.ClassName,
-		"minutes":    s.Minutes,
-		"credit":     s.Credit,
-		"version":    s.Version,
+		"class_name": s.ClassName, "class_id": s.ClassID, "college_id": s.CollegeID, "is_demo": s.IsDemo,
+		"minutes": s.Minutes,
+		"credit":  s.Credit,
+		"version": s.Version,
 	}
 }
 
-func loadRosterStudents(ctx context.Context, q DBTX, termID, collegeID string) ([]*StudentRow, error) {
-	rows, err := q.Query(ctx, `SELECT u.id,u.name,COALESCE(c.name,''),COALESCE(u.class_id,''),
-		COALESCE(st.minutes_total,0),COALESCE(st.credit_state,'below'),COALESCE(st.version,1),COALESCE(st.credit_hundredths,0),$1,u.account
-		FROM users u
+func loadRosterStudents(ctx context.Context, q DBTX, term *Term, operator *User) ([]*StudentRow, error) {
+	extra, err := delegatedColleges(ctx, q, operator, term)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(ctx, `SELECT u.id,u.name,COALESCE(c.name,''),COALESCE(u.class_id,''),COALESCE(st.minutes_total,0),COALESCE(st.credit_state,'below'),COALESCE(st.version,1),COALESCE(st.credit_hundredths,0),$1,u.account,u.college_id,u.is_demo
+		FROM enabled_users u
 		LEFT JOIN classes c ON c.id=u.class_id
 		LEFT JOIN students_term st ON st.student_id=u.id AND st.term_id=$1
-		WHERE u.role='student' AND u.college_id=$2
-		ORDER BY c.sort NULLS LAST, u.class_id, u.id`, termID, collegeID)
+		WHERE u.role='student' AND (u.college_id=$2 OR (NOT u.is_demo AND u.college_id=ANY($3))) AND ($4 OR NOT u.is_demo)
+ ORDER BY c.sort NULLS LAST, u.class_id, u.id`, term.ID, operator.CollegeID, extra, term.IsDemo)
 	if err != nil {
 		return nil, err
 	}
@@ -726,7 +738,7 @@ func loadRosterStudents(ctx context.Context, q DBTX, termID, collegeID string) (
 	var out []*StudentRow
 	for rows.Next() {
 		var s StudentRow
-		if err := rows.Scan(&s.ID, &s.Name, &s.ClassName, &s.ClassID, &s.Minutes, &s.Credit, &s.Version, &s.CreditHundredths, &s.TermID, &s.Account); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.ClassName, &s.ClassID, &s.Minutes, &s.Credit, &s.Version, &s.CreditHundredths, &s.TermID, &s.Account, &s.CollegeID, &s.IsDemo); err != nil {
 			return nil, err
 		}
 		out = append(out, &s)
