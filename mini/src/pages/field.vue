@@ -159,11 +159,7 @@ async function change(){
     <view class="fcTop">
      <view class="fcBadge" :class="a.status==='out'?'out':(running?'in':'wait')">
       <view class="fieldDot"></view>
-      <text>{{ running ? (a.status==='in'?'签到进行中':'签退进行中') : (tooEarly?'等待开场':'待开场') }}</text>
-     </view>
-     <view class="fcModeTag">
-      <UniIcons :type="verifyMode==='qr'?'scan':'compose'" size="13" color="#0a6d55"/>
-      <text>{{ verifyMode==='qr'?'动态二维码':'6 位现场码' }}</text>
+      <text>{{ running ? (a.status==='in'?'签到中':'签退中') : (tooEarly?'尚未开始':'待开启') }}</text>
      </view>
     </view>
 
@@ -173,24 +169,21 @@ async function change(){
       <template v-else-if="verifyMode==='qr'">
        <template v-if="seconds && image">
         <view class="qrFrame"><image class="qr" :src="image" mode="aspectFit"/></view>
-        <view class="stageCaption"><view class="liveTick"></view><text>每 15 秒自动刷新</text></view>
        </template>
-       <view v-else class="qrPending"><Sprout small/><text>正在更新二维码…</text></view>
+       <view v-else class="qrPending"><Sprout small/><text>正在更新…</text></view>
       </template>
       <template v-else>
        <template v-if="seconds && code">
         <view class="codeDisplay"><text class="digits num">{{code}}</text></view>
-        <view class="stageCaption"><view class="liveTick"></view><text>每 60 秒更新</text></view>
        </template>
-       <view v-else class="qrPending"><Sprout small/><text>正在更新现场码…</text></view>
+       <view v-else class="qrPending"><Sprout small/><text>正在更新…</text></view>
       </template>
      </view>
 
-     <!-- 参考同类签到产品：剩余刷新时间 + 已签/未签人数在同一信息条内高密度呈现 -->
      <view class="liveStrip">
-      <view class="stripTimer rotateHint">
-       <UniIcons type="refreshempty" size="13" color="#a8500a"/>
-       <text class="stripNum num">{{seconds}}</text><text>秒</text>
+      <view class="stripTimer">
+       <UniIcons type="refreshempty" size="13" color="#6b7280"/>
+       <text class="stripNum num">{{seconds}}</text><text class="stripUnit">秒</text>
       </view>
       <view class="stripDivider"></view>
       <view class="stripStat">
@@ -200,7 +193,7 @@ async function change(){
       <view class="stripDivider"></view>
       <view class="stripStat">
        <text class="stripK">{{a.status==='in'?'未签到':'未签退'}}</text>
-       <view class="stripVal"><text class="stripV warn num">{{pendingCount}}</text><text class="stripTotal">人</text></view>
+       <view class="stripVal"><text class="stripV num">{{pendingCount}}</text><text class="stripTotal">人</text></view>
       </view>
      </view>
      <view class="liveBar" aria-hidden="true"><view class="liveBarFill" :style="{width:progressPct + '%'}"></view></view>
@@ -209,25 +202,24 @@ async function change(){
     <template v-else>
      <view v-if="tooEarly" class="waitHero">
       <view class="waitIcon"><UniIcons type="calendar" size="26" color="#0f5d46"/></view>
-      <text class="waitTitle">尚未到活动时间</text>
+      <text class="waitTitle">尚未开始</text>
       <text class="waitSub">活动开始后可开启签到</text>
      </view>
      <view class="liveStrip mellow">
       <view class="stripStat"><text class="stripK">已报名</text><view class="stripVal"><text class="stripV num">{{a.count}}</text><text class="stripTotal num">/{{a.capacity}} 人</text></view></view>
       <view class="stripDivider"></view>
-      <view class="stripStat"><text class="stripK">距开场</text><view class="stripVal"><text class="stripV num">{{Math.max(0,Math.ceil((Date.parse(a.start_at)-now.valueOf())/60000))}}</text><text class="stripTotal">分钟</text></view></view>
+      <view class="stripStat"><text class="stripK">距开始</text><view class="stripVal"><text class="stripV num">{{Math.max(0,Math.ceil((Date.parse(a.start_at)-now.valueOf())/60000))}}</text><text class="stripTotal">分钟</text></view></view>
      </view>
     </template>
 
     <view v-if="fences.length" class="rangeRow" role="button" tabindex="0" aria-label="签到范围，点击查看地图" hover-class="rangeRowTap" :hover-start-time="0" @tap="go('fence-map', a.id)">
      <UniIcons type="location" size="16" color="#0f5d46"/>
      <text class="grow rangeRowLabel">签到范围</text>
-     <text class="rangeRowMeta">共 {{fences.length}} 处 · 地图查看</text>
-     <UniIcons type="right" size="13" color="#6b7280"/>
+     <text class="rangeRowMeta">{{fences.length}} 处</text>
+     <UniIcons type="right" size="13" color="#8e8e93"/>
     </view>
 
     <button role="button" :tabindex="(busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at))) ? -1 : 0" :aria-disabled="!!(busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at)))" v-if="a.status!=='out'" class="btn btn-primary fieldBtn" :loading="busy" :disabled="busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at))" @tap="change">{{a.status==='in'?'切换签退':'开启签到'}}</button>
-    <view v-else class="fieldDone"><UniIcons type="checkbox-filled" size="15" color="#0f5d46"/><text>活动结束后自动结算</text></view>
    </view>
   </template>
   <view v-else-if="loaded" class="empty fieldEmpty">
@@ -311,15 +303,16 @@ async function change(){
  border:1px solid rgba(255,255,255,.8);
  box-shadow:0 28px 64px rgba(2,18,13,.42), 0 4px 14px rgba(2,18,13,.22), inset 0 1px 0 #ffffff;
 }
-.fcTop {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.fcTop {display:flex;align-items:center;justify-content:center}
 .fcBadge {
- display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:99px;
- background:#eef7f4;border:1px solid #bfd9d0;color:#135142;font-size:12px;font-weight:680;line-height:1;
+ display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:99px;
+ background:#f4f9f7;border:1px solid #bfd8ce;color:#1c1c1e;font-size:12px;font-weight:620;line-height:1;
 }
+.fcBadge.out {background:#fdf6ec;border-color:#e6cba1}
+.fcBadge.wait {background:#f4f4f2;border-color:#deded8}
 .fieldDot {width:7px;height:7px;border-radius:50%;background:#0b9a75;box-shadow:0 0 0 3px rgba(11,154,117,.16);animation:livePulse 1.8s ease-in-out infinite}
 .fcBadge.out .fieldDot {background:#d68a26;box-shadow:0 0 0 3px rgba(214,138,38,.16)}
 .fcBadge.wait .fieldDot {background:#93a7a0;box-shadow:none;animation:none}
-.fcModeTag {display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;border-radius:99px;background:#e9f5f1;border:1px solid #b9d6cc;color:#0a6d55;font-size:12px;font-weight:700;line-height:1}
 
 .codeStage {display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px 0 2px;text-align:center}
 .qrFrame {
@@ -341,28 +334,29 @@ async function change(){
 /* 高密度信息条：剩余时间 + 已签/总数 + 未签 */
 .liveStrip {
  display:flex;align-items:center;justify-content:space-between;gap:4px;
- margin-top:13px;padding:9px 10px;border-radius:15px;background:#f9fafb;border:1px solid #e5e7eb;
+ margin-top:12px;padding:10px 10px;border-radius:14px;background:#fafaf8;border:1px solid #e6e6e0;
 }
-.liveStrip .stripStat {flex-direction:column;align-items:center;gap:3px;flex:1}
-.liveStrip.mellow {background:#fbf5ec;border-color:#e5cfa9;margin-top:16px}
-.stripTimer {display:inline-flex;align-items:baseline;gap:2px;padding:3px 7px;border-radius:9px;background:#fff1dd;border:1px solid #edcd9c;color:#934504;font-size:11.5px;font-weight:650;white-space:nowrap;line-height:1.3}
-.stripTimer .stripNum {font-size:16px;font-weight:800;margin:0 1px;letter-spacing:-.2px}
-.stripDivider {width:1px;height:18px;flex:none;background:#cfdfd9}
+.liveStrip .stripStat {flex-direction:column;align-items:center;gap:2px;flex:1}
+.liveStrip.mellow {background:#fafaf8;border-color:#e6e6e0;margin-top:16px}
+.stripTimer {display:inline-flex;align-items:baseline;gap:3px;padding:4px 9px;border-radius:10px;background:#ffffff;border:1px solid #e6cba1;color:#1c1c1e;font-size:11.5px;font-weight:600;white-space:nowrap;line-height:1.3}
+.stripTimer .stripNum {font-size:15px;font-weight:750;margin:0 1px;letter-spacing:-.2px;color:#111827}
+.stripUnit {font-size:11px;color:#6b7280}
+.stripDivider {width:1px;height:20px;flex:none;background:#e5e7eb}
 .stripStat {display:inline-flex;align-items:baseline;justify-content:center;gap:3px;white-space:nowrap;min-width:0}
-.stripVal {display:inline-flex;align-items:baseline;gap:3px;white-space:nowrap}
-.stripK {font-size:11.5px;font-weight:620;color:var(--muted);line-height:1.2}
-.stripV {font-size:18px;font-weight:790;line-height:1.15;color:#0a6f57;letter-spacing:-.3px}
-.stripV.warn {color:#b45309}
-.stripTotal {font-size:11.5px;font-weight:600;color:var(--muted);line-height:1.2}
+.stripVal {display:inline-flex;align-items:baseline;gap:2px;white-space:nowrap}
+.stripK {font-size:11.5px;font-weight:550;color:var(--muted);line-height:1.2}
+.stripV {font-size:18px;font-weight:740;line-height:1.15;color:#111827;letter-spacing:-.3px}
+.stripTotal {font-size:11.5px;font-weight:520;color:var(--muted);line-height:1.2}
 .liveStrip + .fieldBtn {margin-top:14px}
-.liveBar {height:4px;margin:9px 2px 0;border-radius:99px;background:#f1e2ca;overflow:hidden}
+.liveBar {height:4px;margin:10px 2px 0;border-radius:99px;background:#ecece7;overflow:hidden}
 .liveBarFill {height:100%;border-radius:99px;background:linear-gradient(90deg,#0f5d46,#1cb890);transition:width .45s cubic-bezier(.22,.8,.3,1)}
 
 .fcHint {display:flex;align-items:flex-start;justify-content:center;gap:5px;margin:11px 0 13px;padding:0 2px;font-size:12px;line-height:1.5;color:var(--muted);text-align:center}
-.rangeRow {display:flex;align-items:center;gap:8px;margin:12px 0 14px;padding:12px 13px;border-radius:12px;background:#fafaf7;border:1px solid #e6e6e0;transition:background .14s ease}
+.rangeRow {display:flex;align-items:center;gap:8px;margin:12px 0 0;padding:12px 13px;border-radius:13px;background:#fafaf8;border:1px solid #e6e6e0;transition:background .14s ease}
+.rangeRow + .fieldBtn {margin-top:14px}
 .rangeRow:active,.rangeRowTap {background:#f0f2ef}
 .rangeRowLabel {font-size:14px;font-weight:600;color:var(--ink)}
-.rangeRowMeta {font-size:12.5px;font-weight:600;color:#0f5d46;white-space:nowrap}
+.rangeRowMeta {font-size:13px;font-weight:500;color:var(--muted);white-space:nowrap}
 .fcHint .uni-icons {flex:none;margin-top:2px}
 .fcHintList {justify-content:flex-start;gap:6px;text-align:left}
 .fcHintLead {display:block;font-size:12px;line-height:1.5;color:var(--muted)}

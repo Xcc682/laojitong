@@ -290,13 +290,9 @@ async function complete(done) {
           <span class="audBadge" :class="{ scoped: a.audience_scope && a.audience_scope !== 'all' }">{{ a.audience_summary || '全校' }}</span>
         </dd>
         <dt>报名名额</dt>
-        <dd>已通过 {{ activeCount }} / {{ a.capacity }}<template v-if="pendingCount != null"> · 待审核 {{ pendingCount }} 人</template></dd>
-        <template v-if="pendingCount != null"
-          ><dt>待审核</dt>
-          <dd>{{ pendingCount }} 人 · 由本场带队学生审核<template v-if="pendingCount > 0">（开场前请先处理或确认）</template></dd></template
-        >
+        <dd>已通过 {{ activeCount }} / {{ a.capacity }}<template v-if="pendingCount != null && pendingCount > 0"> · 待审核 {{ pendingCount }} 人</template></dd>
         <dt>签到方式</dt>
-        <dd>{{ modeLabel(mode) }} · {{ mode === 'qr' ? '每 15 秒更新' : '手动输入' }}</dd>
+        <dd>{{ modeLabel(mode) }}</dd>
         <dt>签到范围</dt>
         <dd>
           <template v-if="fences.length">
@@ -411,8 +407,7 @@ async function complete(done) {
         <div class="projLayout">
           <div class="projInfo">
             <div class="projBadges">
-              <span class="projPill live"><i></i>{{ a.status === 'in' ? '签到进行中' : '签退进行中' }}</span>
-              <span class="projPill mode">{{ mode === 'qr' ? '动态二维码' : '6 位现场码' }}</span>
+              <span class="projPill live"><i></i>{{ a.status === 'in' ? '签到中' : '签退中' }}</span>
             </div>
             <h1>{{ title(a) }}</h1>
             <p class="projMeta"><Clock3 :size="16" aria-hidden="true" />{{ time(a) }}</p>
@@ -435,12 +430,10 @@ async function complete(done) {
           <div class="projCard" :class="mode">
             <template v-if="round && seconds && (mode === 'qr' ? image : round.code)">
               <template v-if="mode === 'qr'">
-                <img class="projQr" :src="image" alt="现场动态二维码" />
-                <p class="projCount"><i></i>每 15 秒更新</p>
+                <img class="projQr" :src="image" alt="现场二维码" />
               </template>
               <template v-else>
                 <strong class="projCode num">{{ round.code }}</strong>
-                <p class="projCount"><i></i>每 60 秒更新</p>
               </template>
             </template>
             <p v-else class="projLoading">{{ err || (mode === 'qr' ? '正在生成二维码…' : '正在生成现场码…') }}</p>
@@ -510,8 +503,8 @@ async function complete(done) {
 
 <style scoped>
 .fsBody { display: flex; flex-direction: column; gap: 14px; }
-.audBadge { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; background: #f0f3f1; color: #475852; }
-.audBadge.scoped { background: #e6f3ee; color: #0f5d46; border: 1px solid #c0ddd2; }
+.audBadge { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 99px; font-size: 12px; font-weight: 560; background: #f4f4f2; border: 1px solid #e2e2dc; color: #1c1c1e; }
+.audBadge.scoped { background: #f1f8f5; color: #1c1c1e; border: 1px solid #b7d7ca; }
 .fsBlock h5 { margin: 0 0 8px; font-size: 14px; font-weight: 700; color: #1d2522; }
 .fsModes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .fsMode {

@@ -541,9 +541,6 @@ async function send(publish) {
             @change="errors.leader_accounts = ''"
           />
         </el-form-item>
-        <p class="edHint">
-          {{ admin ? '可按姓名、学号或班级搜索多选。' : '输入学生账号后回车添加。' }}
-        </p>
       </section>
 
       <!-- 3. 活动时间 -->
@@ -573,7 +570,6 @@ async function send(publish) {
           />
           <small v-if="errors[f.key]" class="trErr" role="alert">{{ errors[f.key] }}</small>
         </div>
-        <p class="edHint">活动起止须在同一天。</p>
       </section>
 
       <!-- 4. 报名时间 -->
@@ -603,7 +599,6 @@ async function send(publish) {
           />
           <small v-if="errors[f.key]" class="trErr" role="alert">{{ errors[f.key] }}</small>
         </div>
-        <p class="edHint">默认立即开放报名，截止时间不晚于活动开始。</p>
       </section>
 
       <!-- 5. 劳动内容 -->

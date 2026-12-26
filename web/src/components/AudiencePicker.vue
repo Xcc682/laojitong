@@ -195,10 +195,10 @@ const activePlaceholder = computed(() => {
       </button>
     </div>
 
-    <div v-if="scope === 'all'" class="audSummary">
+    <div v-if="scope === 'all' && totalStudents" class="audSummary">
       <span class="audDot ok" />
-      <span>全校学生均可看到并申请报名</span>
-      <span v-if="totalStudents" class="audCnt">共 {{ totalStudents }} 人</span>
+      <span>全校</span>
+      <span class="audCnt">共 {{ totalStudents }} 人</span>
     </div>
 
     <div v-else class="audSelectWrap">
@@ -267,9 +267,8 @@ const activePlaceholder = computed(() => {
         </span>
         <span v-else-if="error" class="audErr" role="alert">{{ error }}</span>
         <span v-else-if="(pickedByScope[scope] || []).length" class="audHit">
-          已选 {{ pickedByScope[scope].length }} 项 · 约覆盖 <b>{{ matchedCount }}</b> 名学生
+          已选 {{ pickedByScope[scope].length }} 项 · {{ matchedCount }} 人
         </span>
-        <span v-else class="audHint">仅选中的学生可见并申请本场活动</span>
       </div>
     </div>
   </div>

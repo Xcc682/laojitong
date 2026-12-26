@@ -100,8 +100,7 @@ onPullDownRefresh(() => finishPullRefresh(load))
         </view>
 
         <view class="hoursFoot">
-          <text class="hoursFootText num">累计已计入 {{ entries.length }} 场 · 共 {{ totalMinutes }} 分钟</text>
-          <text class="hoursFootTag">仅计有效时长</text>
+          <text class="hoursFootText num">共 {{ entries.length }} 场 · {{ totalMinutes }} 分钟</text>
         </view>
       </view>
 
@@ -234,11 +233,11 @@ onPullDownRefresh(() => finishPullRefresh(load))
   height: 26px;
   padding: 0 9px 0 10px;
   border-radius: 999px;
-  background: rgba(15, 93, 70, 0.075);
-  border: 0.5px solid rgba(15, 93, 70, 0.15);
-  color: #0f5d46;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid #b7d7ca;
+  color: #1c1c1e;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 580;
 }
 .hoursPickerText {
   overflow: hidden;
@@ -259,13 +258,13 @@ onPullDownRefresh(() => finishPullRefresh(load))
   font-size: 40px;
   font-weight: 760;
   letter-spacing: -1.5px;
-  color: #102921;
+  color: #111827;
 }
 .scopeDigits {
   font-size: 32px;
   font-weight: 720;
   letter-spacing: -1px;
-  color: #0f5d46;
+  color: #111827;
 }
 .hoursDigits.compact {
   font-size: 33px;
@@ -382,7 +381,7 @@ onPullDownRefresh(() => finishPullRefresh(load))
 .billVal {
   font-size: 17px;
   font-weight: 720;
-  color: #0f5d46;
+  color: #111827;
 }
 .billUnit {
   font-size: 11px;

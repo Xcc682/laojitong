@@ -109,19 +109,14 @@ const receiptGeoMain=computed(()=>{
  if(!g)return ''
  const nm=(v)=>v!=null&&Number.isFinite(Number(v))?Math.round(Number(v)):null
  const name=String(g.fence_name||'').trim(),dist=nm(g.distance_m)
- if(dist==null)return name?`定位核验通过 · ${name}`:'定位核验通过'
- return name?`定位核验通过 · 距${name}中心 ${dist} 米`:`定位核验通过 · 距场地中心 ${dist} 米`
+ if(dist==null)return name?`定位已确认 · ${name}`:'定位已确认'
+ return name?`${name} · 距中心 ${dist} 米`:`距中心 ${dist} 米`
 })
 const receiptGeoSub=computed(()=>{
  const g=receiptGeo.value
  if(!g)return ''
  const nm=(v)=>v!=null&&Number.isFinite(Number(v))?Math.round(Number(v)):null
- const parts=[]
- if(g.accuracy_m!=null&&Number.isFinite(Number(g.accuracy_m)))parts.push(`精度 ±${nm(g.accuracy_m)} 米`)
- parts.push(`围栏 ${nm(g.radius_m)!=null?nm(g.radius_m):legacyRadius.value} 米`)
- if(g.tolerance_m!=null&&Number.isFinite(Number(g.tolerance_m)))parts.push(`精度容差 ${nm(g.tolerance_m)} 米`)
- if(g.allowed_m!=null&&Number.isFinite(Number(g.allowed_m)))parts.push(`最远允许 ${nm(g.allowed_m)} 米`)
- return parts.join(' · ')
+ return g.accuracy_m!=null&&Number.isFinite(Number(g.accuracy_m))?`定位误差 ±${nm(g.accuracy_m)} 米`:''
 })
 const pendingTitle=computed(()=>activity(pending.value?.id)?.title||'')
 // 只在直接签卡模式、本场可签到/签退或已出回执时展示地图；选择与空状态使用整页布局，避免上下失衡。
@@ -159,7 +154,7 @@ function statusText(x){
  const r=record(x.id)
  if(x.status==='published')return '等待开场'
  if(r?.out_at)return '已签退'
- if(x.status==='out' && !r?.in_at)return '未签到，结场后可申请补签'
+ if(x.status==='out' && !r?.in_at)return '未签到，结束后可补签'
  return '已签到，等待开放签退'
 }
 function choose(x){

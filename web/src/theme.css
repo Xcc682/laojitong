@@ -659,7 +659,7 @@ tbody tr:hover {
 }
 .pill:before {
   content: '';
-  background: currentColor;
+  background: #8c9690;
   border-radius: 50%;
   width: 5px;
   height: 5px;
@@ -667,25 +667,48 @@ tbody tr:hover {
 .pill.published,
 .pill.ready,
 .pill.verified {
-  color: #0f5d46;
-  background: #edf5f2;
+  color: #1c1c1e;
+  background: #f1f8f5;
+  border: 1px solid #b7d7ca;
+}
+.pill.published:before,
+.pill.ready:before,
+.pill.verified:before {
+  background: #0f5d46;
 }
 .pill.in,
 .pill.out,
 .pill.approved {
-  color: #0f5d46;
-  background: #edf5f2;
+  color: #1c1c1e;
+  background: #f1f8f5;
+  border: 1px solid #b7d7ca;
+}
+.pill.in:before,
+.pill.out:before,
+.pill.approved:before {
+  background: #0f5d46;
 }
 .pill.exception,
 .pill.submitted,
 .pill.returned {
-  color: #92400e;
-  background: #fef5e7;
+  color: #1c1c1e;
+  background: #fdf6ec;
+  border: 1px solid #e6cba1;
+}
+.pill.exception:before,
+.pill.submitted:before,
+.pill.returned:before {
+  background: #c77a2b;
 }
 .pill.cancelled,
 .pill.rejected {
-  color: #991b1b;
-  background: #fdecec;
+  color: #1c1c1e;
+  background: #fdf1f1;
+  border: 1px solid #e9b9b9;
+}
+.pill.cancelled:before,
+.pill.rejected:before {
+  background: #b93838;
 }
 .paging {
   justify-content: flex-end;
@@ -3066,7 +3089,7 @@ header button .spin {
   color: var(--grey);
   font-variant-numeric: tabular-nums;
 }
-.pendingMini { color: #8a4808; font-weight: 650; }
+.pendingMini { color: #1c1c1e; font-weight: 560; }
 
 /* 现场设置弹窗：更宽的围栏编辑 + 版本冲突提示 */
 .fieldSettingsDialog.el-dialog { width: min(680px, calc(100vw - 32px)) !important; }

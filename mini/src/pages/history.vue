@@ -371,8 +371,8 @@ onPullDownRefresh(() => finishPullRefresh(load))
 }
 .histTabNum {
   font-size: 10px;
-  color: #b86650;
-  font-weight: 700;
+  color: #6b7280;
+  font-weight: 680;
   line-height: 1;
 }
 .histLoader {
@@ -476,19 +476,23 @@ onPullDownRefresh(() => finishPullRefresh(load))
   background: #0f5d46;
 }
 .hp-pine {
-  background: #edf5f1;
-  color: #0f5d46;
+  background: #f1f8f5;
+  border: 1px solid #b7d7ca;
+  color: #1c1c1e;
 }
 .hp-amber {
-  background: #fdf3e7;
-  color: #9f4e39;
+  background: #fdf6ec;
+  border: 1px solid #e6cba1;
+  color: #1c1c1e;
 }
 .hp-red {
-  background: #fdeeee;
-  color: #991b1b;
+  background: #fdf1f1;
+  border: 1px solid #e9b9b9;
+  color: #1c1c1e;
 }
 .hp-gray {
-  background: #f2f2ee;
+  background: #f4f4f2;
+  border: 1px solid #e2e2dc;
   color: #6b7280;
   font-weight: 560;
 }
@@ -509,7 +513,7 @@ onPullDownRefresh(() => finishPullRefresh(load))
   text-overflow: ellipsis;
 }
 .hNote.warn {
-  color: #9f4e39;
+  color: #374151;
   font-weight: 560;
 }
 .histEmpty {

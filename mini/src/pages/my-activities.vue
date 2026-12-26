@@ -124,13 +124,13 @@ onPullDownRefresh(() => finishPullRefresh(loadLed))
 .assignedTerm {display:inline-block;margin-top:5px;font-size:11px;color:#7c8680}
 .assignedFoot {border-top:1px solid #e5eeeb;margin-top:13px;padding-top:12px;font-size:12px;color:var(--muted);gap:5px}
 .assignedStat {min-width:0;font-size:12.5px;color:var(--ink-2);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.assignedLink {color:#0f5d46;font-weight:600;font-size:14px;flex:none}
+.assignedLink {color:var(--muted);font-weight:560;font-size:13.5px;flex:none}
 .assignedFoot .uni-icons {flex:none}
 .reviewRow {display:flex;justify-content:flex-end;margin-top:9px}
 .reviewBtn {
   display:inline-flex;align-items:center;gap:5px;margin:0;height:36px;padding:0 13px;border-radius:12px;
-  background:#e7f6f1;border:1px solid #a9d3c6;color:#0f5d46;font-size:13px;font-weight:680;line-height:1;
-  box-shadow:0 1px 3px rgba(15,55,43,.05);transition:background .16s ease,transform .14s ease;
+  background:#f4f9f7;border:1px solid #b5d6c8;color:#1c1c1e;font-size:13px;font-weight:620;line-height:1;
+  box-shadow:0 1px 3px rgba(15,55,43,.04);transition:background .16s ease,transform .14s ease;
 }
 .reviewBtn:active,.reviewBtnTap {background:#d3ede4}
 .reviewBadge {

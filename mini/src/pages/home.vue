@@ -667,10 +667,10 @@ function clearSearch() {
   margin-right: 6px;
   border-radius: 999px;
   font-size: 10.5px;
-  font-weight: 600;
-  color: #0f5d46;
-  background: #eaf4f0;
-  border: 0.5px solid #c3ddd3;
+  font-weight: 560;
+  color: #1c1c1e;
+  background: #f1f8f5;
+  border: 1px solid #b7d7ca;
 }
 @media (max-width: 355px) {
   .homeMast { min-height: 256px; padding-bottom: 28px; }
@@ -780,8 +780,8 @@ function clearSearch() {
   line-height: 1.4;
 }
 .pastHintBtn {
-  color: #0f5d46;
-  font-weight: 660;
+  color: #1c1c1e;
+  font-weight: 620;
   white-space: nowrap;
 }
 .heroDot {
@@ -794,9 +794,9 @@ function clearSearch() {
 .heroTerm {
   display: block;
   font-size: 11px;
-  font-weight: 620;
+  font-weight: 580;
   letter-spacing: 0.02em;
-  color: #8f4734;
+  color: #1c1c1e;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -853,8 +853,8 @@ function clearSearch() {
 }
 .heroPct {
   font-size: 12.5px;
-  font-weight: 740;
-  color: #0f5d46;
+  font-weight: 700;
+  color: #111827;
   line-height: 1;
   flex-shrink: 0;
   text-shadow: 0 1px 8px rgba(246, 246, 242, 0.95);
@@ -877,14 +877,14 @@ function clearSearch() {
   display: inline-flex;
   align-items: center;
   font-size: 11.5px;
-  font-weight: 660;
-  color: #0f5d46;
+  font-weight: 600;
+  color: #1c1c1e;
   padding: 3px 10px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.84);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
-  border: 1px solid rgba(15, 93, 70, 0.16);
+  border: 1px solid rgba(15, 93, 70, 0.24);
   line-height: 1.25;
   white-space: nowrap;
 }
@@ -944,8 +944,8 @@ function clearSearch() {
 }
 .todoGo {
   font-size: 12.5px;
-  font-weight: 700;
-  color: #8a4c05;
+  font-weight: 600;
+  color: #1c1c1e;
   white-space: nowrap;
 }
 .search {
@@ -1404,8 +1404,8 @@ function clearSearch() {
   flex-shrink: 0;
 }
 .pastTermGo {
-  color: #0f5d46;
-  font-weight: 660;
+  color: #1c1c1e;
+  font-weight: 600;
   white-space: nowrap;
 }
 .mineSectionHead {
@@ -1484,16 +1484,16 @@ function clearSearch() {
 .myEntry {display:flex;align-items:center;gap:10px;margin-top:12px;padding:13px 15px;font-size:16px;font-weight:650}
 .myCalendar {display:flex;align-items:center;justify-content:center;width:32px;height:32px;background:#f4f5f6;border-radius:9px}
 .myTotal {font-size:14px;font-weight:500;color:var(--muted)}
-.reviewDotBadge {display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;background:#fef5e7;border:1px solid #f5dfc0;color:#92400e;font-size:12px;font-weight:650;line-height:1}
+.reviewDotBadge {display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;background:#fdf6ec;border:1px solid #e6cba1;color:#1c1c1e;font-size:12px;font-weight:600;line-height:1}
 .statusStrip {display:grid;grid-template-columns:repeat(4,1fr);margin-top:12px;padding:10px 6px;border-radius:16px;gap:4px}
 .statusSlot {display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 2px;border-radius:12px;transition:background .18s ease, transform .14s ease}
 .statusSlot:active {transform:scale(.94);opacity:.8}
 .statusSlot.slotActive {background:#edf5f2}
-.statusSlot.slotActive .statusLbl {color:#0f5d46;font-weight:650}
-.statusNum {font-size:21px;font-weight:750;line-height:1.15;color:var(--ink)}
-.statusNum.hot {color:#92400e}
-.statusNum.pine {color:#0f5d46}
-.statusNum.danger {color:#991b1b}
+.statusSlot.slotActive .statusLbl {color:var(--ink);font-weight:620}
+.statusNum {font-size:21px;font-weight:740;line-height:1.15;color:var(--ink)}
+.statusNum.hot {color:var(--ink)}
+.statusNum.pine {color:var(--ink)}
+.statusNum.danger {color:var(--ink)}
 .statusLbl {font-size:12px;color:var(--muted);font-weight:500}
 .ledgerSeg .ledgerLens {width:20%}
 .ledgerSeg .seg {font-size:12.5px}
@@ -1505,10 +1505,10 @@ function clearSearch() {
 .ledgerTitle {font-size:15px;font-weight:660;color:var(--ink);line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ledgerMeta {font-size:12px;color:var(--muted);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ledgerRight {flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:right}
-.ledgerMain {font-size:15px;font-weight:740;line-height:1.25;white-space:nowrap}
+.ledgerMain {font-size:15px;font-weight:700;line-height:1.25;white-space:nowrap;color:var(--ink)}
 .ledgerSub {font-size:11.5px;color:var(--muted);line-height:1.3;white-space:nowrap}
-.lt-pine .ledgerMain {color:#0f5d46}
-.lt-amber .ledgerMain {color:#92400e}
-.lt-red .ledgerMain {color:#991b1b}
+.lt-pine .ledgerMain {color:var(--ink)}
+.lt-amber .ledgerMain {color:var(--ink)}
+.lt-red .ledgerMain {color:var(--ink)}
 .lt-gray .ledgerMain {color:#6b7280;font-weight:600}
 </style>

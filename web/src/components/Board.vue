@@ -357,7 +357,7 @@ const avgProgressPct = computed(() =>
             <span class="bdIc pine"><Building2 :size="16" /></span>
             <div>
               <h3>各学院劳动完成概况</h3>
-              <small>覆盖 {{ sortedColleges.length }} 个学院 · 点击右侧切换排序维度</small>
+              <small>{{ sortedColleges.length }} 个学院</small>
             </div>
           </div>
           <div class="bdMiniTabs" role="tablist">
@@ -418,7 +418,7 @@ const avgProgressPct = computed(() =>
             <span class="bdIc terra"><Sparkles :size="16" /></span>
             <div>
               <h3>学院人均时长对比</h3>
-              <small>单位：小时 / 人 · 虚线为全校均值</small>
+              <small>虚线为全校均值</small>
             </div>
           </div>
           <span class="bdAvgPill num">全校均值 {{ ov.avg_hours }}h</span>
@@ -652,8 +652,7 @@ const avgProgressPct = computed(() =>
     <section class="bdCard bdTableCard">
       <div class="bdCardHead compact">
         <div class="bdCardTitle">
-          <h3>学院劳动时长明细汇总表</h3>
-          <small>实时同步各学院人数、总时长、人均时长与学分认定进度</small>
+          <h3>学院劳动时长明细</h3>
         </div>
       </div>
       <div class="bdTableScroll">
@@ -914,12 +913,14 @@ const avgProgressPct = computed(() =>
   font-weight: 600;
 }
 .bdTag.mint {
-  background: rgba(110, 231, 183, 0.18);
-  color: #86efac;
+  background: rgba(110, 231, 183, 0.14);
+  border: 1px solid rgba(110, 231, 183, 0.34);
+  color: #f4f8f6;
 }
 .bdTag.gold {
-  background: rgba(229, 154, 123, 0.22);
-  color: #fbd5c4;
+  background: rgba(229, 154, 123, 0.16);
+  border: 1px solid rgba(229, 154, 123, 0.38);
+  color: #f4f8f6;
 }
 .bdRingCard {
   flex-direction: row;
@@ -1113,9 +1114,9 @@ const avgProgressPct = computed(() =>
 }
 .bdRank.sm { width: 24px; height: 24px; border-radius: 7px; font-size: 11.5px; }
 .bdRank.xs { width: 22px; height: 22px; border-radius: 6px; font-size: 11px; }
-.bdRank.r1 { background: #faece6; color: #a7533d; }
-.bdRank.r2 { background: #e6f3ee; color: #0f5d46; }
-.bdRank.r3 { background: #eff3ec; color: #466859; }
+.bdRank.r1 { background: #fdf4ef; border: 1px solid #e3bfb2; color: #1c1c1e; }
+.bdRank.r2 { background: #f1f8f5; border: 1px solid #b7d7ca; color: #1c1c1e; }
+.bdRank.r3 { background: #f4f6f3; border: 1px solid #cdd8d1; color: #1c1c1e; }
 
 .bdColNums {
   display: grid;
@@ -1134,12 +1135,12 @@ const avgProgressPct = computed(() =>
 }
 .bdColKpi strong {
   font-size: 15.5px;
-  font-weight: 720;
-  color: #102921;
+  font-weight: 700;
+  color: #111827;
   margin-top: 2px;
 }
-.bdColKpi strong.pine { color: #0f5d46; }
-.bdColKpi strong.terra { color: #a7533d; }
+.bdColKpi strong.pine { color: #111827; }
+.bdColKpi strong.terra { color: #111827; }
 .bdColKpi em {
   font-style: normal;
   font-size: 11px;
@@ -1172,12 +1173,14 @@ const avgProgressPct = computed(() =>
   font-weight: 650;
 }
 .bdAvgPill {
-  background: #faeee9;
-  color: #a7533d;
+  background: #fdf4ef;
+  border: 1px solid #e3bfb2;
+  color: #1c1c1e;
 }
 .bdPeakPill {
-  background: #eaf4ef;
-  color: #0f5d46;
+  background: #f1f8f5;
+  border: 1px solid #b7d7ca;
+  color: #1c1c1e;
 }
 .bdChartBox {
   flex: 1;
@@ -1195,11 +1198,11 @@ const avgProgressPct = computed(() =>
 }
 .bdBarVal {
   font-size: 11.5px;
-  font-weight: 700;
-  fill: #0f5d46;
+  font-weight: 680;
+  fill: #111827;
 }
 .bdBarVal.top {
-  fill: #a7533d;
+  fill: #111827;
 }
 .bdBarLbl {
   font-size: 11px;
@@ -1345,7 +1348,7 @@ const avgProgressPct = computed(() =>
   font-weight: 720;
   color: #102921;
 }
-.bdRankVal strong.pine { color: #0f5d46; }
+.bdRankVal strong.pine { color: #111827; }
 .bdRankVal small {
   display: block;
   font-size: 10.5px;
@@ -1378,7 +1381,7 @@ const avgProgressPct = computed(() =>
   color: #6b7872;
 }
 .bdCampusMeta b {
-  color: #0f5d46;
+  color: #111827;
 }
 .bdCampusBar {
   height: 5px;
@@ -1429,8 +1432,8 @@ const avgProgressPct = computed(() =>
   font-weight: 660;
   color: #102921;
 }
-.bdTable .pine { color: #0f5d46; }
-.bdTable .terra { color: #a7533d; }
+.bdTable .pine { color: #111827; }
+.bdTable .terra { color: #111827; }
 .bdTable .muted { color: #8c9690; font-size: 11.5px; }
 .bdEmpty {
   padding: 40px 12px;

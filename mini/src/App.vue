@@ -116,32 +116,38 @@ text {
   flex-shrink: 0;
   padding: 2px 9px;
   border-radius: 999px;
-  background: #f4f4f5;
-  color: var(--ink-2);
+  background: #f4f4f2;
+  border: 1px solid #e2e2dc;
+  color: #1c1c1e;
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 580;
   line-height: 1.5;
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
 .pill.green {
-  background: var(--green-soft);
-  color: var(--green);
+  background: #f1f8f5;
+  border-color: #b7d7ca;
+  color: #1c1c1e;
 }
 .pill.blue {
-  background: var(--blue-soft);
-  color: var(--blue);
+  background: #f1f8f5;
+  border-color: #b7d7ca;
+  color: #1c1c1e;
 }
 .pill.amber {
-  background: var(--amber-soft);
-  color: var(--amber);
+  background: #fdf6ec;
+  border-color: #e6cba1;
+  color: #1c1c1e;
 }
 .pill.red {
-  background: var(--red-soft);
-  color: var(--red);
+  background: #fdf1f1;
+  border-color: #e9b9b9;
+  color: #1c1c1e;
 }
 .pill.gray {
-  background: #f4f4f5;
+  background: #f4f4f2;
+  border-color: #e2e2dc;
   color: #52525b;
 }
 .pill.solid {

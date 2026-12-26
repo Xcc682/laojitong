@@ -190,7 +190,7 @@ const stageHint = computed(() => {
   if (st.every((s) => s.s === 'done')) return '已通过'
   return '报名已通过，等待活动开始'
 })
-// 底部操作栏：只依据 studentView 的同一套状态判断。
+// 底部操作栏：保留报名按钮，若存在时间冲突在点击报名时弹出清晰提示。
 const bar = computed(() => {
   const v = view.value,
     act = a.value
@@ -198,7 +198,7 @@ const bar = computed(() => {
   if (v.kind === 'leading') return 'field'
   if (v.kind === 'upcoming') return 'upcoming'
   if (v.canWithdraw) return 'pending'
-  if (v.canApply && !conflict.value) return v.reapply ? 'reapply' : 'join'
+  if (v.canApply) return v.reapply ? 'reapply' : 'join'
   if (v.kind === 'active' && (v.label === '去签到' || v.label === '去签退')) return 'attend'
   if (act.status === 'closed' && r.value) return 'record'
   return ''
@@ -209,55 +209,40 @@ const barNote = computed(() => {
   if (kind.value === 'pending') return '待带队人审核'
   if (kind.value === 'paused') return '暂停报名'
   const v = view.value,
-    act = a.value,
-    x = r.value
+    act = a.value
   if (v.kind === 'active') {
-    if (act.status === 'in') {
-      if (v.label === '已签到')
-        return x?.geo_in?.status === 'ok' ? '已签到 · 定位已记录 · 等待带队人切换签退' : '已签到 · 等待带队人切换签退'
-      return ''
-    }
+    if (act.status === 'in') return v.label === '已签到' ? '已签到' : ''
     if (act.status === 'out') {
-      if (v.label === '已签退')
-        return x?.geo_out?.status === 'ok' ? '已签退 · 定位已记录 · 等待活动结束' : '已签退 · 等待活动结束'
-      if (v.label === '未签到' || v.label === '缺签到') return '未签到 · 结束后可申请补签'
+      if (v.label === '已签退') return '已签退'
+      if (v.label === '未签到' || v.label === '缺签到') return '未签到，结束后可补签'
       return ''
     }
-    if (act.status === 'published') return '已报名 · 等待活动开场'
+    if (act.status === 'published') return '已报名'
     return ''
   }
-  if (v.kind === 'rejected') {
-    if (act.status === 'in' || act.status === 'out') return '未通过 · 未进入正式名单'
-    if (v.phase === 'open' && v.full) return '未通过 · 名额已满，暂不可重新申请'
-    if (v.phase === 'ended') return '未通过 · 报名已截止'
-    return ''
-  }
-  if (v.kind === 'left') {
-    const l = v.label
-    if (act.status === 'in' || act.status === 'out') return l + ' · 未进入正式名单'
-    if (v.phase === 'open' && v.full) return l + ' · 名额已满，暂不可重新申请'
-    if (v.phase === 'ended') return l + ' · 报名已截止'
-    return ''
-  }
-  if (v.kind === 'expired')
-    return ['in', 'out', 'closed'].includes(act.status) ? '报名申请已失效，未进入正式名单' : '报名申请已失效'
+  if (v.kind === 'rejected') return '报名未通过'
+  if (v.kind === 'left') return v.label
+  if (v.kind === 'expired') return '申请已失效'
   if (v.kind === 'full') return '名额已满'
-  if (v.kind === 'ended') return '报名已截止'
-  if (v.kind === 'started') return '报名已截止，未进入正式名单'
+  if (v.kind === 'ended' || v.kind === 'started') return '报名已截止'
   return ''
 })
-const noteWarn = computed(
-  () => ['未签到', '未签退', '缺签到', '缺签退'].includes(label.value) || ['rejected', 'expired'].includes(kind.value),
-)
-const closedTip = computed(() => {
-  if (view.value.leading || view.value.active || a.value.status !== 'closed') return ''
-  return '活动已结束，未报名或未通过的学生不计入本次劳动时长'
-})
 const enrollPath = () => '/activities/' + encodeURIComponent(id.value) + '/enrollment'
-const staleToast = () => toast('报名状态已变更，已为你刷新最新状态')
+const staleToast = () => toast('状态已更新')
 
 async function apply() {
   if (busy.value) return
+  if (conflict.value) {
+    askSheet({
+      title: '时间冲突',
+      icon: 'info',
+      tone: 'amber',
+      message: `与「${title(conflict.value)}」（${when(conflict.value)}）时间重叠，无法同时报名。`,
+      confirmText: '知道了',
+      showCancel: false,
+    })
+    return
+  }
   submitting.value = 'apply'
   try {
     const d = await request(enrollPath(), { active: true }, 'PUT')
@@ -390,13 +375,13 @@ onPullDownRefresh(pullRefresh)
           <view class="factRow fenceLinkRow" role="button" tabindex="0" aria-label="签到范围，点击查看地图" v-if="fences.length" @tap="go('fence-map', a.id)">
             <UniIcons type="flag" size="19" color="#0f5d46" />
             <text class="grow">签到范围</text>
-            <text class="factHint fenceLinkHint">共 {{ fences.length }} 处 · 地图查看</text>
-            <UniIcons type="right" size="14" color="#6b7280" />
+            <text class="factHint">{{ fences.length }} 处</text>
+            <UniIcons type="right" size="14" color="#8e8e93" />
           </view>
           <view class="factRow" aria-label="报名名额">
             <UniIcons type="staff" size="19" color="#0f5d46" />
             <text class="grow">已通过 {{ a.count }} / {{ a.capacity }} 人</text>
-            <text class="factHint slots">{{ view.seatLeft > 0 ? '剩余 ' + view.seatLeft + ' 席' : '名额已满' }}</text>
+            <text class="factHint">{{ view.seatLeft > 0 ? '剩余 ' + view.seatLeft + ' 席' : '已满' }}</text>
           </view>
         </view>
       </view>
@@ -406,18 +391,12 @@ onPullDownRefresh(pullRefresh)
         <text class="grow">活动已撤销{{ a.reason ? '：' + a.reason : '' }}</text>
       </view>
 
-      <view v-if="!archived && view.canApply && conflict" class="notice conflict noticeBlock" role="button" tabindex="0" @tap="go('detail', conflict.id)">
-        <UniIcons type="info" size="16" color="#94522A" />
-        <text class="grow">与「{{ title(conflict) }}」时间冲突 · {{ when(conflict) }}</text>
-        <UniIcons type="right" size="14" color="#94522A" />
-      </view>
       <view v-if="!archived && a.leading && a.status === 'published' && (a.pending_count || 0) > 0" class="notice noticeBlock blue leaderNotice" role="button" tabindex="0" @tap="go('review-applications', a.id)">
-        <UniIcons type="notification" size="16" color="#08644d" />
+        <UniIcons type="notification" size="16" color="#0f5d46" />
         <text class="grow">有 {{ a.pending_count }} 条待审核申请</text>
         <text class="link">去审核</text>
-        <UniIcons type="right" size="14" color="#08644d" />
+        <UniIcons type="right" size="14" color="#8e8e93" />
       </view>
-      <view v-if="closedTip" class="closedTip">{{ closedTip }}</view>
       <view v-if="(view.active || r) && a.status !== 'cancelled'" class="joinCard fade-up">
         <text v-if="stageHint && !barNote" class="joinHint">{{ stageHint }}</text>
         <view class="steps">
@@ -476,28 +455,9 @@ onPullDownRefresh(pullRefresh)
           </view>
         </view>
         <view class="pair methodPair">
-          <text class="pk">现场核验</text>
+          <text class="pk">签到方式</text>
           <view class="pvWrap">
             <text class="pv">{{ method === 'qr' ? '动态二维码' : '6 位现场码' }}</text>
-          </view>
-        </view>
-        <view class="pair geoPair" role="button" tabindex="0" @tap="fences.length ? go('fence-map', a.id) : geoHelp()">
-          <text class="pk">核验地点</text>
-          <view class="pvWrap">
-            <view class="geoLineHead">
-              <view class="geoAim"><view class="geoAimDot"></view></view>
-              <text class="pv">{{ geoSummary }}</text>
-              <UniIcons type="right" size="11" color="#67716d" />
-            </view>
-            <view v-if="fences.length > 1" class="fenceChips">
-              <text v-for="f in fences" :key="f.id" class="fenceChip">{{ f.name }} · {{ f.radius_m }} 米内</text>
-            </view>
-          </view>
-        </view>
-        <view class="pair">
-          <text class="pk">认定规则</text>
-          <view class="pvWrap">
-            <text class="pv">满 {{ target }} 分钟可认 {{ (Number(state?.rule?.credit_hundredths || 0) / 100).toFixed(2) }} 学分</text>
           </view>
         </view>
       </view>
@@ -537,8 +497,7 @@ onPullDownRefresh(pullRefresh)
             <UniIcons type="compose" color="#ffffff" size="20" />输入现场码
           </button>
         </template>
-        <view v-else class="bar-note">
-          <UniIcons :type="noteWarn ? 'info' : 'checkbox-filled'" size="17" :color="noteWarn ? '#94522A' : '#0f5d46'" />
+        <view v-else class="bar-note calmNote">
           <text>{{ barNote }}</text>
         </view>
       </view>
@@ -575,7 +534,7 @@ onPullDownRefresh(pullRefresh)
 }
 .orgLine { margin-top: 6px; font-size: 13px; color: var(--muted); line-height: 1.45; }
 .audRow { margin-top: 8px; }
-.audBadge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: #0f5d46; background: #eaf4f0; border: 0.5px solid #c3ddd3; }
+.audBadge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 560; color: #1c1c1e; background: #f2f7f5; border: 1px solid #bfd8ce; }
 .facts {
   display: flex; flex-direction: column; margin-top: 16px; padding: 2px 15px;
   background: #ffffff; border: 1px solid var(--line); border-radius: 16px;
@@ -587,9 +546,9 @@ onPullDownRefresh(pullRefresh)
 .signupText { font-weight: 620; font-size: 14.5px; line-height: 1.5; }
 .signupCol { display: flex; flex-direction: column; gap: 1px; }
 .signupHint { font-size: 12px; line-height: 1.45; color: var(--muted); }
-.signupHint.hot { color: var(--blue); font-weight: 650; }
+.signupHint.hot { color: var(--ink); font-weight: 580; }
 .fenceLinkRow:active { opacity: 0.72; }
-.fenceLinkHint { color: #0f5d46; font-weight: 600; }
+.fenceLinkHint { color: var(--muted); font-weight: 550; }
 .fenceFacts { display: flex; flex-direction: column; gap: 2px; }
 .fenceFact { display: block; font-size: 14.5px; font-weight: 620; line-height: 1.5; color: var(--ink); }
 .deadlineClock {
@@ -602,15 +561,15 @@ onPullDownRefresh(pullRefresh)
 }
 .dateGroup { display: flex; flex-wrap: wrap; column-gap: 9px; font-weight: 620; }
 .factHint { white-space: nowrap; color: var(--muted); font-size: 13px; }
-.factHint.slots { color: var(--blue); font-weight: 650; }
+.factHint.slots { color: var(--ink); font-weight: 600; }
 
 .noticeBlock { margin: 0 0 12px; }
-.noticeBlock .link { flex: none; color: inherit; }
-.leaderNotice { color: #08644d; }
+.noticeBlock .link { flex: none; color: var(--muted); font-weight: 580; }
+.leaderNotice { color: var(--ink); }
 .closedTip { margin: 4px 2px 0; font-size: 12px; color: var(--muted); text-align: center; }
 
 .joinCard { padding: 16px 12px 15px; border-radius: 16px; background: #ffffff; border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(16, 41, 33, 0.03); margin: 0 0 12px; }
-.joinHint { display: block; text-align: center; font-size: 13.5px; color: #0f5d46; font-weight: 620; margin-bottom: 14px; line-height: 1.4; }
+.joinHint { display: block; text-align: center; font-size: 13px; color: var(--ink-2); font-weight: 560; margin-bottom: 14px; line-height: 1.4; }
 .steps { display: flex; margin: 0; }
 .step { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 7px; }
 .step:not(:first-child)::before {
@@ -643,7 +602,7 @@ onPullDownRefresh(pullRefresh)
 .stepNow { width: 8px; height: 8px; border-radius: 50%; background: #0f5d46; }
 .stepLabel { font-size: 12px; font-weight: 550; color: var(--muted); line-height: 1.3; }
 .step.done .stepLabel, .step.now .stepLabel { color: var(--ink); font-weight: 650; }
-.step.miss .stepLabel { color: #92400e; font-weight: 600; }
+.step.miss .stepLabel { color: var(--ink); font-weight: 600; }
 
 /* 独立信息板块：白色圆角卡片 + 图标标题，避免与正文混在一起 */
 .infoBlock {
@@ -662,8 +621,8 @@ onPullDownRefresh(pullRefresh)
 .timeCard .infoHead + .pair { border-top: none; }
 .pk { width: 64px; flex-shrink: 0; font-size: 12.5px; font-weight: 620; color: var(--muted); line-height: 1.65; }
 .pvWrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.pv { flex: 1; min-width: 0; font-size: 14px; font-weight: 640; color: var(--ink); line-height: 1.55; overflow-wrap: anywhere; }
-.pv.miss { color: var(--red); font-weight: 700; }
+.pv { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.55; overflow-wrap: anywhere; }
+.pv.miss { color: var(--ink); font-weight: 650; }
 .ps { font-size: 12.5px; color: var(--muted); line-height: 1.5; margin-top: 2px; }
 .geoLineHead { display: flex; align-items: center; gap: 7px; }
 .geoPair:active { opacity: 0.78; }
@@ -688,7 +647,8 @@ onPullDownRefresh(pullRefresh)
 .detailEmpty { margin-top: 14vh; }
 
 .actionbar .side-btn { width: auto; flex: 0 0 auto; }
-.bar-note.pendingNote { color: var(--amber); font-weight: 650; font-size: 14px; gap: 6px; white-space: nowrap; }
+.bar-note.calmNote { justify-content: center; width: 100%; color: var(--muted); font-size: 14px; font-weight: 560; }
+.bar-note.pendingNote { color: var(--ink); font-weight: 600; font-size: 14px; gap: 6px; white-space: nowrap; }
 .actionbar-inner .btn.enrollBtn {
   flex: 0 0 55%; max-width: 235px; height: 46px; margin: 0; padding: 0 12px; border-radius: 99px;
   color: var(--control-text); background: var(--control-fill); box-shadow: var(--control-edge);

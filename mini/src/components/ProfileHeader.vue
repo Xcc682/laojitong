@@ -101,12 +101,12 @@ watch(()=>me.value.minutes, (next, prev)=>{
 .termPick.clickable{padding:3px 9px;margin:-3px 0 -3px -9px;border-radius:999px;background:#f1f0ea}
 .termPick.clickable:active{opacity:.72;transform:scale(.96)}
 .termText{color:#4b5563;font-weight:600;font-size:12.5px;white-space:nowrap}
-.termBack{font-size:12px;font-weight:620;color:#0f5d46;white-space:nowrap}
+.termBack{font-size:12px;font-weight:580;color:var(--ink);white-space:nowrap}
 .statRow{margin:14px 0 16px;gap:8px}
 .summaryCaption,.metric{font-size:13.5px;color:var(--muted)}
 .metric{align-items:baseline;gap:5px}
 .summaryMinutes{font-size:40px;line-height:1.22;letter-spacing:-1.2px;color:var(--ink);font-weight:750}
-.remaining{font-size:13px;color:#0f5d46;font-weight:600}
+.remaining{font-size:13px;color:var(--ink-2);font-weight:560}
 .progressDial,.dialFace{display:flex;align-items:center;justify-content:center;border-radius:50%;flex-shrink:0}
 .progressDial{height:84px;width:84px;background:#eceef0}
 .dialFace{background:var(--paper);width:70px;height:70px;font-size:21px;font-weight:700;color:#111827}
@@ -118,10 +118,10 @@ watch(()=>me.value.minutes, (next, prev)=>{
 .rankCell.withSep::before{content:'';position:absolute;left:0;top:4px;bottom:4px;width:1px;background:#e6e5de}
 .rankNumRow{display:flex;align-items:baseline;gap:2px;line-height:1.15}
 .rankHash{font-size:10.5px;color:var(--muted);font-weight:520}
-.rankVal{font-size:19px;font-weight:780;color:#102921;letter-spacing:-0.4px}
-.rankVal.podium{color:#b86650}
+.rankVal{font-size:19px;font-weight:760;color:#111827;letter-spacing:-0.4px}
+.rankVal.podium{color:#111827}
 .rankLbl{font-size:10.5px;color:#6b7280;line-height:1.35;white-space:nowrap}
-.pendingLink{margin-top:10px;min-height:48px;border-radius:12px;padding:11px 14px;gap:6px;background:#fef5e7;border:1px solid #f5dfc0;font-size:13.5px;color:#92400e}
+.pendingLink{margin-top:10px;min-height:48px;border-radius:12px;padding:11px 14px;gap:6px;background:#fdf6ec;border:1px solid #e6cba1;font-size:13.5px;color:#1c1c1e}
 @media(max-width:355px){.idRow{gap:9px}.idAvatar{width:49px;height:49px}.idMeta,.idLink{font-size:12px}.termSummary.card{padding:16px 15px 0}.progressDial{width:78px;height:78px}.dialFace{width:64px;height:64px;font-size:21px}.summaryMinutes{font-size:35px}}
 .progressDial{animation:dialIn .46s cubic-bezier(.22,1,.36,1)}
 @keyframes dialIn {from{opacity:.5;transform:scale(.86) rotate(-18deg)}to{opacity:1;transform:none}}
