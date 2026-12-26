@@ -47,6 +47,7 @@ func TestChainBrowser(t *testing.T) {
 
 	cmd := exec.Command("node", "../../../qa/chain.mjs")
 	cmd.Env = append(os.Environ(), "QA_HOST="+e.login("host"), "QA_EXTRA="+e.login("s06"), "QA_FID="+fid, "QA_FREE="+e.login("c08"), "QA_STU2="+e.login("stu2"), "QA_PHOTO="+photo, "QA_RID="+str(rec["id"]), "QA_TID="+tid, "QA_URL="+e.srv.URL, "QA_ADMIN="+a, "QA_STUDENT="+s, "QA_LEAD="+l, "QA_AID="+id)
+	cmd.Env = append(cmd.Env, "QA_MISSING_OUT="+e.login("c28"))
 	out, err := cmd.CombinedOutput()
 	t.Log(string(out))
 	if err != nil {

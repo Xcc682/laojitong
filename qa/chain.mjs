@@ -139,7 +139,7 @@ try {
         (await p.locator('.histTab.on').innerText()).includes('已完成'),
         'tab',
       )
-      check(!(await txt(p)).includes('480 分钟'), 'old record')
+      check(!(await txt(p)).includes('社区公益劳动（上学期）'), 'old record')
     }),
     run('student evidence', async () => {
       const p = await mini(
@@ -195,7 +195,10 @@ try {
     }),
     run('history', async () => {
       const p = await mini('history?id=all', process.env.QA_LEAD)
-      await p.locator('.hRow').filter({ hasText: '480' }).first().click()
+      const old = p.locator('.hRow').filter({ hasText: '社区公益劳动（上学期）' })
+      const status = await old.innerText()
+      check(status.includes('已完成') && !status.includes('480 分钟'), status)
+      await old.click()
       await p.locator('.recHead').waitFor()
       const c = await txt(p)
       check(
@@ -205,8 +208,59 @@ try {
     }),
     run('hours', async () => {
       const p = await mini('hours', process.env.QA_LEAD)
+      await p.locator('.hoursEmpty').waitFor()
+      const total = p.locator('.hoursDigits')
+      const scoped = p.locator('.scopeDigits')
+      check(await total.innerText() === '8' && await scoped.innerText() === '0', await txt(p))
+      await p.locator('.hoursScope').click()
+      await p.locator('.optRow:not(.on)').filter({ hasText: '学年' }).first().click()
+      await p.locator('.billRow').waitFor()
+      check(await total.innerText() === '8' && await scoped.innerText() === '8', await txt(p))
       await p.locator('.billRow').filter({ hasText: '480' }).first().click()
       await p.locator('.recHead').waitFor()
+      check((await txt(p)).includes('480') && !(await txt(p)).includes('申请更正'), '往期详情')
+    }),
+    run('home and effective hours', async () => {
+      const p = await mini('home')
+      await p.locator('.heroDigits').waitFor()
+      check(!(await txt(p)).includes('查看记录'), '首页仍有查看记录')
+      await p.locator('.heroDigits').click()
+      check(await p.locator('.heroDigits').isVisible(), '首页时长误触跳转')
+      await p.locator('.dockItem').last().click()
+      await p.getByText('参加历史', { exact: true }).waitFor()
+      await p.getByText('学时明细', { exact: true }).click()
+      await p.locator('.billRow').first().waitFor()
+      const values = await p.locator('.billVal').allInnerTexts()
+      check(values.sort().join() === '+102,+120', values.join())
+      check(await p.locator('.scopeDigits').innerText() === '3.7', await txt(p))
+      check((await p.locator('.billSub').innerText()).includes('222'), '明细合计')
+      await p.locator('.hoursScope').click()
+      await p.locator('.optRow').filter({ hasText: '全部学期' }).click()
+      await p.locator('.hoursPicker').filter({ hasText: '全部学期' }).waitFor()
+      check(await p.locator('.billRow').count() === 2, '未入账活动混入明细')
+    }),
+    run('missing checkout belongs in history', async () => {
+      const p = await mini('hours', process.env.QA_MISSING_OUT)
+      await p.locator('.hoursEmpty').waitFor()
+      check(await p.locator('.billRow').count() === 0, '缺签退进入已计入明细')
+      await p.goto(base + '/h5/#/pages/history?id=todo')
+      await p.locator('.hRow').filter({ hasText: '未签退' }).click()
+      await p.getByText('申请补签', { exact: true }).last().click()
+      await p.getByText('提交补签申请', { exact: true }).waitFor()
+    }),
+    run('effective decision during correction', async () => {
+      const p = await page(process.env.QA_STUDENT)
+      await p.route('**/api/v1/my-history*', route => route.fulfill({ json: {
+        terms: [{ id: 'cur', name: '2026-2027 学年第一学期', is_current: true }],
+        items: ['submitted', 'exception', 'returned', 'rejected', 'ready', 'approved', 'verified'].map((record_status, i) => ({
+          term_id: 'cur', record_id: 'r' + i, title: '活动' + i, record_status,
+          has_effective: i === 0, minutes: 90,
+        })),
+      } }))
+      await p.goto(base + '/h5/#/pages/hours')
+      await p.locator('.billName').first().waitFor()
+      check((await p.locator('.billName').allInnerTexts()).join() === '活动0', await txt(p))
+      check(await p.locator('.hoursDigits').innerText() === '1.5', '更正待审保留原时长')
     }),
     run('approved', async () => {
       const p = await mini('record?id=' + process.env.QA_RID)

@@ -376,7 +376,7 @@ function clearSearch() {
           </button>
         </view>
 
-        <view class="heroOpen" role="button" tabindex="0" @tap="switchTo(true)">
+        <view class="heroOpen">
           <view class="heroEyebrow" :class="{ past: isPastTerm, clickable: canSwitchTerm }" @tap.stop="canSwitchTerm && (termSheet = true)">
             <view class="heroDot" aria-hidden="true"></view>
             <text class="heroTerm">{{ (isPastTerm ? '往期 · ' : '') + termLabel(db.term) }}</text>
@@ -396,7 +396,6 @@ function clearSearch() {
           <view class="heroFoot">
             <text class="heroState">{{ stateText }}</text>
             <text v-if="isPastTerm" class="heroGoalPill" @tap.stop="selectTerm('')">返回当前学期</text>
-            <text v-else class="heroGoalPill">查看记录 ›</text>
           </view>
         </view>
       </view>
@@ -534,7 +533,7 @@ function clearSearch() {
             <UniIcons type="right" size="14" color="#9ca3af" />
           </view>
           <text class="hubTitle">参加历史</text>
-          <text class="hubSub">全部学期活动与考勤</text>
+          <text class="hubSub">报名进度与补签</text>
         </view>
         <view class="card item hubCard" role="button" tabindex="0" hover-class="tapHighlight" :hover-start-time="0" @tap="go('hours')">
           <view class="hubHead">
@@ -542,7 +541,7 @@ function clearSearch() {
             <UniIcons type="right" size="14" color="#9ca3af" />
           </view>
           <text class="hubTitle">学时明细</text>
-          <text class="hubSub">认定时长与流水账单</text>
+          <text class="hubSub">已计入时长流水</text>
         </view>
       </view>
       <view v-if="isPastTerm && !statTodo && !statPending && !statEnrolled && !statApproved" class="pastTermNotice fade-up" role="button" tabindex="0" @tap="selectTerm('')">
@@ -1356,7 +1355,7 @@ function clearSearch() {
 }
 .card.hubCard {
   margin-top: 0;
-  padding: 15px 14px 14px;
+  padding: 14px 14px 13px;
   border-radius: 16px;
   display: flex;
   flex-direction: column;
@@ -1378,8 +1377,13 @@ function clearSearch() {
 }
 .hubIc.pine { background: #edf5f2; }
 .hubIc.terra { background: #faeee9; }
-.hubTitle { font-size: 15.5px; font-weight: 700; color: #102921; line-height: 1.3; }
+.hubTitle { font-size: 15px; font-weight: 680; color: #102921; line-height: 1.3; }
 .hubSub { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+@media (max-width: 355px) {
+  .card.hubCard { padding: 12px 11px; }
+  .hubIc { width: 30px; height: 30px; }
+  .hubTitle { font-size: 14px; }
+}
 .pastTermNotice {
   display: flex;
   align-items: center;

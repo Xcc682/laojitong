@@ -31,7 +31,6 @@ const loading = ref(true)
 const err = ref('')
 const items = ref([])
 const terms = ref([])
-const approvedCount = ref(0)
 
 const termOptions = computed(() => [
   { value: '', label: '全部学期', hint: '按学期分组展示全部记录' },
@@ -54,22 +53,20 @@ function classify(it) {
   const es = it.enrollment_state
   const as = it.activity_status
   if (rs === 'approved') {
-    const span = it.in_at && it.out_at
-      ? `${fmt(it.in_at, 'HH:mm')}–${fmt(it.out_at, 'HH:mm')} · 已计入`
-      : '已计入'
-    return { pill: '+' + (it.minutes || 0) + ' 分钟', tone: 'pine', note: span }
+    const note = it.in_at && it.out_at
+      ? `签到 ${fmt(it.in_at, 'HH:mm')} · 签退 ${fmt(it.out_at, 'HH:mm')}`
+      : '考勤已核实'
+    return { pill: '已完成', tone: 'pine', note }
   }
   if (rs === 'returned' || rs === 'exception') {
     const miss = !it.in_at ? '未签到' : !it.out_at ? '未签退' : rs === 'returned' ? '需补充' : '异常'
-    const note = !it.in_at
-      ? '点击申请补签'
-      : !it.out_at
-        ? `签到 ${fmt(it.in_at, 'HH:mm')} · 点击申请补签`
-        : '点击补充材料'
+    const current = terms.value.some(t => t.id === it.term_id && t.is_current)
+    const note = !current ? '往期归档' : rs === 'returned' ? '补充材料'
+      : !it.in_at ? '申请补签' : !it.out_at ? `签到 ${fmt(it.in_at, 'HH:mm')} · 申请补签` : '申请更正'
     return { pill: miss, tone: !it.in_at ? 'red' : 'amber', note, warn: true }
   }
   if (rs === 'submitted' || rs === 'verified' || rs === 'ready') {
-    const note = it.has_effective ? '当前有效 ' + it.minutes + ' 分钟' : it.in_at
+    const note = it.has_effective ? '更正申请' : it.in_at
       ? `签到 ${fmt(it.in_at, 'HH:mm')}${it.out_at ? ' · 已签退' : ' · 未签退'}`
       : '补签申请已提交'
     return { pill: recStatusLabel[rs] || '审核中', tone: 'amber', note }
@@ -91,7 +88,7 @@ function classify(it) {
       return {
         pill: it.out_at ? '已签退' : '去签退',
         tone: 'pine',
-        note: it.out_at ? '签退完成 · 待确认时长' : `签到 ${fmt(it.in_at, 'HH:mm')} · 待签退`,
+        note: it.out_at ? '签退完成 · 待结场' : `签到 ${fmt(it.in_at, 'HH:mm')} · 待签退`,
         live: !it.out_at,
       }
     }
@@ -170,7 +167,6 @@ async function load() {
     if (current !== epoch) return
     items.value = Array.isArray(res.items) ? res.items : []
     terms.value = Array.isArray(res.terms) ? res.terms : []
-    approvedCount.value = items.value.filter(it => it.record_status === 'approved').length
   } catch (e) {
     if (current !== epoch) return
     err.value = e.message || '加载失败，请重试'
@@ -215,7 +211,7 @@ onPullDownRefresh(() => finishPullRefresh(load))
 <template>
   <view class="wrap histPage">
     <view class="histBar">
-      <text class="histMeta num">共 {{ items.length }} 项 · 已通过 {{ approvedCount }} 场</text>
+      <text class="histMeta num">共 {{ filtered.length }} 项</text>
       <view class="termPill" role="button" tabindex="0" @tap="termSheet = true">
         <UniIcons type="calendar" size="12" color="#0f5d46" />
         <text>{{ activeTermLabel }}</text>
@@ -289,7 +285,6 @@ onPullDownRefresh(() => finishPullRefresh(load))
   <OptionSheet
     :open="termSheet"
     title="筛选学期"
-    subtitle="查看当前或往期归档的活动记录"
     :options="termOptions"
     :value="termId"
     @select="selectTermFilter"
@@ -318,11 +313,11 @@ onPullDownRefresh(() => finishPullRefresh(load))
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 30px;
-  padding: 0 11px;
+  height: 29px;
+  padding: 0 10px;
   border-radius: 999px;
-  background: #ffffff;
-  border: 0.5px solid rgba(16, 41, 33, 0.1);
+  background: rgba(255, 255, 255, 0.92);
+  border: 0.5px solid rgba(15, 93, 70, 0.14);
   font-size: 12px;
   font-weight: 600;
   color: #102921;
@@ -335,8 +330,8 @@ onPullDownRefresh(() => finishPullRefresh(load))
   position: relative;
   display: flex;
   padding: 3px;
-  border-radius: 11px;
-  background: #ebeae4;
+  border-radius: 12px;
+  background: #ecebe4;
   margin-bottom: 14px;
 }
 .histTrack {
@@ -350,7 +345,7 @@ onPullDownRefresh(() => finishPullRefresh(load))
 .histLens {
   width: 20%;
   height: 100%;
-  border-radius: 8px;
+  border-radius: 9px;
   background: #ffffff;
   box-shadow: 0 1px 3px rgba(16, 41, 33, 0.08);
   transition: transform 260ms cubic-bezier(0.28, 1.12, 0.36, 1);
@@ -360,22 +355,25 @@ onPullDownRefresh(() => finishPullRefresh(load))
   flex: 1;
   min-width: 0;
   height: 32px;
+  padding: 0 2px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  font-size: 12.5px;
-  color: #4b5563;
-  font-weight: 520;
+  gap: 3px;
+  font-size: 12px;
+  color: #53605a;
+  font-weight: 540;
+  white-space: nowrap;
 }
 .histTab.on {
   color: #102921;
   font-weight: 680;
 }
 .histTabNum {
-  font-size: 10.5px;
+  font-size: 10px;
   color: #b86650;
   font-weight: 700;
+  line-height: 1;
 }
 .histLoader {
   padding: 64px 0;
@@ -442,29 +440,31 @@ onPullDownRefresh(() => finishPullRefresh(load))
 }
 .hTop {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
 }
 .hTitle {
   flex: 1;
   min-width: 0;
-  font-size: 15px;
-  font-weight: 680;
+  font-size: 14.5px;
+  font-weight: 660;
   color: #102921;
-  line-height: 1.3;
+  line-height: 1.35;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .hPill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 9px;
+  margin-top: 1px;
+  padding: 3px 8px;
   border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 680;
+  font-size: 11px;
+  font-weight: 650;
   line-height: 1.15;
   flex-shrink: 0;
   white-space: nowrap;
@@ -480,8 +480,8 @@ onPullDownRefresh(() => finishPullRefresh(load))
   color: #0f5d46;
 }
 .hp-amber {
-  background: #fef5e7;
-  color: #92400e;
+  background: #fdf3e7;
+  color: #9f4e39;
 }
 .hp-red {
   background: #fdeeee;
@@ -509,8 +509,8 @@ onPullDownRefresh(() => finishPullRefresh(load))
   text-overflow: ellipsis;
 }
 .hNote.warn {
-  color: #9a5b13;
-  font-weight: 540;
+  color: #9f4e39;
+  font-weight: 560;
 }
 .histEmpty {
   padding: 56px 16px;
@@ -518,6 +518,14 @@ onPullDownRefresh(() => finishPullRefresh(load))
 .histEmptySub {
   font-size: 12.5px;
   color: var(--muted);
+}
+@media (max-width: 360px) {
+  .card.groupList { padding: 0 10px; }
+  .hRow { gap: 9px; }
+  .hCover { width: 48px; height: 48px; }
+  .hTop { gap: 4px; }
+  .hTitle { font-size: 14px; }
+  .hPill { padding: 3px 7px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .histLens { transition: none; }
