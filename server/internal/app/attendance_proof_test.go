@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
 	"golang.org/x/crypto/nacl/box"
 	"testing"
 	"time"
@@ -40,6 +41,16 @@ func TestAttendanceProof(t *testing.T) {
 	bad := pack()
 	// 过渡期旧会话可以继续使用，已协商的会话不能降级。
 	e.fail("POST", path, stu, plain, 409, "PUNCH_UPDATE_REQUIRED", noGeo(), device)
+	// 带 X-Student-Client 的新客户端会话即使在过渡期也不能跳过挑战直接明文提交。
+	newClient := func(r *http.Request) { r.Header.Set("X-Student-Client", "mini") }
+	miniTok := str(e.req(http.MethodPost, "/sessions", "", chainData{"account": "s02", "password": "demo123"}, newClient).Body["token"])
+	e.fail("POST", direct, miniTok, plain, 409, "PUNCH_UPDATE_REQUIRED", device)
+	// 未协商挑战的旧客户端会话在过渡期仍可使用明文提交（这里被未报名权限拦截，说明已越过密封校验）。
+	legacyTok := e.login("s02")
+	legacyResp := e.req(http.MethodPost, direct, legacyTok, plain, device)
+	if legacyResp.Status == 200 || str(legacyResp.Body["code"]) == "PUNCH_UPDATE_REQUIRED" || str(legacyResp.Body["code"]) == "PUNCH_INVALID" {
+		t.Fatalf("旧会话过渡期明文请求不应被密封校验拦截: %d %s", legacyResp.Status, string(legacyResp.Raw))
+	}
 	e.app.Cfg.LegacyAttendance = false
 	e.fail("POST", direct, e.login("s02"), plain, 409, "PUNCH_UPDATE_REQUIRED", device)
 	bad["sealed"] = "11" + str(bad["sealed"])[2:] + "00"

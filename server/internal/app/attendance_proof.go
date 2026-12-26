@@ -107,7 +107,8 @@ func (a *App) readPunch(w *writeCtx, in *attendanceInput) error {
 	}
 	prefix := a.Cfg.RedisPrefix + "punch:"
 	if fields["challenge"] == nil && fields["sealed"] == nil {
-		if a.Cfg.LegacyAttendance {
+		// 过渡期仅允许未升级旧客户端创建的会话（不带 X-Student-Client）。新客户端会话必须使用密封包，不能跳过挑战降级。
+		if a.Cfg.LegacyAttendance && currentUser(w.c).SessionClient == "" {
 			seen, err := a.RDB.Exists(w.ctx(), prefix+"sealed:"+punchSession(w.c)).Result()
 			if err != nil {
 				return errCodeService()
