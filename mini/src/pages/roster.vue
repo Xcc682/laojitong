@@ -20,13 +20,13 @@ const items = computed(() => data.value?.items || [])
 const sum = computed(() => data.value?.summary || { total: 0, checked_in: 0, not_checked_in: 0, checked_out: 0, not_checked_out: 0 })
 const act = computed(() => data.value?.activity || {})
 
-const tabs = computed(() => [
-  { key: 'all', label: '全部', n: sum.value.total },
-  { key: 'in', label: '已签到', n: sum.value.checked_in },
-  { key: 'no_in', label: '未签到', n: sum.value.not_checked_in },
-  { key: 'out', label: '已签退', n: sum.value.checked_out },
-  { key: 'no_out', label: '未签退', n: sum.value.not_checked_out },
-])
+const tabs = [
+  { key: 'all', label: '全部' },
+  { key: 'in', label: '已签到' },
+  { key: 'no_in', label: '未签到' },
+  { key: 'out', label: '已签退' },
+  { key: 'no_out', label: '未签退' },
+]
 
 const filtered = computed(() => {
   const kw = q.value.trim().toLowerCase()
@@ -101,15 +101,16 @@ onPullDownRefresh(() => finishPullRefresh(load))
     <view class="rosSearch">
       <UniIcons type="search" size="16" color="#9ca3af" />
       <input v-model="q" class="rosInput" placeholder="搜索姓名、学号或班级" placeholder-class="placeholder" />
+      <view v-if="q" class="rosClear" @tap="q = ''">
+        <UniIcons type="clear" size="16" color="#9ca3af" />
+      </view>
     </view>
 
-    <scroll-view scroll-x class="rosTabs" :show-scrollbar="false">
-      <view class="rosTabRow">
-        <view v-for="t in tabs" :key="t.key" class="rosTab" :class="{ on: filter === t.key }" @tap="filter = t.key">
-          <text>{{ t.label }} {{ t.n }}</text>
-        </view>
+    <view class="rosSeg">
+      <view v-for="t in tabs" :key="t.key" class="rosTab" :class="{ on: filter === t.key }" @tap="filter = t.key">
+        <text>{{ t.label }}</text>
       </view>
-    </scroll-view>
+    </view>
 
     <Sprout v-if="loading" />
     <view v-else-if="err" class="alert" @tap="load">{{ err }} · 重试</view>
@@ -149,13 +150,17 @@ onPullDownRefresh(() => finishPullRefresh(load))
 .rsVal { font-size: 19px; font-weight: 720; color: #18181b; line-height: 1.15; }
 .rsLbl { font-size: 11.5px; color: #71717a; }
 
-.rosSearch { display: flex; align-items: center; gap: 8px; height: 42px; margin-top: 10px; padding: 0 13px; border-radius: 12px; background: #ffffff; border: 1px solid #e9e9ed; }
-.rosInput { flex: 1; font-size: 13.5px; color: #18181b; }
+.rosSearch { display: flex; align-items: center; gap: 8px; height: 42px; margin-top: 10px; padding: 0 12px; border-radius: 12px; background: #ffffff; border: 1px solid #e5e5ea; }
+.rosSearch:focus-within { border-color: var(--control); box-shadow: 0 0 0 3px rgba(15, 93, 70, .1); }
+.rosSearch input,
+.rosInput { flex: 1; min-width: 0; height: 40px; padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; font-size: 14px; color: #18181b; }
+.rosSearch input:focus,
+.rosInput:focus { border: 0; background: transparent; box-shadow: none; }
+.rosClear { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex-shrink: 0; }
 
-.rosTabs { width: 100%; margin: 10px 0; white-space: nowrap; }
-.rosTabRow { display: inline-flex; gap: 7px; padding-bottom: 2px; }
-.rosTab { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 9px; background: #ffffff; border: 1px solid #e9e9ed; font-size: 12.5px; font-weight: 550; color: #52525b; }
-.rosTab.on { background: #262629; border-color: #262629; color: #ffffff; font-weight: 620; }
+.rosSeg { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; margin: 10px 0 11px; padding: 3px; border-radius: 12px; background: #ececef; }
+.rosTab { display: flex; align-items: center; justify-content: center; height: 32px; padding: 0 2px; border-radius: 9px; font-size: 12.5px; font-weight: 560; color: #52525b; white-space: nowrap; transition: background .16s ease, color .16s ease; }
+.rosTab.on { background: #ffffff; color: #18181b; font-weight: 660; box-shadow: 0 1px 3px rgba(24, 24, 27, .09); }
 
 .rosEmpty { margin-top: 24px; }
 .rosList { padding: 0 14px; border-radius: 18px; border: 1px solid #e9e9ed; box-shadow: 0 2px 8px rgba(24,24,27,.03); }
@@ -166,8 +171,8 @@ onPullDownRefresh(() => finishPullRefresh(load))
 .rosName { font-size: 14.5px; font-weight: 660; color: #18181b; line-height: 1.3; }
 .rosSub { font-size: 11.5px; color: #71717a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.rosBadges { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
-.rosTag { display: inline-flex; align-items: center; justify-content: center; height: 21px; padding: 0 7px; border-radius: 5px; border: 1px solid transparent; font-size: 11px; font-weight: 600; line-height: 1; }
+.rosBadges { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex-shrink: 0; }
+.rosTag { display: inline-flex; align-items: center; justify-content: center; min-width: 68px; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid transparent; font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; }
 .rosTag.ok { background: #ecfdf3; border-color: #bbf7d0; color: #166534; }
 .rosTag.done { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
 .rosTag.wait { background: #fef3c7; border-color: #fde68a; color: #92400e; }
