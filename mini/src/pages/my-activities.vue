@@ -4,9 +4,9 @@ import { onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import Sprout from '../components/Sprout.vue'
 import SvgIcon from '../components/SvgIcon.vue'
-import { db, request, finishPullRefresh, releasePullRefresh, resumePullRefresh, busy, go, title, when, placeOf, cover, termLabel } from '../service'
+import { db, request, finishPullRefresh, releasePullRefresh, resumePullRefresh, busy, go, title, placeOf, cover, fmt, minutes, termLabel } from '../service'
 
-const stages = { published: '待开始', in: '签到中', out: '签退中', closed: '已结束', cancelled: '已撤销' }
+const stages = { published: '待开始', in: '活动中', out: '活动中', closed: '已结束', cancelled: '已撤销' }
 const items = ref([])
 const ready = ref(false)
 const err = ref('')
@@ -20,14 +20,27 @@ const groups = computed(() => {
     { name: '历史带队', active: false, items: mine.filter((a) => ['closed', 'cancelled'].includes(a.status)) },
   ].filter((group) => group.items.length)
 })
-const pendingTotal = computed(() => items.value.filter((a) => a.status === 'published').reduce((n, a) => n + (Number(a.pending_count) || 0), 0))
+const isCurrentTerm = (a) => !currentTermId.value || a.term_id === currentTermId.value
+const capPct = (a) => Math.min(100, Math.round((100 * (a.count || 0)) / Math.max(1, a.capacity || 1)))
+function stageTone(a) {
+  if (a.status === 'in' || a.status === 'out') return 'live'
+  if (a.status === 'published') return 'wait'
+  return 'gray'
+}
+function timeRange(a) {
+  if (!a?.start_at) return '—'
+  const sameDay = a.end_at && fmt(a.start_at, 'YYYY-MM-DD') === fmt(a.end_at, 'YYYY-MM-DD')
+  if (!a.end_at) return fmt(a.start_at, 'MM.DD HH:mm')
+  return sameDay
+    ? `${fmt(a.start_at, 'MM.DD HH:mm')} — ${fmt(a.end_at, 'HH:mm')}`
+    : `${fmt(a.start_at, 'MM.DD HH:mm')} — ${fmt(a.end_at, 'MM.DD HH:mm')}`
+}
 function openReview(a) { go('review-applications', a.id) }
 function openCases(a) { go('review-cases', a.id) }
 function openCard(group, a) {
   if (group.active) go('field', a.id)
   else go('detail', a.id, '', a.term_id || '')
 }
-const isCurrentTerm = (a) => !currentTermId.value || a.term_id === currentTermId.value
 
 let epoch = 0
 async function loadLed() {
@@ -60,54 +73,113 @@ onPullDownRefresh(() => finishPullRefresh(loadLed))
 </script>
 
 <template>
-  <view class="wrap assignedPage">
+  <view class="wrap ledPage">
     <view v-if="err" class="alert" role="button" @tap="loadLed">{{ err }} · 重试</view>
     <Sprout v-else-if="!ready" />
     <view v-else-if="!groups.length" class="empty">
       <view class="em-icon"><UniIcons type="calendar" size="26" color="#47655b" /></view>
       <text class="em-title">暂无带队活动</text>
-      <text class="assignedEmptySub">被指派为活动带队人后，相关活动会显示在这里</text>
     </view>
-    <view v-for="group in groups" :key="group.name" class="assignedGroup">
+
+    <view v-for="group in groups" :key="group.name" class="ledGroup">
       <view class="heading">
         <text class="title">{{ group.name }}</text>
-        <text class="count">{{ group.items.length }} 场<template v-if="group.name === '待开始' && pendingTotal"> · 待审核 {{ pendingTotal }}</template></text>
+        <text class="count">{{ group.items.length }} 场</text>
       </view>
-      <view v-for="a in group.items" :key="a.id" class="card assignedCard fade-up" role="button" tabindex="0"
-        hover-class="tapHighlight" :hover-start-time="0" @tap="openCard(group, a)">
-        <view class="assignedMain">
-          <image :src="cover(a)" mode="aspectFill" class="assignedCover" />
-          <view class="grow">
-            <text class="assignedTitle">{{ title(a) }}</text>
-            <view class="assignedMeta"><SvgIcon name="clock" size="13" color="#71717a" />{{ when(a) }}</view>
-            <view class="assignedMeta"><SvgIcon name="location" size="13" color="#71717a" />{{ placeOf(a) }}</view>
-            <text v-if="!group.active && a.term_name" class="assignedTerm">{{ termLabel({ name: a.term_name }) }}</text>
+
+      <view
+        v-for="a in group.items"
+        :key="a.id"
+        class="card ledCard fade-up"
+        role="button"
+        tabindex="0"
+        hover-class="tapHighlight"
+        :hover-start-time="0"
+        @tap="openCard(group, a)"
+      >
+        <view class="ledTop">
+          <view class="ledTile">
+            <image :src="cover(a)" mode="aspectFill" class="ledCover" />
+          </view>
+          <view class="ledInfo">
+            <text class="ledTitle">{{ title(a) }}</text>
+            <view class="ledTags">
+              <view class="ledChip pts num"><text>{{ minutes(a) }} 分钟</text></view>
+              <view class="ledChip" :class="'st-' + stageTone(a)"><text>{{ stages[a.status] }}</text></view>
+            </view>
+            <view class="ledLoc">
+              <SvgIcon name="location" size="13" color="#8b8b95" />
+              <text class="ellipsis">{{ placeOf(a) }}</text>
+            </view>
           </view>
         </view>
-        <view class="assignedFoot">
-          <text class="pill" :class="group.active ? (a.status === 'published' ? 'amber' : 'green') : 'gray'">{{ stages[a.status] }}</text>
-          <text class="grow assignedStat" v-if="a.status === 'published'">已通过 {{ a.count }} / {{ a.capacity }} · 待审核 {{ a.pending_count || 0 }}</text>
-          <text class="grow assignedStat" v-else-if="a.status === 'in'">{{ (a.arrived || 0) + '/' + a.count + ' 人签到' }}</text>
-          <text class="grow assignedStat" v-else-if="a.status === 'out'">{{ (a.departed || 0) + '/' + (a.arrived || 0) + ' 人签退' }}</text>
-          <text class="grow assignedStat" v-else>已通过 {{ a.count }} / {{ a.capacity }}</text>
-          <view class="assignedActBtn" :class="group.active ? 'lead' : 'muted'">
-            <text>{{ group.active ? '现场管理' : '活动详情' }}</text>
-            <UniIcons type="right" size="12" :color="group.active ? '#ffffff' : '#4b5563'" />
+
+        <view class="ledMeta">
+          <view class="ledMetaRow">
+            <SvgIcon name="calendar" size="13" color="#a1a1aa" />
+            <text class="ledMetaKey">活动时间</text>
+            <text class="ledMetaVal num">{{ timeRange(a) }}</text>
+          </view>
+          <view v-if="!group.active && a.term_name" class="ledMetaRow">
+            <SvgIcon name="clock" size="13" color="#a1a1aa" />
+            <text class="ledMetaKey">所属学期</text>
+            <text class="ledMetaVal">{{ termLabel({ name: a.term_name }) }}</text>
           </view>
         </view>
-        <view v-if="a.status === 'published' || (a.status === 'closed' && isCurrentTerm(a))" class="reviewRow">
-          <button v-if="a.status === 'published'" role="button" tabindex="0" class="reviewBtn" hover-class="reviewBtnTap" :hover-start-time="0"
-            @tap.stop="openReview(a)">
-            <UniIcons type="notification" size="14" color="#0f5d46" />
-            <text>报名审核</text>
-            <text v-if="a.pending_count" class="reviewBadge num">{{ a.pending_count }}</text>
-          </button>
-          <button v-if="a.status === 'closed' && isCurrentTerm(a)" role="button" tabindex="0" class="reviewBtn" hover-class="reviewBtnTap" :hover-start-time="0"
-            @tap.stop="openCases(a)">
-            <UniIcons type="compose" size="14" color="#0f5d46" />
-            <text>补签核实</text>
-            <text v-if="a.pending_cases" class="reviewBadge num">{{ a.pending_cases }}</text>
-          </button>
+
+        <view class="ledFoot">
+          <view class="ledSeats">
+            <view class="ledSeatNums num">
+              <template v-if="a.status === 'in'">
+                <text class="cur">{{ a.arrived || 0 }}</text><text class="max"> / {{ a.count }} 已签</text>
+              </template>
+              <template v-else-if="a.status === 'out'">
+                <text class="cur">{{ a.departed || 0 }}</text><text class="max"> / {{ a.arrived || 0 }} 已退</text>
+              </template>
+              <template v-else>
+                <text class="cur">{{ a.count }}</text><text class="max"> / {{ a.capacity }} 人</text>
+              </template>
+            </view>
+            <view v-if="a.status === 'published' || a.status === 'closed'" class="ledBar">
+              <view class="ledBarFill" :style="{ width: capPct(a) + '%' }"></view>
+            </view>
+          </view>
+
+          <view class="ledActs">
+            <button
+              v-if="a.status === 'published'"
+              role="button"
+              tabindex="0"
+              class="ledBtn"
+              :class="a.pending_count ? 'amber' : 'outline'"
+              @tap.stop="openReview(a)"
+            >
+              <text>报名审核</text>
+            </button>
+            <button
+              v-if="a.status === 'in' || a.status === 'out' || a.status === 'closed'"
+              role="button"
+              tabindex="0"
+              class="ledBtn outline"
+              @tap.stop="go('roster', a.id)"
+            >
+              <text>名单</text>
+            </button>
+            <button
+              v-if="a.status === 'closed' && isCurrentTerm(a)"
+              role="button"
+              tabindex="0"
+              class="ledBtn"
+              :class="a.pending_cases ? 'amber' : 'outline'"
+              @tap.stop="openCases(a)"
+            >
+              <text>补签核实</text>
+            </button>
+            <view class="ledBtn" :class="group.active ? 'lead' : 'muted'">
+              <text>{{ group.active ? '现场管理' : '详情' }}</text>
+              <UniIcons type="right" size="12" :color="group.active ? '#ffffff' : '#4b5563'" />
+            </view>
+          </view>
         </view>
       </view>
     </view>
@@ -115,35 +187,47 @@ onPullDownRefresh(() => finishPullRefresh(loadLed))
 </template>
 
 <style>
-.assignedPage .empty {min-height:65vh}
-.assignedEmptySub {margin-top:4px;font-size:12.5px;color:var(--muted);text-align:center}
-.assignedGroup + .assignedGroup {margin-top:24px}
-.assignedCard {padding:15px}
-.assignedMain,.assignedMeta,.assignedFoot {display:flex;align-items:center}
-.assignedMain {gap:13px}
-.assignedCover {width:74px;height:80px;border-radius:13px;flex-shrink:0}
-.assignedTitle {display:block;font-size:16px;font-weight:680;line-height:1.4}
-.assignedMeta {gap:5px;margin-top:5px;font-size:12px;color:#52645e}
-.assignedTerm {display:inline-block;margin-top:5px;font-size:11px;color:#7c8680}
-.assignedFoot {border-top:1px solid #e5eeeb;margin-top:13px;padding-top:12px;font-size:12px;color:var(--muted);gap:5px}
-.assignedStat {min-width:0;font-size:12.5px;color:var(--ink-2);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.assignedActBtn {
-  display: inline-flex; align-items: center; gap: 3px; height: 32px; padding: 0 11px;
-  border-radius: 9px; border: 1px solid transparent; font-size: 12px; font-weight: 600; flex: none;
+.ledPage { padding-bottom: 44px; }
+.ledPage .empty { min-height: 62vh; }
+.ledGroup + .ledGroup { margin-top: 20px; }
+.ledCard { padding: 15px 15px 13px; margin-bottom: 12px; border-radius: 18px; border: 1px solid #e9e9ed; box-shadow: 0 2px 8px rgba(24,24,27,.03); }
+.card.ledCard + .card.ledCard { margin-top: 0; }
+
+.ledTop { display: flex; gap: 13px; align-items: flex-start; }
+.ledTile { width: 78px; height: 80px; flex-shrink: 0; border-radius: 12px; overflow: hidden; background: #f4f4f5; border: 0.5px solid rgba(24,24,27,.06); }
+.ledCover { display: block; width: 100%; height: 100%; }
+.ledInfo { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ledTitle { font-size: 16px; font-weight: 680; line-height: 1.42; color: #18181b; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ledTags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 7px; }
+.ledChip { display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 8px; border-radius: 5px; border: 1px solid transparent; font-size: 11.5px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.ledChip.pts { background: #eeeef1; color: #27272a; font-weight: 550; }
+.ledChip.st-live { background: #ecfdf3; border-color: #bbf7d0; color: #166534; }
+.ledChip.st-wait { background: #fef3c7; border-color: #fde68a; color: #92400e; }
+.ledChip.st-gray { background: #f3f4f6; border-color: #e5e7eb; color: #6b7280; }
+.ledLoc { display: flex; align-items: center; gap: 5px; margin-top: 8px; font-size: 12px; color: #8b8b95; line-height: 1.4; }
+
+.ledMeta { display: flex; flex-direction: column; gap: 6px; margin-top: 13px; padding: 10px 0; border-top: 1px solid #f1f1f3; border-bottom: 1px solid #f1f1f3; }
+.ledMetaRow { display: flex; align-items: center; gap: 7px; font-size: 12px; line-height: 1.4; }
+.ledMetaKey { color: #71717a; min-width: 48px; flex-shrink: 0; }
+.ledMetaVal { color: #3f3f46; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ledFoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
+.ledSeats { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ledSeatNums { display: inline-flex; align-items: baseline; white-space: nowrap; font-size: 12.5px; }
+.ledSeatNums .cur { font-weight: 680; color: #27272a; }
+.ledSeatNums .max { color: #8b8b95; }
+.ledBar { width: 34px; height: 4px; border-radius: 3px; background: #efeff2; overflow: hidden; }
+.ledBarFill { height: 100%; border-radius: 3px; background: #0f5d46; }
+
+.ledActs { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+.ledBtn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 34px; padding: 0 11px; border-radius: 9px; border: 1px solid transparent; font-size: 12.5px; font-weight: 600; line-height: 1; white-space: nowrap; margin: 0; }
+.ledBtn.lead { background: #262629; border-color: #262629; color: #ffffff; }
+.ledBtn.muted { background: #f3f4f6; border-color: #e5e7eb; color: #4b5563; }
+.ledBtn.outline { background: #ffffff; border-color: #e4e4e7; color: #3f3f46; }
+.ledBtn.amber { background: #fef3c7; border-color: #fde68a; color: #92400e; }
+.ledNum { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 99px; background: #92400e; color: #ffffff; font-size: 10.5px; font-weight: 700; }
+@media (max-width: 360px) {
+  .ledBar { display: none; }
+  .ledBtn { padding: 0 9px; font-size: 12px; }
 }
-.assignedActBtn.lead { background: #262629; border-color: #262629; color: #ffffff; }
-.assignedActBtn.muted { background: #f3f4f6; border-color: #e5e7eb; color: #4b5563; }
-.reviewRow {display:flex;justify-content:flex-end;margin-top:9px}
-.reviewBtn {
-  display:inline-flex;align-items:center;gap:5px;margin:0;height:36px;padding:0 13px;border-radius:12px;
-  background:#f4f9f7;border:1px solid #b5d6c8;color:#1c1c1e;font-size:13px;font-weight:620;line-height:1;
-  box-shadow:0 1px 3px rgba(15,55,43,.04);transition:background .16s ease,transform .14s ease;
-}
-.reviewBtn:active,.reviewBtnTap {background:#d3ede4}
-.reviewBadge {
-  display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;
-  border-radius:99px;background:#0f5d46;color:#ffffff;font-size:11px;font-weight:700;line-height:1;
-}
-@media(max-width:350px){.assignedCover {width:54px}.assignedCard {padding:11px}.assignedMain {gap:9px}.assignedStat {font-size:12px}}
-@media(prefers-reduced-motion:reduce){.reviewBtn {transition:none}}
 </style>

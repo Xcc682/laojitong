@@ -72,7 +72,7 @@ func TestStrictCheckinWindowEarlySwitchOutLedAndDashboard(t *testing.T) {
 	body["leader_accounts"] = []string{"s05"}
 	body["start_at"] = e.iso(e.dayAt(1, 10, 0))
 	body["end_at"] = e.iso(e.dayAt(1, 12, 0))
-	body["signup_start"] = e.iso(e.dayAt(0, 8, 0))
+	body["signup_start"] = e.iso(e.now().Add(-time.Hour))
 	body["deadline"] = e.iso(e.dayAt(1, 10, 0))
 	id, v := e.createActivity(admin, body)
 	e.enrollApproved(id, stu1, leader)
@@ -171,6 +171,14 @@ func TestStrictCheckinWindowEarlySwitchOutLedAndDashboard(t *testing.T) {
 		t.Fatalf("s05 应能查到带队活动列表，实际为空: %v", led)
 	}
 	e.fail(http.MethodGet, "/my-led-activities", admin, nil, 403, "FORBIDDEN")
+
+	// 6b. GET /api/v1/activities/:id/roster 返回签到/签退实时名单
+	ros := e.ok(http.MethodGet, "/activities/"+id+"/roster", leader, nil)
+	rosSum, _ := ros["summary"].(map[string]any)
+	if rosSum == nil || num(rosSum["total"]) != 1 || num(rosSum["checked_in"]) != 1 || num(rosSum["checked_out"]) != 1 {
+		t.Fatalf("签到签退名单汇总异常: %v", ros)
+	}
+	e.fail(http.MethodGet, "/activities/"+id+"/roster", stu1, nil, 403, "FORBIDDEN")
 
 	// 7. GET /api/v1/reports/dashboard 返回全校与各学院统计看板
 	dash := e.ok(http.MethodGet, "/reports/dashboard", admin, nil)

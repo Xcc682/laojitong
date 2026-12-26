@@ -356,7 +356,7 @@ export function studentView(a, at = now.value, records = db.records) {
     if (es === 'left') return Object.assign(view, { kind: 'left', label: leftLabel(a), tone: 'gray' })
     if (es === 'expired') return Object.assign(view, { kind: 'expired', label: '已失效', tone: 'gray' })
     if (es === 'cancelled') return Object.assign(view, { kind: 'cancelled', label: '活动已撤销', tone: 'gray' })
-    return Object.assign(view, { kind: 'started', label: a.status === 'in' ? '签到中' : '签退中', tone: 'green' })
+    return Object.assign(view, { kind: 'started', label: '活动中', tone: 'green' })
   }
   // status === 'published'
   if (es === 'pending') return Object.assign(view, { kind: 'pending', label: '待带队人审核', tone: 'amber' })

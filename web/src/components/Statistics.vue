@@ -162,7 +162,7 @@ const actSummary = computed(() => {
     ['已认定分钟', sum('minutes')],
   ]
 })
-const stText = { closed: '已结束', in: '签到中', out: '签退中', published: '报名中', cancelled: '已撤销', draft: '草稿' }
+const stText = { closed: '已结束', in: '活动中', out: '活动中', published: '报名中', cancelled: '已撤销', draft: '草稿' }
 </script>
 <template>
   <el-alert v-if="reportError" type="error" :closable="false" :title="reportError"><el-button link @click="load">重试</el-button></el-alert>

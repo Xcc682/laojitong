@@ -112,8 +112,7 @@ function openLeaderReviews() {
 }
 const capPct = (a) => Math.min(100, Math.round((100 * a.count) / Math.max(1, a.capacity)))
 function cardStage(a) {
-  if (a.status === 'in') return { text: '签到中', tone: 'live' }
-  if (a.status === 'out') return { text: '签退中', tone: 'live' }
+  if (a.status === 'in' || a.status === 'out') return { text: '活动中', tone: 'live' }
   if (a.status === 'closed') return { text: '已结束', tone: 'gray' }
   if (a.status === 'cancelled') return { text: '已撤销', tone: 'gray' }
   const b = badge(a)[0]
@@ -132,7 +131,7 @@ function cardCta(a) {
   if (b === '未开放') return { text: '即将开放', kind: 'upcoming', icon: '#92400e' }
   if (b === '已满员') return { text: '名额已满', kind: 'full', icon: '#be123c' }
   if (b === '未通过' || b === '未签到') return { text: b, kind: 'full', icon: '#be123c' }
-  if (b === '已截止' || b === '签到中' || b === '签退中') return { text: '报名已截止', kind: 'closed', icon: '#4b5563' }
+  if (b === '已截止' || b === '活动中' || b === '签到中' || b === '签退中') return { text: '报名已截止', kind: 'closed', icon: '#4b5563' }
   return { text: b || '查看详情', kind: 'closed', icon: '#4b5563' }
 }
 const cardActTime = (a) => {
@@ -518,10 +517,10 @@ function clearSearch() {
           </view>
 
           <view class="actSchedule">
-            <view class="schRow">
+            <view v-if="a.signup_start" class="schRow">
               <SvgIcon name="clock" size="13" color="#a1a1aa" />
               <text class="schKey">报名开始</text>
-              <text class="schVal num">{{ a.signup_start ? fmt(a.signup_start, 'MM.DD HH:mm') : '发布即开放' }}</text>
+              <text class="schVal num">{{ fmt(a.signup_start, 'MM.DD HH:mm') }}</text>
             </view>
             <view class="schRow">
               <SvgIcon name="clock" size="13" color="#a1a1aa" />
@@ -607,26 +606,21 @@ function clearSearch() {
         <view class="svcRow" role="button" tabindex="0" hover-class="svcHover" :hover-start-time="0" @tap="go('my-activities')">
           <view class="svcIc pine"><SvgIcon name="flag" size="17" color="#0f5d46" /></view>
           <text class="svcLabel">我的活动</text>
-          <text class="svcMeta">{{ leaders.length ? leaders.length + ' 场' : '带队记录' }}</text>
           <UniIcons type="right" size="14" color="#9ca3af" />
         </view>
         <view v-if="leaderReviewTargets.length" class="svcRow" role="button" tabindex="0" hover-class="svcHover" :hover-start-time="0" @tap="openLeaderReviews">
           <view class="svcIc terra"><SvgIcon name="review" size="17" color="#9f4e39" /></view>
           <text class="svcLabel">报名审核</text>
-          <text v-if="leaderPendingCount" class="reviewDotBadge num">{{ leaderPendingCount }} 待审</text>
-          <text v-else class="svcMeta">{{ leaderReviewTargets.length }} 场待开始</text>
           <UniIcons type="right" size="14" color="#9ca3af" />
         </view>
         <view class="svcRow" role="button" tabindex="0" hover-class="svcHover" :hover-start-time="0" @tap="go('profile')">
           <view class="svcIc slate"><SvgIcon name="person" size="17" color="#4b5563" /></view>
           <text class="svcLabel">个人信息与学籍</text>
-          <text class="svcMeta">{{ me.class_name || '' }}</text>
           <UniIcons type="right" size="14" color="#9ca3af" />
         </view>
         <view class="svcRow" role="button" tabindex="0" hover-class="svcHover" :hover-start-time="0" @tap="openRuleInfo">
           <view class="svcIc sage"><SvgIcon name="info" size="17" color="#0f5d46" /></view>
           <text class="svcLabel">学时规则</text>
-          <text class="svcMeta">{{ target }} 分钟达标</text>
           <UniIcons type="right" size="14" color="#9ca3af" />
         </view>
       </view>

@@ -80,7 +80,7 @@ const signupRange = computed(() => {
     text = sameDay
       ? fmt(s, 'M月D日 HH:mm') + ' – ' + fmt(e, 'HH:mm')
       : fmt(s, 'M月D日 HH:mm') + ' – ' + fmt(e, 'M月D日 HH:mm')
-  } else if (e) text = '发布即开放 – ' + fmt(e, 'M月D日 HH:mm')
+  } else if (e) text = '截止至 ' + fmt(e, 'M月D日 HH:mm')
   else if (s) text = fmt(s, 'M月D日 HH:mm') + ' 起'
   let hint = '',
     hot = false
@@ -386,14 +386,10 @@ onPullDownRefresh(pullRefresh)
               <text>{{ fmt(a.start_at, 'M月D日') }} {{ weekday }}</text>
               <text>{{ fmt(a.start_at, 'HH:mm') }}–{{ fmt(a.end_at, 'HH:mm') }}</text>
             </view>
-            <text class="factHint">最长 {{ minutes(a) }} 分钟</text>
           </view>
           <view class="factRow" aria-label="报名时间">
             <view class="deadlineClock" aria-hidden="true"></view>
-            <view class="grow signupCol">
-              <text class="num signupText">{{ signupRange.text }}</text>
-              <text v-if="signupRange.hint" class="signupHint" :class="{ hot: signupRange.hot }">{{ signupRange.hint }}</text>
-            </view>
+            <text class="grow num signupText">{{ signupRange.text }}</text>
           </view>
           <view
             class="factRow"
@@ -410,7 +406,6 @@ onPullDownRefresh(pullRefresh)
           <view class="factRow" aria-label="报名名额">
             <UniIcons type="staff" size="19" color="#0f5d46" />
             <text class="grow">已通过 {{ a.count }} / {{ a.capacity }} 人</text>
-            <text class="factHint">{{ view.seatLeft > 0 ? '剩余 ' + view.seatLeft + ' 席' : '已满' }}</text>
           </view>
         </view>
       </view>

@@ -18,8 +18,8 @@ export const title = (a) => String(a?.title || '').trim()
 export const stages = {
   draft: '草稿',
   published: '报名中',
-  in: '签到中',
-  out: '签退中',
+  in: '活动中',
+  out: '活动中',
   closed: '已结束',
   cancelled: '已撤销',
 }
@@ -131,7 +131,9 @@ export const radiusOf = (a) => {
 }
 // 报名区间文案：旧活动 signup_start=null 按“发布即开放”展示，不回填虚假时间。
 export const signupText = (a, f = 'MM月DD日 HH:mm') =>
-  `${a?.signup_start ? fmt(a.signup_start, f) : '发布即开放'} 至 ${a?.deadline ? fmt(a.deadline, f) : '—'}`
+  a?.signup_start
+    ? `${fmt(a.signup_start, f)} 至 ${a?.deadline ? fmt(a.deadline, f) : '—'}`
+    : `截止至 ${a?.deadline ? fmt(a.deadline, f) : '—'}`
 export const enrollmentLabels = {
   pending: '待带队人审核',
   active: '已报名',

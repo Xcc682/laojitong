@@ -364,7 +364,7 @@ async function change(){
       </template>
      </view>
 
-     <view class="liveStrip">
+     <view class="liveStrip" role="button" tabindex="0" @tap="go('roster', a.id)">
       <view class="stripTimer">
        <UniIcons type="refreshempty" size="13" color="#6b7280"/>
        <text class="stripNum num">{{seconds}}</text><text class="stripUnit">秒</text>
@@ -379,6 +379,7 @@ async function change(){
        <text class="stripK">{{a.status==='in'?'未签到':'未签退'}}</text>
        <view class="stripVal"><text class="stripV num">{{pendingCount}}</text><text class="stripTotal">人</text></view>
       </view>
+      <UniIcons type="right" size="13" color="#9ca3af"/>
      </view>
      <view class="liveBar" aria-hidden="true"><view class="liveBarFill" :style="{width:progressPct + '%'}"></view></view>
     </template>
@@ -396,13 +397,13 @@ async function change(){
      </view>
     </template>
 
-    <view v-if="running && hasCompletionPhoto" class="cmpBar">
-     <image class="cmpBarImg" :src="completionPhotoSrc" mode="aspectFill" @tap="previewUploadedPhoto" />
-     <view class="cmpBarCopy" @tap="previewUploadedPhoto">
+    <view v-if="running && hasCompletionPhoto" class="cmpBar" role="button" tabindex="0" @tap="previewUploadedPhoto">
+     <image class="cmpBarImg" :src="completionPhotoSrc" mode="aspectFill" />
+     <view class="cmpBarCopy">
       <text class="cmpBarTitle">完成照已防伪存证</text>
       <text class="cmpBarSub num">{{ a.completion_trace_code || fmt(a.completion_photo_at, 'HH:mm') }}</text>
      </view>
-     <button role="button" tabindex="0" class="cmpRetakeBtn" :disabled="capturing || uploadingPhoto" @tap="openWatermarkCamera(false)">重拍</button>
+     <UniIcons type="right" size="14" color="#8e8e93" />
     </view>
 
     <button

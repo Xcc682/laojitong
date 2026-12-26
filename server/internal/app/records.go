@@ -334,7 +334,89 @@ type caseInput struct {
 	Version        *int     `json:"version"`
 }
 
-// activityCases：GET /activities/:id/cases — 本场带队学生（或管理端只读）查看本场补签/异常核实队列
+// activityRoster：GET /activities/:id/roster — 本场带队学生或管理员查看签到/签退实时名单。
+func (r *readCtx) activityRoster() (any, error) {
+	id := r.c.Param("id")
+	act, err := loadActivity(r.ctx(), r.tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if act == nil {
+		return nil, errNotFound("活动不存在")
+	}
+	if !act.canRunField(r.user) && !r.user.manages(act.OwnerID, act.CollegeID) && !r.user.canAudit() {
+		return nil, errForbidden("仅本场负责人或管理员可查看签到名单")
+	}
+	rows, err := r.tx.Query(r.ctx(), `SELECT
+		e.student_id,
+		COALESCE(u.name,''),
+		COALESCE(NULLIF(u.student_no,''), u.account, ''),
+		COALESCE(c.name, ''),
+		COALESCE(rec.status, 'active'),
+		COALESCE(rec.minutes, 0),
+		(SELECT server_at FROM attendance_events ae WHERE ae.enrollment_id=e.id AND ae.kind='in' LIMIT 1),
+		(SELECT server_at FROM attendance_events ae WHERE ae.enrollment_id=e.id AND ae.kind='out' LIMIT 1)
+	FROM enrollments e
+	JOIN users u ON u.id=e.student_id
+	LEFT JOIN classes c ON c.id=u.class_id
+	LEFT JOIN records rec ON rec.enrollment_id=e.id
+	WHERE e.activity_id=$1 AND e.state='active'
+	ORDER BY u.name, u.account`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]map[string]any, 0)
+	checkedIn, checkedOut := 0, 0
+	for rows.Next() {
+		var sid, name, acc, cls, rStatus string
+		var mins int
+		var inAt, outAt NTime
+		if err := rows.Scan(&sid, &name, &acc, &cls, &rStatus, &mins, &inAt, &outAt); err != nil {
+			return nil, err
+		}
+		if inAt.Valid {
+			checkedIn++
+		}
+		if outAt.Valid {
+			checkedOut++
+		}
+		items = append(items, map[string]any{
+			"student_id": sid,
+			"name":       name,
+			"account":    acc,
+			"class_name": cls,
+			"status":     rStatus,
+			"minutes":    mins,
+			"in_at":      inAt.Str(r.App.Loc),
+			"out_at":     outAt.Str(r.App.Loc),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	total := len(items)
+	return map[string]any{
+		"activity": map[string]any{
+			"id":       act.ID,
+			"title":    act.Title,
+			"status":   act.Status,
+			"start_at": FormatTimePtr(act.StartAt, r.App.Loc),
+			"end_at":   FormatTimePtr(act.EndAt, r.App.Loc),
+			"capacity": act.Capacity,
+		},
+		"summary": map[string]any{
+			"total":           total,
+			"checked_in":      checkedIn,
+			"not_checked_in":  total - checkedIn,
+			"checked_out":     checkedOut,
+			"not_checked_out": max(0, checkedIn-checkedOut),
+		},
+		"items": items,
+	}, nil
+}
+
+// activityCases：GET /activities/:id/cases — 仅返回学生实际提交过补签/更正申请的记录，未申请的异常记录不出现。
 func (r *readCtx) activityCases() (any, error) {
 	id := r.c.Param("id")
 	act, err := loadActivity(r.ctx(), r.tx, id)
@@ -347,18 +429,15 @@ func (r *readCtx) activityCases() (any, error) {
 	if !act.canReviewCases(r.user) && !r.user.manages(act.OwnerID, act.CollegeID) {
 		return nil, errForbidden("仅本场带队学生或管理员可查看补签核实")
 	}
-	recs, err := loadRecords(r.ctx(), r.tx, `r.activity_id=$1 AND r.status IN ('submitted','exception','returned','approved','rejected')`, id)
+	recs, err := loadRecords(r.ctx(), r.tx, `r.activity_id=$1 AND r.status IN ('submitted','returned','approved','rejected') AND EXISTS(SELECT 1 FROM cases c WHERE c.record_id=r.id)`, id)
 	if err != nil {
 		return nil, err
 	}
 	items := make([]map[string]any, 0, len(recs))
 	pending := 0
-	exceptions := 0
 	for _, rec := range recs {
 		if rec.Status == "submitted" {
 			pending++
-		} else if rec.Status == "exception" {
-			exceptions++
 		}
 		j := buildRecordJSON(rec, r.App.Loc)
 		j["self"] = rec.StudentID == r.user.ID
@@ -367,7 +446,6 @@ func (r *readCtx) activityCases() (any, error) {
 	return map[string]any{
 		"items":         items,
 		"pending_count": pending,
-		"exception_count": exceptions,
 		"activity": map[string]any{
 			"id":       act.ID,
 			"title":    act.Title,
@@ -598,8 +676,15 @@ func (a *App) caseAction(w *writeCtx) (any, error) {
 		if *in.Version != r.Version {
 			return nil, errConflict("STALE_VERSION", "记录已被更新，请刷新后重试", map[string]any{"current_version": r.Version})
 		}
-		if r.Status == "active" {
-			return nil, errConflict("INVALID_STATE", "活动尚未结束，暂不能核实补签", nil)
+		if r.Status != "submitted" {
+			return nil, errConflict("INVALID_STATE", "学生尚未提交补签申请，无法核实计入", map[string]any{"status": r.Status})
+		}
+		cur, err := findInflightCase(ctx, w.tx, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		if cur == nil || cur.State != "SUBMITTED" {
+			return nil, errConflict("INVALID_STATE", "学生尚未提交补签申请，无法核实计入", nil)
 		}
 		vs, aerr := parseTimeField("start_at", in.StartAt, a.Loc)
 		if aerr != nil {
@@ -651,10 +736,6 @@ func (a *App) caseAction(w *writeCtx) (any, error) {
 		if utf8.RuneCountInString(reason) > 300 {
 			return nil, errValidation("note", "说明不能超过 300 个字")
 		}
-		cur, err := findInflightCase(ctx, w.tx, r.ID)
-		if err != nil {
-			return nil, err
-		}
 		var caseID *string
 		if cur != nil {
 			cid := cur.ID
@@ -695,9 +776,15 @@ func (a *App) caseAction(w *writeCtx) (any, error) {
 		if utf8.RuneCountInString(in.Note) > 300 {
 			return nil, errValidation("note", "原因不能超过 300 个字")
 		}
+		if r.Status != "submitted" {
+			return nil, errConflict("INVALID_STATE", "学生尚未提交补签申请，无法驳回", map[string]any{"status": r.Status})
+		}
 		cur, err := findInflightCase(ctx, w.tx, r.ID)
 		if err != nil {
 			return nil, err
+		}
+		if cur == nil || cur.State != "SUBMITTED" {
+			return nil, errConflict("INVALID_STATE", "学生尚未提交补签申请，无法驳回", nil)
 		}
 		var caseID *string
 		if cur != nil {

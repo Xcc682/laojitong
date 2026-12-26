@@ -125,8 +125,6 @@ const times = reactive({
   deadline: { date: '', time: '' },
 })
 for (const f of ALL_TIMES) Object.assign(times[f.key], toBeijing(props.initial?.[f.key]))
-// 新建活动默认「立即开放」：报名开始预填为当前北京时间（可随时改成未来时间预约开放）
-if (!editing) Object.assign(times.signup_start, toBeijing(new Date(now.value.valueOf())))
 const iso = reactive({ start_at: '', end_at: '', signup_start: '', deadline: '' })
 for (const f of ALL_TIMES) iso[f.key] = toISO(times[f.key].date, times[f.key].time)
 
@@ -575,7 +573,6 @@ async function send(publish) {
       <section class="edSec">
         <div class="edSecHead">
           <h4>报名时间</h4>
-          <button type="button" class="link edPreset" @click="openNow">立即开放</button>
         </div>
         <div v-for="f in TIME_ROWS[1].fields" :key="f.key" class="timeRow" :id="'ed-' + f.key">
           <span class="trLabel">{{ f.short }}</span>

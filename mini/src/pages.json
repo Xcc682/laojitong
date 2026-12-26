@@ -58,6 +58,10 @@
       "style": { "navigationBarTitleText": "现场管理", "enablePullDownRefresh": true }
     },
     {
+      "path": "pages/roster",
+      "style": { "navigationBarTitleText": "签到签退名单", "enablePullDownRefresh": true }
+    },
+    {
       "path": "pages/fence-map",
       "style": { "navigationBarTitleText": "签到范围" }
     },

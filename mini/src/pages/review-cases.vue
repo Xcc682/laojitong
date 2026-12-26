@@ -4,7 +4,9 @@ import { onLoad, onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/u
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import Sprout from '../components/Sprout.vue'
 import AppSheet from '../components/AppSheet.vue'
-import { request, fmt, title as actTitle, activity, resolveAssetUrl, finishPullRefresh, releasePullRefresh, resumePullRefresh, toast, ask, avatarOf, refresh } from '../service'
+import SvgIcon from '../components/SvgIcon.vue'
+import { askSheet } from '../sheet'
+import { request, fmt, title as actTitle, activity, resolveAssetUrl, finishPullRefresh, releasePullRefresh, resumePullRefresh, toast, avatarOf, refresh } from '../service'
 
 const id = ref('')
 const data = ref(null)
@@ -22,42 +24,38 @@ let visible = false
 let timer = null
 let pageRef = null
 
-const items = computed(() => data.value?.items || [])
+// 只展示实际提交过补签/更正申请的学生，未提交补签申请的缺卡异常不出现。
+const items = computed(() => (data.value?.items || []).filter(r => r.status !== 'exception'))
 const filtered = computed(() => {
   if (tab.value === 'submitted') return items.value.filter(r => r.status === 'submitted')
-  if (tab.value === 'exception') return items.value.filter(r => ['exception', 'returned'].includes(r.status))
-  return items.value.filter(r => ['approved', 'rejected'].includes(r.status))
+  return items.value.filter(r => ['approved', 'rejected', 'returned'].includes(r.status))
 })
 const counts = computed(() => ({
   submitted: items.value.filter(r => r.status === 'submitted').length,
-  exception: items.value.filter(r => ['exception', 'returned'].includes(r.status)).length,
-  done: items.value.filter(r => ['approved', 'rejected'].includes(r.status)).length,
+  done: items.value.filter(r => ['approved', 'rejected', 'returned'].includes(r.status)).length,
 }))
 const heading = computed(() => {
   const x = data.value?.activity || activity(id.value)
   return {
     title: x?.title || actTitle(x) || '补签核实',
-    time: x?.start_at ? fmt(x.start_at, 'M月D日 HH:mm') + ' – ' + fmt(x.end_at, 'HH:mm') : '',
+    time: x?.start_at ? fmt(x.start_at, 'MM.DD HH:mm') + ' — ' + fmt(x.end_at, 'HH:mm') : '',
   }
 })
 const stText = {
   submitted: '待核实',
-  exception: '异常缺卡',
-  returned: '已退回补充',
+  returned: '已退回',
   approved: '已计入',
   rejected: '未通过',
 }
 const stTone = {
   submitted: 'amber',
-  exception: 'amber',
   returned: 'gray',
   approved: 'green',
   rejected: 'red',
 }
 
 function hhmm(iso) {
-  if (!iso) return ''
-  return fmt(iso, 'HH:mm')
+  return iso ? fmt(iso, 'HH:mm') : ''
 }
 function datePrefix() {
   const s = data.value?.activity?.start_at
@@ -67,6 +65,12 @@ function isoFromHHMM(hm) {
   const d = datePrefix()
   if (!d || !/^\d{2}:\d{2}$/.test(hm || '')) return ''
   return `${d}T${hm}:00+08:00`
+}
+function onPickStart(r, e) {
+  startDraft[r.id] = e.detail.value
+}
+function onPickEnd(r, e) {
+  endDraft[r.id] = e.detail.value
 }
 
 async function fetchAuthPhoto(path) {
@@ -100,11 +104,9 @@ async function fetchAuthPhoto(path) {
   }
 }
 
-async function preloadPhotos(list) {
+function preloadPhotos(list) {
   for (const r of list) {
-    for (const p of r.evidence_images || []) {
-      fetchAuthPhoto(p)
-    }
+    for (const p of r.evidence_images || []) fetchAuthPhoto(p)
   }
 }
 
@@ -137,7 +139,7 @@ async function act(r, action) {
   if (rowBusy[r.id]) return
   const note = String(noteDraft[r.id] || '').trim()
   if ((action === 'return' || action === 'reject') && !note) {
-    toast(action === 'return' ? '请填写需要学生补充的说明' : '请填写不予通过的原因')
+    toast(action === 'return' ? '请填写需要补充的说明' : '请填写不予通过的原因')
     return
   }
   const body = { action, version: r.version, note }
@@ -145,15 +147,44 @@ async function act(r, action) {
     const st = isoFromHHMM(startDraft[r.id])
     const et = isoFromHHMM(endDraft[r.id])
     if (!st || !et) {
-      toast('请填写有效的起止时间（HH:mm）')
+      toast('请选择有效的起止时间')
       return
     }
     body.start_at = st
     body.end_at = et
-    const ok = await ask(`确认通过 ${r.name} 的补签并直接计入有效时长？\n时段：${startDraft[r.id]} – ${endDraft[r.id]}`, '通过并计入时长')
+    const ok = await askSheet({
+      title: '确认通过补签',
+      icon: 'checkmarkempty',
+      tone: 'pine',
+      center: true,
+      desc: '通过后将直接计入本学期有效时长',
+      card: {
+        title: r.name,
+        badge: r.class_name || '学生',
+        meta: `核实时段 ${startDraft[r.id]} — ${endDraft[r.id]}`,
+      },
+      confirmText: '通过并计入',
+      cancelText: '取消',
+      showCancel: true,
+    })
     if (!ok) return
   } else if (action === 'reject') {
-    const ok = await ask(`确认驳回 ${r.name} 的补签申请？\n原因：${note}`, '不予通过')
+    const ok = await askSheet({
+      title: '确认不予通过',
+      icon: 'info',
+      tone: 'amber',
+      center: true,
+      desc: note,
+      card: {
+        title: r.name,
+        badge: r.class_name || '学生',
+        meta: '驳回本次补签申请',
+      },
+      confirmText: '确认驳回',
+      confirmKind: 'danger',
+      cancelText: '取消',
+      showCancel: true,
+    })
     if (!ok) return
   }
   rowBusy[r.id] = action
@@ -198,38 +229,60 @@ onPullDownRefresh(async () => { await load(); finishPullRefresh() })
   <view class="wrap casePage">
     <view class="caseHead card">
       <text class="caseTitle">{{ heading.title }}</text>
-      <text v-if="heading.time" class="sub">{{ heading.time }}</text>
+      <view v-if="heading.time" class="caseSubRow">
+        <SvgIcon name="clock" size="13" color="#8b8b95" />
+        <text class="num">{{ heading.time }}</text>
+      </view>
       <view class="segBar" role="tablist">
-        <button class="segBtn" :class="{ on: tab === 'submitted' }" @tap="tab = 'submitted'">待核实 {{ counts.submitted }}</button>
-        <button class="segBtn" :class="{ on: tab === 'exception' }" @tap="tab = 'exception'">异常 {{ counts.exception }}</button>
-        <button class="segBtn" :class="{ on: tab === 'done' }" @tap="tab = 'done'">已处理 {{ counts.done }}</button>
+        <view class="segTrack" aria-hidden="true">
+          <view class="segLens" :style="{ transform: 'translateX(' + (tab === 'done' ? 100 : 0) + '%)' }"></view>
+        </view>
+        <view class="segBtn" :class="{ on: tab === 'submitted' }" role="tab" @tap="tab = 'submitted'">待核实 {{ counts.submitted }}</view>
+        <view class="segBtn" :class="{ on: tab === 'done' }" role="tab" @tap="tab = 'done'">已处理 {{ counts.done }}</view>
       </view>
     </view>
 
     <Sprout v-if="loading" />
-    <view v-else-if="loadError" class="alert" @tap="load">{{ loadError }} · 点击重试</view>
-    <view v-else-if="!filtered.length" class="empty">
+    <view v-else-if="loadError" class="alert" @tap="load">{{ loadError }} · 重试</view>
+    <view v-else-if="!filtered.length" class="empty caseEmpty">
       <view class="em-icon"><UniIcons type="checkmarkempty" size="26" color="#0f5d46" /></view>
-      <text class="em-title">{{ tab === 'submitted' ? '暂无待核实补签' : '暂无记录' }}</text>
+      <text class="em-title">{{ tab === 'submitted' ? '暂无待核实的补签申请' : '暂无已处理记录' }}</text>
     </view>
 
     <view v-for="r in filtered" :key="r.id" class="card caseCard fade-up">
-      <view class="row between">
-        <view class="inline">
-          <image class="caseAvatar" :src="avatarOf(r.student_id)" mode="aspectFill" />
-          <view>
-            <text class="strong">{{ r.name }}<text v-if="r.self" class="selfTag">本人</text></text>
-            <text class="sub block">{{ r.class_name || '—' }}</text>
+      <view class="caseUser">
+        <image class="caseAvatar" :src="avatarOf(r.student_id)" mode="aspectFill" />
+        <view class="grow">
+          <view class="caseNameRow">
+            <text class="caseName">{{ r.name }}</text>
+            <text v-if="r.self" class="selfTag">本人</text>
           </view>
+          <text class="caseClass">{{ r.class_name || '—' }}</text>
         </view>
         <text class="pill" :class="stTone[r.status] || 'gray'">{{ stText[r.status] || r.status }}</text>
       </view>
 
-      <view class="caseMeta">
-        <text class="sub">签到：{{ r.in_at ? fmt(r.in_at, 'HH:mm') : '缺卡' }}　签退：{{ r.out_at ? fmt(r.out_at, 'HH:mm') : '缺卡' }}</text>
-        <text v-if="r.anomaly" class="sub warnTxt">异常：{{ r.anomaly }}</text>
-        <text v-if="r.status === 'approved'" class="sub okTxt">已直接计入：{{ r.minutes }} 分钟</text>
-        <text v-if="r.case_note" class="caseNote">说明：{{ r.case_note }}</text>
+      <view class="caseInfoBox">
+        <view class="ciRow">
+          <text class="ciKey">原始打卡</text>
+          <text class="ciVal num">签到 {{ r.in_at ? fmt(r.in_at, 'HH:mm') : '缺卡' }} · 签退 {{ r.out_at ? fmt(r.out_at, 'HH:mm') : '缺卡' }}</text>
+        </view>
+        <view v-if="r.proposed_start && r.proposed_end" class="ciRow">
+          <text class="ciKey">申请时段</text>
+          <text class="ciVal num">{{ fmt(r.proposed_start, 'HH:mm') }} — {{ fmt(r.proposed_end, 'HH:mm') }}</text>
+        </view>
+        <view v-if="r.case_note" class="ciRow">
+          <text class="ciKey">申请说明</text>
+          <text class="ciVal">{{ r.case_note }}</text>
+        </view>
+        <view v-if="r.status === 'approved'" class="ciRow">
+          <text class="ciKey">核实结果</text>
+          <text class="ciVal strong num">计入 {{ r.minutes }} 分钟</text>
+        </view>
+        <view v-else-if="r.reason" class="ciRow">
+          <text class="ciKey">处理意见</text>
+          <text class="ciVal">{{ r.reason }}</text>
+        </view>
       </view>
 
       <view v-if="(r.evidence_images || []).length" class="photoRow">
@@ -243,23 +296,28 @@ onPullDownRefresh(async () => { await load(); finishPullRefresh() })
         />
       </view>
 
-      <template v-if="!r.self && ['submitted', 'exception'].includes(r.status)">
-        <view class="timeInputs">
-          <view class="tiField">
-            <text class="tiLbl">开始</text>
-            <input v-model="startDraft[r.id]" class="tiIn num" placeholder="HH:mm" />
+      <template v-if="!r.self && r.status === 'submitted'">
+        <view class="caseForm">
+          <view class="timeGrid">
+            <picker mode="time" :value="startDraft[r.id] || '08:00'" @change="(e) => onPickStart(r, e)">
+              <view class="timeCell">
+                <text class="timeLbl">核实开始</text>
+                <text class="timeVal num">{{ startDraft[r.id] || '--:--' }}</text>
+              </view>
+            </picker>
+            <picker mode="time" :value="endDraft[r.id] || '10:00'" @change="(e) => onPickEnd(r, e)">
+              <view class="timeCell">
+                <text class="timeLbl">核实结束</text>
+                <text class="timeVal num">{{ endDraft[r.id] || '--:--' }}</text>
+              </view>
+            </picker>
           </view>
-          <text class="tiSep">–</text>
-          <view class="tiField">
-            <text class="tiLbl">结束</text>
-            <input v-model="endDraft[r.id]" class="tiIn num" placeholder="HH:mm" />
+          <input v-model="noteDraft[r.id]" class="noteIn" placeholder="核实意见（退回或驳回时必填）" maxlength="300" />
+          <view class="caseBtns">
+            <button class="cBtn ghost" :disabled="!!rowBusy[r.id]" @tap="act(r, 'return')">退回</button>
+            <button class="cBtn rose" :disabled="!!rowBusy[r.id]" @tap="act(r, 'reject')">不通过</button>
+            <button class="cBtn pine" :disabled="!!rowBusy[r.id]" @tap="act(r, 'approve')">通过并计入</button>
           </view>
-        </view>
-        <input v-model="noteDraft[r.id]" class="noteIn" placeholder="核实说明（退回或驳回时必填）" maxlength="300" />
-        <view class="caseBtns">
-          <button v-if="r.status === 'submitted'" class="btn btn-ghost sm" :disabled="!!rowBusy[r.id]" @tap="act(r, 'return')">退回补充</button>
-          <button class="btn btn-ghost sm danger" :disabled="!!rowBusy[r.id]" @tap="act(r, 'reject')">不予通过</button>
-          <button class="btn btn-primary sm" :disabled="!!rowBusy[r.id]" @tap="act(r, 'approve')">通过并计入</button>
         </view>
       </template>
     </view>
@@ -269,28 +327,43 @@ onPullDownRefresh(async () => { await load(); finishPullRefresh() })
 
 <style>
 .casePage { padding-bottom: 48px; }
-.caseHead { padding: 14px; }
-.caseTitle { display: block; font-size: 17px; font-weight: 720; color: var(--ink); }
-.segBar { display: flex; gap: 6px; margin-top: 12px; padding: 3px; border-radius: 11px; background: #efefea; }
-.segBtn { flex: 1; height: 34px; border-radius: 8px; font-size: 13px; font-weight: 560; color: #4b5563; display: flex; align-items: center; justify-content: center; }
-.segBtn.on { background: #fff; color: #0f5d46; font-weight: 700; box-shadow: 0 1px 3px rgba(16,41,33,.08); }
-.caseCard { padding: 14px; }
-.caseAvatar { width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0; background: #edf5f2; }
-.block { display: block; }
-.selfTag { margin-left: 6px; font-size: 10.5px; padding: 1px 6px; border-radius: 99px; background: #edf5f2; color: #0f5d46; font-weight: 600; }
-.caseMeta { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
-.warnTxt { color: #92400e; }
-.okTxt { color: #0f5d46; font-weight: 600; }
-.caseNote { font-size: 13px; line-height: 1.5; color: var(--ink-2); background: #f8f8f5; padding: 8px 10px; border-radius: 10px; margin-top: 4px; }
-.photoRow { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-.evThumb { width: 76px; height: 76px; border-radius: 10px; background: #eeeee8; border: 1px solid #e6e6e0; }
-.timeInputs { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
-.tiField { flex: 1; display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 10px; border-radius: 10px; border: 1px solid #d7d7cf; background: #fafaf7; }
-.tiLbl { font-size: 12px; color: var(--muted); flex-shrink: 0; }
-.tiIn { flex: 1; font-size: 13.5px; min-width: 0; }
-.tiSep { color: var(--muted); }
-.noteIn { width: 100%; height: 38px; margin-top: 8px; padding: 0 10px; border-radius: 10px; border: 1px solid #d7d7cf; background: #fafaf7; font-size: 13px; }
-.caseBtns { display: flex; gap: 8px; margin-top: 10px; }
-.btn.sm { height: 38px; font-size: 13px; border-radius: 10px; padding: 0 10px; flex: 1; }
-.btn.danger { color: #991b1b; border-color: #f0caca; }
+.caseHead { padding: 16px; border-radius: 18px; border: 1px solid #e9e9ed; box-shadow: 0 2px 8px rgba(24,24,27,.03); }
+.caseTitle { display: block; font-size: 17px; font-weight: 700; color: #18181b; line-height: 1.35; }
+.caseSubRow { display: flex; align-items: center; gap: 5px; margin-top: 6px; font-size: 12.5px; color: #71717a; }
+.segBar { position: relative; display: flex; margin-top: 14px; padding: 3px; border-radius: 10px; background: #eeeeea; }
+.segTrack { position: absolute; inset: 3px; pointer-events: none; }
+.segLens { width: 50%; height: 100%; border-radius: 7px; background: #ffffff; box-shadow: 0 1px 3px rgba(16,41,33,.09); transition: transform .22s cubic-bezier(.25,.9,.3,1); }
+.segBtn { position: relative; flex: 1; height: 34px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 550; color: #52525b; }
+.segBtn.on { color: #18181b; font-weight: 680; }
+.caseEmpty { margin-top: 24px; }
+
+.caseCard { padding: 15px; border-radius: 18px; border: 1px solid #e9e9ed; box-shadow: 0 2px 8px rgba(24,24,27,.03); }
+.caseUser { display: flex; align-items: center; gap: 11px; }
+.caseAvatar { width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0; background: #f3f4f6; }
+.caseNameRow { display: flex; align-items: center; gap: 6px; }
+.caseName { font-size: 15.5px; font-weight: 680; color: #18181b; line-height: 1.3; }
+.caseClass { display: block; margin-top: 2px; font-size: 12px; color: #71717a; }
+.selfTag { font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: #f3f4f6; color: #52525b; font-weight: 600; }
+
+.caseInfoBox { margin-top: 12px; padding: 11px 12px; border-radius: 12px; background: #f7f7f6; display: flex; flex-direction: column; gap: 7px; }
+.ciRow { display: flex; align-items: flex-start; gap: 10px; font-size: 12.5px; line-height: 1.5; }
+.ciKey { width: 54px; flex-shrink: 0; color: #8b8b95; }
+.ciVal { flex: 1; min-width: 0; color: #27272a; overflow-wrap: anywhere; }
+.ciVal.strong { font-weight: 680; color: #18181b; }
+
+.photoRow { display: flex; gap: 8px; margin-top: 11px; flex-wrap: wrap; }
+.evThumb { width: 76px; height: 76px; border-radius: 11px; background: #f3f4f6; border: 1px solid #e5e7eb; }
+
+.caseForm { margin-top: 13px; padding-top: 13px; border-top: 1px solid #f1f1f3; }
+.timeGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.timeCell { display: flex; align-items: center; justify-content: space-between; height: 40px; padding: 0 12px; border-radius: 10px; background: #f7f7f6; border: 1px solid #e5e7eb; }
+.timeLbl { font-size: 12px; color: #71717a; }
+.timeVal { font-size: 14px; font-weight: 650; color: #18181b; }
+.noteIn { width: 100%; height: 40px; margin-top: 9px; padding: 0 12px; border-radius: 10px; background: #f7f7f6; border: 1px solid #e5e7eb; font-size: 13px; color: #18181b; }
+
+.caseBtns { display: flex; gap: 8px; margin-top: 11px; }
+.cBtn { display: inline-flex; align-items: center; justify-content: center; height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid transparent; font-size: 13px; font-weight: 600; line-height: 1; }
+.cBtn.ghost { flex: 0 0 auto; min-width: 66px; background: #f3f4f6; border-color: #e5e7eb; color: #4b5563; }
+.cBtn.rose { flex: 0 0 auto; min-width: 74px; background: #fff1f2; border-color: #fecdd3; color: #be123c; }
+.cBtn.pine { flex: 1; background: #0f5d46; border-color: #0f5d46; color: #ffffff; }
 </style>

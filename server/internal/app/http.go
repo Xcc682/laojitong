@@ -70,6 +70,7 @@ func (a *App) Router() *gin.Engine {
 	auth.PUT("/activities/:id/leader", a.write(true, a.assignLeader))
 	auth.POST("/activities/:id/actions", a.write(true, a.activityAction))
 	auth.GET("/activities/:id/fences", a.txRead((*readCtx).activityFences))
+	auth.GET("/activities/:id/roster", a.txRead((*readCtx).activityRoster))
 	auth.GET("/activities/:id/cases", a.txRead((*readCtx).activityCases))
 	auth.GET("/activities/:id/applications", a.txRead((*readCtx).applications))
 	auth.POST("/activities/:id/applications/:eid", a.write(true, a.reviewEnrollment))

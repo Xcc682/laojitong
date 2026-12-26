@@ -333,6 +333,10 @@ func (a *App) handleUploadCompletionPhoto(c *gin.Context) {
 		writeError(c, rid, errConflict("INVALID_STATE", "活动进行中才能上传完成照片", map[string]any{"status": act.Status}))
 		return
 	}
+	if act.Status == "out" && strings.TrimSpace(act.CompletionPhotoURL) != "" {
+		writeError(c, rid, errConflict("PHOTO_SEALED", "本场完成照已防伪存证，不可重复覆盖", nil))
+		return
+	}
 
 	proofTime := now
 	var geoVerified bool
