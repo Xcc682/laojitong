@@ -58,9 +58,9 @@ const canForm = computed(() =>
 const geoLine = (g) => {
   if (!g) return '无定位记录'
   if (g.status !== 'ok') return '旧版记录未保存定位'
-  const hit = g.fence_name ? `命中「${g.fence_name}」 · ` : ''
-  const rad = g.radius_m != null ? ` · 当时围栏 ${g.radius_m} 米` : ''
-  return `${hit}距围栏中心约 ${Math.round(g.distance_m)} 米 · 精度 ±${Math.round(g.accuracy_m)} 米${rad}`
+  const hit = g.fence_name ? `位于「${g.fence_name}」 · ` : ''
+  const rad = g.radius_m != null ? ` · 范围 ${g.radius_m} 米` : ''
+  return `${hit}距中心约 ${Math.round(g.distance_m)} 米 · 误差 ±${Math.round(g.accuracy_m)} 米${rad}`
 }
 const rejSummary = computed(() =>
   (props.r.geo_rejections || [])
@@ -201,14 +201,14 @@ async function act(action) {
         <dd :class="{ missing: !r.out_at }">{{ r.out_at ? fmt(r.out_at, 'HH:mm:ss') : '未采集' }}</dd>
         <dt>签到定位</dt>
         <dd class="geoDd" :class="{ missing: !r.geo_in || r.geo_in.status !== 'ok' }">
-          <span v-if="r.geo_in && r.geo_in.status === 'ok'" class="geoBadge ok"><i class="geoBadgeDot"></i>围栏内</span>
+          <span v-if="r.geo_in && r.geo_in.status === 'ok'" class="geoBadge ok"><i class="geoBadgeDot"></i>范围内</span>
           <span v-else-if="r.geo_in" class="geoBadge legacy">历史记录</span>
           <span v-else class="geoBadge miss">未采集</span>
           <span class="geoVal">{{ geoLine(r.geo_in) }}</span>
         </dd>
         <dt>签退定位</dt>
         <dd class="geoDd" :class="{ missing: !r.geo_out || r.geo_out.status !== 'ok' }">
-          <span v-if="r.geo_out && r.geo_out.status === 'ok'" class="geoBadge ok"><i class="geoBadgeDot"></i>围栏内</span>
+          <span v-if="r.geo_out && r.geo_out.status === 'ok'" class="geoBadge ok"><i class="geoBadgeDot"></i>范围内</span>
           <span v-else-if="r.geo_out" class="geoBadge legacy">历史记录</span>
           <span v-else class="geoBadge miss">未采集</span>
           <span class="geoVal">{{ geoLine(r.geo_out) }}</span>

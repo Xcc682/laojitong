@@ -208,10 +208,16 @@ func (a *App) createRound(w *writeCtx) (any, error) {
 	switch act.Status {
 	case "in":
 		kind = "in"
+		if act.StartAt != nil && w.now.Before(*act.StartAt) {
+			return nil, errConflict("PHASE_CHANGED", "活动尚未开始，暂不能生成签到码", map[string]any{"status": act.Status})
+		}
+		if act.EndAt != nil && w.now.After(*act.EndAt) {
+			return nil, errConflict("PHASE_CHANGED", "已超过活动结束时间，不能生成签到码", map[string]any{"status": act.Status})
+		}
 	case "out":
 		kind = "out"
 	default:
-		return nil, errConflict("PHASE_CHANGED", "当前阶段不能生成动态码：活动未开场、已结束或不在签到/签退阶段", map[string]any{"status": act.Status})
+		return nil, errConflict("PHASE_CHANGED", "当前阶段不能生成动态码：活动未开始、已结束或不在签到/签退阶段", map[string]any{"status": act.Status})
 	}
 	rnd, reused, aerr := a.ensureRound(w.ctx(), w.tx, act, kind, w.now)
 	if aerr != nil {
@@ -440,6 +446,14 @@ func (a *App) attendanceFor(w *writeCtx, id string, in attendanceInput) (any, er
 			msg = "当前阶段不能" + kindLabel(in.Kind)
 		}
 		return nil, errConflict("PHASE_CHANGED", msg, map[string]any{"status": act.Status})
+	}
+	if in.Kind == "in" {
+		if act.StartAt != nil && now.Before(*act.StartAt) {
+			return nil, errConflict("PHASE_CHANGED", "活动尚未开始，暂不能签到", map[string]any{"status": act.Status})
+		}
+		if act.EndAt != nil && now.After(*act.EndAt) {
+			return nil, errConflict("PHASE_CHANGED", "已超过活动结束时间，不能签到", map[string]any{"status": act.Status})
+		}
 	}
 	if act.EndAt != nil && now.After(act.EndAt.Add(a.Cfg.CodeWindow)) {
 		return nil, errConflict("PHASE_CHANGED", "已超过签退窗口，现场核验凭证已失效", nil)

@@ -242,7 +242,7 @@ func buildActivityJSON(a *ActivityRow, viewer *User, count, pending int, enroll 
 		"pending_close":    pendingClose,
 		"has_leader":       len(a.Leaders) > 0,
 		"can_import":       a.canImport(now),
-		"can_open":         a.Status == "published" && a.StartAt != nil && a.EndAt != nil && !now.Before(a.StartAt.Add(-15*time.Minute)) && now.Before(*a.EndAt),
+		"can_open":         a.Status == "published" && a.StartAt != nil && a.EndAt != nil && !now.Before(*a.StartAt) && now.Before(*a.EndAt),
 		"enrollment_state": es,
 		"geo_radius_m":     a.GeoRadiusM,
 		"attendance_mode":  attendanceModeOf(a.AttendanceMode),

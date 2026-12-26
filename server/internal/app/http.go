@@ -52,6 +52,7 @@ func (a *App) Router() *gin.Engine {
 	auth.GET("/me", a.handleMe)
 	auth.GET("/state", a.txRead(func(r *readCtx) (any, error) { return r.buildState() }))
 	auth.GET("/my-history", a.txRead((*readCtx).myHistory))
+	auth.GET("/my-led-activities", a.txRead((*readCtx).myLedActivities))
 	auth.GET("/maps/config", a.handleMapConfig)
 	auth.GET("/maps/search", a.handleMapSearch)
 	auth.GET("/maps/regeo", a.handleMapRegeo)
@@ -82,6 +83,7 @@ func (a *App) Router() *gin.Engine {
 
 	auth.GET("/reports/terms", a.handleReportTerms)
 	auth.GET("/reports/activities", a.handleReportActivities)
+	auth.GET("/reports/dashboard", a.handleReportDashboard)
 
 	r.NoRoute(func(c *gin.Context) {
 		writeError(c, requestIDOf(c), errNotFound("接口不存在"))

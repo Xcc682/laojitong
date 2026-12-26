@@ -19,9 +19,9 @@ const kpis = computed(() => {
   const totalJoins = all.value.filter((a) => !['draft', 'cancelled'].includes(a.status)).reduce((n, a) => n + Number(a.count || 0), 0)
   return [
     { label: '进行中', value: liveCount, sub: '现场签到/签退', tone: 'pine', icon: Clock3, click: () => { tab.value = '进行中' } },
-    { label: '报名中', value: openCount, sub: '可开放申请', tone: 'sage', icon: CalendarDays, click: () => { tab.value = '报名中' } },
-    { label: '已结束', value: closedCount, sub: '时长已自动统计', tone: 'neutral', icon: CheckCircle2, click: () => { tab.value = '已结束' } },
-    { label: '累计报名', value: totalJoins, sub: '本学期正式人次', tone: 'gold', icon: Users, click: () => emit('go', 'reports') },
+    { label: '报名中', value: openCount, sub: '开放报名中', tone: 'sage', icon: CalendarDays, click: () => { tab.value = '报名中' } },
+    { label: '已结束', value: closedCount, sub: '时长自动统计', tone: 'neutral', icon: CheckCircle2, click: () => { tab.value = '已结束' } },
+    { label: '累计报名', value: totalJoins, sub: '本学期报名人次', tone: 'gold', icon: Users, click: () => emit('go', 'reports') },
   ]
 })
 const emit = defineEmits(['open', 'go', 'edit', 'review'])
@@ -97,7 +97,7 @@ watch(list, (v) => (pg.value = Math.min(pg.value, Math.max(1, Math.ceil(v.length
         <div class="coverBody" v-else>
           <div class="live"><i />PTU 劳动教育工作台</div>
           <h2>暂无进行中的活动</h2>
-          <p class="coverEmptySub">点击新建活动，快速发布校园劳动任务与多点签到围栏</p>
+          <p class="coverEmptySub">点击新建活动，快速发布校园劳动任务</p>
           <button class="action" @click="emit('edit', {})"><span>新建活动</span><ArrowRight /></button>
         </div>
       </section>

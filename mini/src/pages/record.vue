@@ -72,8 +72,8 @@ const tip = computed(() => {
   if (x.status === 'returned') return { tone: 'amber', text: '需补充：' + (x.reason || '请补充说明与现场照片') }
   if (x.status === 'rejected') return { tone: 'red', text: '未通过：' + (x.reason || '缺少有效依据') }
   if (x.status === 'submitted') return { tone: 'blue', text: '申请已提交，等待审核' }
-  if (x.status === 'verified') return { tone: 'blue', text: '已核实，等待入账' }
-  if (x.status === 'ready') return { tone: 'blue', text: '考勤完整，等待入账' }
+  if (x.status === 'verified') return { tone: 'blue', text: '已核实，等待计入' }
+  if (x.status === 'ready') return { tone: 'blue', text: '考勤完整，等待计入' }
   if (x.status === 'active') return { tone: 'faint', text: '活动进行中' }
   return null
 })
@@ -90,9 +90,9 @@ const geoText = (g) => {
     rad = num(g.radius_m),
     name = String(g.fence_name || '').trim()
   const parts = []
-  parts.push(dist != null ? (name ? `距${name}中心 ${dist} 米` : `距场地中心 ${dist} 米`) : name ? `命中${name}` : '定位已记录')
-  if (acc != null) parts.push(`精度 ±${acc} 米`)
-  if (rad != null) parts.push(`围栏 ${rad} 米`)
+  parts.push(dist != null ? (name ? `距${name}中心 ${dist} 米` : `距场地中心 ${dist} 米`) : name ? `位于${name}` : '定位已记录')
+  if (acc != null) parts.push(`误差 ±${acc} 米`)
+  if (rad != null) parts.push(`范围 ${rad} 米`)
   return parts.join(' · ')
 }
 const hasGeoAttendance = computed(() => !!(r.value?.in_at || r.value?.out_at))
@@ -108,7 +108,7 @@ const rejWhat = (g) => {
   const name = String(g.fence_name || '').trim()
   if (name) parts.push(name)
   if (g.distance_m != null && Number.isFinite(Number(g.distance_m))) parts.push(`约 ${Math.round(Number(g.distance_m))} 米`)
-  if (g.radius_m != null && Number.isFinite(Number(g.radius_m))) parts.push(`围栏 ${Math.round(Number(g.radius_m))} 米`)
+  if (g.radius_m != null && Number.isFinite(Number(g.radius_m))) parts.push(`范围 ${Math.round(Number(g.radius_m))} 米`)
   return parts.join(' · ')
 }
 const canApply = computed(() => !archived.value && ['exception', 'returned', 'rejected', 'approved'].includes(r.value?.status))

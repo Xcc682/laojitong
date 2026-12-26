@@ -149,7 +149,7 @@ async function submit(){
       <view class="flowLine"></view>
       <view class="flowStep"><view class="flowDot">2</view><text class="flowLabel">带队核实</text></view>
       <view class="flowLine"></view>
-      <view class="flowStep"><view class="flowDot">3</view><text class="flowLabel">审核入账</text></view>
+      <view class="flowStep"><view class="flowDot">3</view><text class="flowLabel">审核计入</text></view>
     </view>
 
     <view class="formHead">

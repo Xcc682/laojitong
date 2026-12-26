@@ -12,9 +12,9 @@ const emit = defineEmits(['update:scope', 'update:targets', 'change'])
 
 const SCOPES = [
   { key: 'all', label: '全校', icon: School },
-  { key: 'college', label: '按学院', icon: Building2 },
-  { key: 'major', label: '按专业', icon: GraduationCap },
-  { key: 'class', label: '按班级', icon: Users },
+  { key: 'college', label: '学院', icon: Building2 },
+  { key: 'major', label: '专业', icon: GraduationCap },
+  { key: 'class', label: '班级', icon: Users },
 ]
 
 const loading = ref(false)
@@ -269,7 +269,7 @@ const activePlaceholder = computed(() => {
         <span v-else-if="(pickedByScope[scope] || []).length" class="audHit">
           已选 {{ pickedByScope[scope].length }} 项 · 约覆盖 <b>{{ matchedCount }}</b> 名学生
         </span>
-        <span v-else class="audHint">最小粒度为班级；未选中的学生不会看到本场活动</span>
+        <span v-else class="audHint">仅选中的学生可见并申请本场活动</span>
       </div>
     </div>
   </div>

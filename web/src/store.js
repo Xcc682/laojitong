@@ -49,14 +49,14 @@ export const labels = {
   ready: '待确认',
   submitted: '补签申请',
   returned: '待补充',
-  verified: '核实待确认',
-  approved: '已入账',
+  verified: '待确认',
+  approved: '已计入',
   rejected: '未通过',
 }
 export const credits = {
   below: '未达标',
-  eligible: '已达标待确认',
-  get granted() { return '已入账 ' + ((data.term?.credit_hundredths || 50) / 100).toFixed(2) },
+  eligible: '已达标待认定',
+  get granted() { return '已认定 ' + ((data.term?.credit_hundredths || 50) / 100).toFixed(2) },
   pending: '学分待复核',
   revoked: '已撤销',
 }
@@ -101,6 +101,7 @@ function deviceId() {
   }
   return id
 }
+export const campusOptions = ['紫霄中区', '紫霄西区', '紫霄东区']
 export const geoPresets = {
   紫霄中区: { lat: 25.5116, lng: 119.0485 },
   紫霄西区: { lat: 25.5122, lng: 119.0462 },

@@ -100,14 +100,14 @@ onPullDownRefresh(() => finishPullRefresh(load))
         </view>
 
         <view class="hoursFoot">
-          <text class="hoursFootText num">累计已入账 {{ entries.length }} 场 · 共 {{ totalMinutes }} 分钟</text>
+          <text class="hoursFootText num">累计已计入 {{ entries.length }} 场 · 共 {{ totalMinutes }} 分钟</text>
           <text class="hoursFootTag">仅计有效时长</text>
         </view>
       </view>
 
       <view class="card billCard fade-up">
         <view class="billHead">
-          <text class="billTitle">入账明细</text>
+          <text class="billTitle">学时记录</text>
           <text class="billSub num">{{ rows.length }} 场 · 共 {{ scopeMinutes }} 分钟</text>
         </view>
         <view

@@ -1,43 +1,71 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import Sprout from '../components/Sprout.vue'
-import { db, loaded, refresh, pullRefresh, releasePullRefresh, resumePullRefresh, error, busy, go, title, when, placeOf, cover } from '../service'
+import { db, request, finishPullRefresh, releasePullRefresh, resumePullRefresh, busy, go, title, when, placeOf, cover, termLabel } from '../service'
 
 const stages = { published: '待开始', in: '签到中', out: '签退中', closed: '已结束', cancelled: '已撤销' }
+const items = ref([])
+const ready = ref(false)
+const err = ref('')
+
+const currentTermId = computed(() => db.terms?.find((t) => t.is_current)?.id || db.term?.id || '')
 const groups = computed(() => {
-  const mine = db.activities.filter(a => a.leading)
+  const mine = items.value
   return [
-    { name: '进行中', active: true, items: mine.filter(a => ['in', 'out'].includes(a.status)) },
-    { name: '待开始', active: true, items: mine.filter(a => a.status === 'published') },
-    { name: '历史活动', active: false, items: mine.filter(a => ['closed', 'cancelled'].includes(a.status)) },
-  ].filter(group => group.items.length)
+    { name: '进行中', active: true, items: mine.filter((a) => ['in', 'out'].includes(a.status)) },
+    { name: '待开始', active: true, items: mine.filter((a) => a.status === 'published') },
+    { name: '历史带队', active: false, items: mine.filter((a) => ['closed', 'cancelled'].includes(a.status)) },
+  ].filter((group) => group.items.length)
 })
-const pendingTotal = computed(() => db.activities.filter(a => a.leading && a.status === 'published').reduce((n, a) => n + (Number(a.pending_count) || 0), 0))
+const pendingTotal = computed(() => items.value.filter((a) => a.status === 'published').reduce((n, a) => n + (Number(a.pending_count) || 0), 0))
 function openReview(a) { go('review-applications', a.id) }
 function openCases(a) { go('review-cases', a.id) }
+function openCard(group, a) {
+  if (group.active) go('field', a.id)
+  else go('detail', a.id, '', a.term_id || '')
+}
+const isCurrentTerm = (a) => !currentTermId.value || a.term_id === currentTermId.value
+
+let epoch = 0
+async function loadLed() {
+  const seq = ++epoch
+  err.value = ''
+  try {
+    const res = await request('/my-led-activities')
+    if (seq !== epoch) return
+    items.value = Array.isArray(res?.items) ? res.items : []
+    ready.value = true
+  } catch (e) {
+    if (seq !== epoch) return
+    err.value = e.message || '加载失败，请重试'
+    ready.value = true
+  }
+}
+
 let timer, pageRef
 function stop() { clearInterval(timer) }
 onShow(() => {
   stop()
   pageRef = getCurrentPages().slice(-1)[0]
   resumePullRefresh(pageRef)
-  refresh()
-  timer = setInterval(() => { if (!busy.value) refresh() }, 4000)
+  loadLed()
+  timer = setInterval(() => { if (!busy.value) loadLed() }, 4500)
 })
 onHide(() => { releasePullRefresh(pageRef); stop() })
 onUnload(() => { releasePullRefresh(pageRef, true); stop() })
-onPullDownRefresh(pullRefresh)
+onPullDownRefresh(() => finishPullRefresh(loadLed))
 </script>
 
 <template>
   <view class="wrap assignedPage">
-    <view v-if="error" class="alert" role="button" @tap="refresh">{{ error }} · 重试</view>
-    <Sprout v-else-if="!loaded" />
+    <view v-if="err" class="alert" role="button" @tap="loadLed">{{ err }} · 重试</view>
+    <Sprout v-else-if="!ready" />
     <view v-else-if="!groups.length" class="empty">
       <view class="em-icon"><UniIcons type="calendar" size="26" color="#47655b" /></view>
       <text class="em-title">暂无带队活动</text>
+      <text class="assignedEmptySub">被指派为活动带队人后，相关活动会显示在这里</text>
     </view>
     <view v-for="group in groups" :key="group.name" class="assignedGroup">
       <view class="heading">
@@ -45,13 +73,14 @@ onPullDownRefresh(pullRefresh)
         <text class="count">{{ group.items.length }} 场<template v-if="group.name === '待开始' && pendingTotal"> · 待审核 {{ pendingTotal }}</template></text>
       </view>
       <view v-for="a in group.items" :key="a.id" class="card assignedCard fade-up" role="button" tabindex="0"
-        hover-class="tapHighlight" :hover-start-time="0" @tap="go(group.active ? 'field' : 'detail', a.id)">
+        hover-class="tapHighlight" :hover-start-time="0" @tap="openCard(group, a)">
         <view class="assignedMain">
           <image :src="cover(a)" mode="aspectFill" class="assignedCover" />
           <view class="grow">
             <text class="assignedTitle">{{ title(a) }}</text>
             <view class="assignedMeta"><UniIcons type="clock" size="14" color="#566960" />{{ when(a) }}</view>
             <view class="assignedMeta"><UniIcons type="location" size="14" color="#566960" />{{ placeOf(a) }}</view>
+            <text v-if="!group.active && a.term_name" class="assignedTerm">{{ termLabel({ name: a.term_name }) }}</text>
           </view>
         </view>
         <view class="assignedFoot">
@@ -63,14 +92,14 @@ onPullDownRefresh(pullRefresh)
           <text class="assignedLink">{{ group.active ? '现场管理' : '活动详情' }}</text>
           <UniIcons type="right" size="14" color="#0f5d46" />
         </view>
-        <view v-if="a.status === 'published' || a.status === 'closed'" class="reviewRow">
+        <view v-if="a.status === 'published' || (a.status === 'closed' && isCurrentTerm(a))" class="reviewRow">
           <button v-if="a.status === 'published'" role="button" tabindex="0" class="reviewBtn" hover-class="reviewBtnTap" :hover-start-time="0"
             @tap.stop="openReview(a)">
             <UniIcons type="notification" size="14" color="#0f5d46" />
             <text>报名审核</text>
             <text v-if="a.pending_count" class="reviewBadge num">{{ a.pending_count }}</text>
           </button>
-          <button v-if="a.status === 'closed'" role="button" tabindex="0" class="reviewBtn" hover-class="reviewBtnTap" :hover-start-time="0"
+          <button v-if="a.status === 'closed' && isCurrentTerm(a)" role="button" tabindex="0" class="reviewBtn" hover-class="reviewBtnTap" :hover-start-time="0"
             @tap.stop="openCases(a)">
             <UniIcons type="compose" size="14" color="#0f5d46" />
             <text>补签核实</text>
@@ -84,6 +113,7 @@ onPullDownRefresh(pullRefresh)
 
 <style>
 .assignedPage .empty {min-height:65vh}
+.assignedEmptySub {margin-top:4px;font-size:12.5px;color:var(--muted);text-align:center}
 .assignedGroup + .assignedGroup {margin-top:24px}
 .assignedCard {padding:15px}
 .assignedMain,.assignedMeta,.assignedFoot {display:flex;align-items:center}
@@ -91,6 +121,7 @@ onPullDownRefresh(pullRefresh)
 .assignedCover {width:74px;height:80px;border-radius:13px;flex-shrink:0}
 .assignedTitle {display:block;font-size:16px;font-weight:680;line-height:1.4}
 .assignedMeta {gap:5px;margin-top:5px;font-size:12px;color:#52645e}
+.assignedTerm {display:inline-block;margin-top:5px;font-size:11px;color:#7c8680}
 .assignedFoot {border-top:1px solid #e5eeeb;margin-top:13px;padding-top:12px;font-size:12px;color:var(--muted);gap:5px}
 .assignedStat {min-width:0;font-size:12.5px;color:var(--ink-2);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .assignedLink {color:#0f5d46;font-weight:600;font-size:14px;flex:none}

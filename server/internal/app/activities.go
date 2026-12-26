@@ -927,10 +927,10 @@ func (a *App) activityAction(w *writeCtx) (any, error) {
 			return nil, errConflict("INVALID_STATE", "活动时间不完整，无法开场", nil)
 		}
 		if now.Before(act.StartAt.Add(-a.Cfg.OpenBeforeStart)) {
-			return nil, errConflict("PHASE_CHANGED", "尚未到可开场时间：开始前 15 分钟内才可开场", nil)
+			return nil, errConflict("PHASE_CHANGED", "活动尚未开始，请在活动开始后再开启签到", nil)
 		}
 		if !now.Before(*act.EndAt) {
-			return nil, errConflict("PHASE_CHANGED", "已超过计划结束时间，不能开场；请填写原因关闭该未开展场次", nil)
+			return nil, errConflict("PHASE_CHANGED", "已超过活动结束时间，无法开启签到；请填写原因关闭活动", nil)
 		}
 		// 开场前若仍有待审申请：必须显式确认（confirm_pending:true），否则拦截，防止无意令申请全部失效。
 		pending, err := pendingEnrollmentCount(w.ctx(), w.tx, id)

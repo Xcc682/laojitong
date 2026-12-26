@@ -123,16 +123,15 @@ function rowSummary(row, i) {
   const lng = parseNumber(row.lngText)
   const rad = String(row.radiusText ?? '').trim()
   const radOk = /^\d+$/.test(rad) && Number(rad) >= RADIUS_MIN && Number(rad) <= RADIUS_MAX
-  const radText = rad === '' ? '半径待填' : `${rad} 米${radOk ? '' : '（待修正）'}`
-  if (isCoord(lat, lng)) return `${radText} · ${sourceText(row, true)}`
-  return `${radText} · 未选点`
+  const radText = rad === '' ? '半径待填' : `半径 ${rad} 米${radOk ? '' : '（待修正）'}`
+  if (isCoord(lat, lng)) return radText
+  return `${radText} · 未选地点`
 }
 function sourceText(row, short = false) {
   const s = String(row.source || '')
-  if (!s) return short ? '未选点' : '待选点'
-  if (s.startsWith('preset:')) return short ? '校区预设' : `校区预设（${s.slice(7)}）`
-  const label = { amap: '高德选点', locate: '当前定位', manual: '手动输入', saved: '已保存位置' }[s] || s
-  return short ? label : label
+  if (!s) return '待选点'
+  if (s.startsWith('preset:')) return s.slice(7)
+  return { amap: '已选点', locate: '当前定位', manual: '手动坐标', saved: '已保存' }[s] || s
 }
 function allowedMeters(row) {
   const rad = String(row?.radiusText ?? '').trim()
@@ -333,7 +332,7 @@ function validate(requireAtLeastOne = true, opts = {}) {
   clearAllErrors()
   if (!rows.length) {
     if (requireAtLeastOne) {
-      errors.list = '请至少设置一处有效签到围栏（30–500 米）'
+      errors.list = '请至少设置一处签到范围（30–500 米）'
       const res = { ok: false, first: 'fences', payload: null }
       if (opts.reveal !== false) focusFirstError('fences')
       return res
@@ -345,7 +344,7 @@ function validate(requireAtLeastOne = true, opts = {}) {
     const row = rows[i]
     const e = errors.items[i]
     const name = String(row.name || '').trim()
-    if (name && charLen(name) > NAME_MAX) e.name = '围栏名称最多 30 个字'
+    if (name && charLen(name) > NAME_MAX) e.name = '地点名称最多 30 个字'
 
     const latT = String(row.latText ?? '').trim()
     const lngT = String(row.lngText ?? '').trim()
@@ -353,31 +352,31 @@ function validate(requireAtLeastOne = true, opts = {}) {
     const lngN = lngT ? Number(lngT) : NaN
     let latOk = Number.isFinite(latN) && latN >= -90 && latN <= 90
     let lngOk = Number.isFinite(lngN) && lngN >= -180 && lngN <= 180
-    if (!latT) e.lat = `请为第 ${i + 1} 处选择围栏中心（地图选点或填写纬度）`
-    else if (!latOk) e.lat = '围栏纬度须为 -90 至 90 之间的数字'
-    if (!lngT) e.lng = `请为第 ${i + 1} 处选择围栏中心（地图选点或填写经度）`
-    else if (!lngOk) e.lng = '围栏经度须为 -180 至 180 之间的数字'
+    if (!latT) e.lat = `请为第 ${i + 1} 处在地图上选择签到位置`
+    else if (!latOk) e.lat = '纬度须为 -90 至 90 之间的数字'
+    if (!lngT) e.lng = `请为第 ${i + 1} 处在地图上选择签到位置`
+    else if (!lngOk) e.lng = '经度须为 -180 至 180 之间的数字'
     let coordsValid = latOk && lngOk && !(latN === 0 && lngN === 0)
     if (latOk && lngOk && latN === 0 && lngN === 0) {
-      e.lat = '围栏坐标不能为 0,0，请选择有效位置'
+      e.lat = '坐标无效，请重新选择位置'
       coordsValid = false
     }
 
     const rt = String(row.radiusText ?? '').trim()
     let radOk = false
     let radN = NaN
-    if (rt === '') e.radius_m = `请填写围栏半径（${RADIUS_MIN}–${RADIUS_MAX} 米）`
-    else if (!/^\d+$/.test(rt)) e.radius_m = `围栏半径须为 ${RADIUS_MIN}–${RADIUS_MAX} 的整数米`
+    if (rt === '') e.radius_m = `请填写签到半径（${RADIUS_MIN}–${RADIUS_MAX} 米）`
+    else if (!/^\d+$/.test(rt)) e.radius_m = `签到半径须为 ${RADIUS_MIN}–${RADIUS_MAX} 的整数米`
     else {
       radN = Number(rt)
-      if (radN < RADIUS_MIN || radN > RADIUS_MAX) e.radius_m = `围栏半径须为 ${RADIUS_MIN}–${RADIUS_MAX} 的整数米`
+      if (radN < RADIUS_MIN || radN > RADIUS_MAX) e.radius_m = `签到半径须为 ${RADIUS_MIN}–${RADIUS_MAX} 的整数米`
       else radOk = true
     }
 
     for (let j = 0; j < prev.length; j++) {
       const p = prev[j]
       if (!e.name && name && p.name && name.toLowerCase() === p.name.toLowerCase())
-        e.name = `围栏名称不能与第 ${j + 1} 处「${p.rawName}」重复`
+        e.name = `地点名称不能与第 ${j + 1} 处「${p.rawName}」重复`
       if (
         !e.lat &&
         coordsValid &&
@@ -385,7 +384,7 @@ function validate(requireAtLeastOne = true, opts = {}) {
         Math.abs(latN - p.lat) <= 1e-9 &&
         Math.abs(lngN - p.lng) <= 1e-9
       )
-        e.lat = `围栏中心点不能与第 ${j + 1} 处「${p.rawName || '第' + (j + 1) + '处'}」重复，请重新选点`
+        e.lat = `位置不能与第 ${j + 1} 处「${p.rawName || '第' + (j + 1) + '处'}」重复，请重新选点`
     }
     prev.push({
       rawName: name || '',
@@ -484,10 +483,10 @@ defineExpose({ validate, payload: buildPayload, applyServerError, focusFirstErro
     <div class="feHead">
       <div class="feHeadCopy">
         <strong>签到范围</strong>
-        <span>共 {{ rows.length }} 处 · 签到、签退命中任意一处即可</span>
+        <span>共 {{ rows.length }} 处 · 在任意一处范围内均可打卡</span>
       </div>
       <el-button class="fenceAddBtn" plain @click="addRow()">
-        <Plus :size="15" aria-hidden="true" />添加签到范围
+        <Plus :size="15" aria-hidden="true" />添加地点
       </el-button>
     </div>
     <p v-if="errorSummary" class="feErrSum" role="alert">{{ errorSummary }}</p>
@@ -529,14 +528,14 @@ defineExpose({ validate, payload: buildPayload, applyServerError, focusFirstErro
     <GeoMapPicker ref="geoRef" :points="points" :active-key="activeKey" :campus="campus" @select="onSelect" @pick="onPick" />
 
     <div class="feQuick">
-      <span class="feQuickLabel">当前范围快捷选点</span>
+      <span class="feQuickLabel">快捷定位</span>
       <button
         type="button"
         class="feQuickBtn locate"
         :disabled="!!locatingKey && locatingKey === activeKey"
         @click="locate(active)"
       >
-        <LocateFixed :size="13" aria-hidden="true" />{{ locatingKey && locatingKey === activeKey ? '定位中…' : '使用当前定位' }}
+        <LocateFixed :size="13" aria-hidden="true" />{{ locatingKey && locatingKey === activeKey ? '定位中…' : '当前位置' }}
       </button>
       <button type="button" class="feQuickBtn" @click="applyPreset(active, '紫霄中区')">
         <MapPin :size="13" aria-hidden="true" />紫霄中区
@@ -552,8 +551,8 @@ defineExpose({ validate, payload: buildPayload, applyServerError, focusFirstErro
     <div v-if="activeRow" class="feCard" :key="activeRow.key">
       <div class="feCardHead">
         <h5>第 {{ active + 1 }} 处签到范围</h5>
-        <span class="feSrc" :class="['src-' + String(activeRow.source || 'none').split(':')[0], { poor: activeRow.source === 'locate' && activeRow.accuracy > 100 }]">
-          {{ sourceText(activeRow) }}<template v-if="activeRow.source === 'locate' && activeRow.accuracy"> ±{{ Math.round(activeRow.accuracy) }} 米<template v-if="activeRow.accuracy > 100"> · 误差较大，请点地图微调</template></template>
+        <span v-if="!activeRow.source || (activeRow.source === 'locate' && activeRow.accuracy > 100)" class="feSrc" :class="['src-' + String(activeRow.source || 'none').split(':')[0], { poor: activeRow.source === 'locate' && activeRow.accuracy > 100 }]">
+          {{ !activeRow.source ? '未选点' : `定位误差 ±${Math.round(activeRow.accuracy)} 米，请点地图微调` }}
         </span>
       </div>
       <el-form-item label="地点名称（选填）" :error="errors.items[active]?.name" :id="`fence-${active}-name`" class="feField">
@@ -568,7 +567,7 @@ defineExpose({ validate, payload: buildPayload, applyServerError, focusFirstErro
       </el-form-item>
 
       <div class="feGrid">
-        <el-form-item label="围栏半径" :error="errors.items[active]?.radius_m" :id="`fence-${active}-radius_m`" class="feField">
+        <el-form-item label="签到半径" :error="errors.items[active]?.radius_m" :id="`fence-${active}-radius_m`" class="feField">
           <div class="feRadiusWrap">
             <el-input
               v-model="activeRow.radiusText"
@@ -578,7 +577,7 @@ defineExpose({ validate, payload: buildPayload, applyServerError, focusFirstErro
               step="10"
               inputmode="numeric"
               placeholder="30–500"
-              aria-label="围栏半径（米）"
+              aria-label="签到半径（米）"
               @input="onRadiusInput(active)"
             >
               <template #suffix>米</template>
@@ -595,25 +594,24 @@ defineExpose({ validate, payload: buildPayload, applyServerError, focusFirstErro
                 {{ r }}
               </button>
             </div>
-            <small class="feAllowed">最远允许约 <b>{{ allowedMeters(activeRow) }}</b> 米（含精度容差 min(精度÷2, 20, 半径÷2)）</small>
           </div>
         </el-form-item>
         <div class="feCoordGrid">
-          <el-form-item label="纬度（WGS84）" :error="errors.items[active]?.lat" :id="`fence-${active}-lat`" class="feField">
+          <el-form-item label="纬度" :error="errors.items[active]?.lat" :id="`fence-${active}-lat`" class="feField">
             <el-input
               v-model="activeRow.latText"
               inputmode="decimal"
               placeholder="如 25.511800"
-              aria-label="围栏纬度（WGS84）"
+              aria-label="纬度"
               @input="onLatInput(active)"
             />
           </el-form-item>
-          <el-form-item label="经度（WGS84）" :error="errors.items[active]?.lng" :id="`fence-${active}-lng`" class="feField">
+          <el-form-item label="经度" :error="errors.items[active]?.lng" :id="`fence-${active}-lng`" class="feField">
             <el-input
               v-model="activeRow.lngText"
               inputmode="decimal"
               placeholder="如 119.048330"
-              aria-label="围栏经度（WGS84）"
+              aria-label="经度"
               @input="onLngInput(active)"
             />
           </el-form-item>

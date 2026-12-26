@@ -35,9 +35,9 @@ const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 const sourceLabel = (s) => {
   const v = String(s || '')
-  if (!v) return '已选择位置'
-  if (v.startsWith('preset:')) return '校区预设（' + v.slice(7) + '）'
-  return { amap: '高德选点', locate: '当前定位', manual: '手动输入', saved: '已保存位置' }[v] || v
+  if (!v) return '已选位置'
+  if (v.startsWith('preset:')) return v.slice(7)
+  return { amap: '地图选点', locate: '当前定位', manual: '手动坐标', saved: '已保存' }[v] || v
 }
 
 const validPoints = computed(() => {
@@ -593,27 +593,26 @@ defineExpose({ focusKey })
     </div>
 
     <div class="geoMapBox" :class="'is-' + state">
-      <div ref="mapEl" class="geoMapCanvas" role="application" aria-label="高德地图多围栏选点"></div>
+      <div ref="mapEl" class="geoMapCanvas" role="application" aria-label="签到范围地图选点"></div>
       <div v-if="state === 'loading'" class="geoMapCover">
         <span class="geoSpin"></span>
-        <strong>正在加载高德地图…</strong>
+        <strong>正在加载地图…</strong>
       </div>
       <div v-else-if="state === 'failed'" class="geoMapCover geoMapFallback">
         <div class="geoFallbackIc"><MapPinOff :size="20" aria-hidden="true" /></div>
-        <strong>高德地图暂不可用</strong>
+        <strong>地图暂不可用</strong>
         <span>{{ failMsg }}</span>
         <div class="geoFallbackActs">
-          <button type="button" class="geoRetryBtn" @click="initMap">重新加载地图</button>
-          <span>已选点位与坐标会保留，可在下方手动填写或核对经纬度</span>
+          <button type="button" class="geoRetryBtn" @click="initMap">重新加载</button>
+          <span>可在下方手动填写经纬度</span>
         </div>
       </div>
       <template v-else-if="state === 'ready'">
-        <div class="geoMapTip"><MapPin :size="11" aria-hidden="true" />点击地图选点 · 点图钉切换 · 拖图钉微调</div>
-        <div class="geoMapDatum">底图 GCJ-02 · 存储 WGS84</div>
+        <div class="geoMapTip"><MapPin :size="11" aria-hidden="true" />点击地图选点，拖动图钉可微调</div>
         <div class="geoMapTools">
           <button type="button" title="放大" aria-label="放大地图" @click="zoomBy(1)">+</button>
           <button type="button" title="缩小" aria-label="缩小地图" @click="zoomBy(-1)">−</button>
-          <button v-if="hasActiveCoords" type="button" title="回到当前围栏中心" aria-label="回到当前围栏中心" @click="focusKey(activeKey)">
+          <button v-if="hasActiveCoords" type="button" title="回到签到中心" aria-label="回到签到中心" @click="focusKey(activeKey)">
             <Crosshair :size="14" aria-hidden="true" />
           </button>
         </div>
@@ -624,20 +623,19 @@ defineExpose({ focusKey })
       <div class="geoPickedIc"><MapPin :size="16" aria-hidden="true" /></div>
       <div class="geoPickedBody">
         <template v-if="!activePoint">
-          <strong>尚未选择场地中心</strong>
-          <span>搜索地点、点击地图、拖动图钉，或在下方手动填写经纬度</span>
+          <strong>尚未选择签到地点</strong>
+          <span>搜索地点或点击地图选点</span>
         </template>
         <template v-else>
           <strong v-if="addrLoading[activeK]">正在获取地址…</strong>
-          <strong v-else>{{ addresses[activeK] || (activePoint.source === 'manual' ? '手动输入坐标' : '已选择地图位置') }}</strong>
+          <strong v-else>{{ addresses[activeK] || (activePoint.source === 'manual' ? '自定义位置' : '已选定位置') }}</strong>
           <span class="geoPickedMeta">
-            <em class="geoSource">{{ sourceLabel(activePoint.source) }}</em>
-            <template v-if="activePoint.accuracy"> ±{{ Math.round(activePoint.accuracy) }} 米</template>
-            · WGS84 {{ Number(activePoint.lat).toFixed(6) }}, {{ Number(activePoint.lng).toFixed(6) }} · 围栏 {{ Math.round(activePoint.radius_m) }} 米
+            半径 {{ Math.round(activePoint.radius_m) }} 米
+            <template v-if="activePoint.accuracy"> · 定位误差约 ±{{ Math.round(activePoint.accuracy) }} 米</template>
           </span>
         </template>
       </div>
-      <span v-if="activePoint" class="geoPickedOk"><Check :size="12" aria-hidden="true" />已定位</span>
+      <span v-if="activePoint" class="geoPickedOk"><Check :size="12" aria-hidden="true" />已选定</span>
     </div>
   </div>
 </template>

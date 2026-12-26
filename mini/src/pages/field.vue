@@ -22,7 +22,7 @@ const pendingPrompt=ref(0)
 const pendingApps=computed(()=>Math.max(0,Number(a.value.pending_count)||0))
 const seconds=ref(0), image=ref(''), code=ref(''), failure=ref('')
 const path=computed(()=>'/activities/'+encodeURIComponent(id.value))
-const tooEarly=computed(()=>Date.parse(a.value.start_at)-now.value.valueOf()>900000)
+const tooEarly=computed(()=>Date.parse(a.value.start_at)>now.value.valueOf())
 const doneCount=computed(()=>a.value.status==='out' ? (a.value.departed||0) : (a.value.arrived||0))
 const stageTotal=computed(()=>a.value.status==='out' ? (a.value.arrived||0) : (a.value.count||0))
 const pendingCount=computed(()=>Math.max(0,stageTotal.value-doneCount.value))
@@ -51,7 +51,7 @@ async function issue(){
    deadline=started+Math.min(d.ttl_seconds*1000,Date.parse(d.expires_at)-Date.parse(d.server_time))
    seconds.value=Math.max(0,Math.ceil((deadline-Date.now())/1000))
    if(mode==='qr'){
-     if(!d.qr_payload) throw Error('二维码凭证缺失，请重试')
+     if(!d.qr_payload) throw Error('二维码获取失败，请重试')
      const qr=QRCode(0,'M')
      qr.addData(d.qr_payload)
      qr.make()
@@ -209,8 +209,8 @@ async function change(){
     <template v-else>
      <view v-if="tooEarly" class="waitHero">
       <view class="waitIcon"><UniIcons type="calendar" size="26" color="#0f5d46"/></view>
-      <text class="waitTitle">等待开放签到</text>
-      <text class="waitSub">开场前 15 分钟可开启</text>
+      <text class="waitTitle">尚未到活动时间</text>
+      <text class="waitSub">活动开始后可开启签到</text>
      </view>
      <view class="liveStrip mellow">
       <view class="stripStat"><text class="stripK">已报名</text><view class="stripVal"><text class="stripV num">{{a.count}}</text><text class="stripTotal num">/{{a.capacity}} 人</text></view></view>
@@ -226,8 +226,8 @@ async function change(){
      <UniIcons type="right" size="13" color="#6b7280"/>
     </view>
 
-    <button role="button" :tabindex="(busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at))) ? -1 : 0" :aria-disabled="!!(busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at)))" v-if="a.status!=='out'" class="btn btn-primary fieldBtn" :loading="busy" :disabled="busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at))" @tap="change">{{a.status==='in'?'切换签退':'开场签到'}}</button>
-    <view v-else class="fieldDone"><UniIcons type="checkbox-filled" size="15" color="#0f5d46"/><text>结束后自动结场</text></view>
+    <button role="button" :tabindex="(busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at))) ? -1 : 0" :aria-disabled="!!(busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at)))" v-if="a.status!=='out'" class="btn btn-primary fieldBtn" :loading="busy" :disabled="busy || tooEarly || (a.status==='in' && now.isBefore(a.start_at))" @tap="change">{{a.status==='in'?'切换签退':'开启签到'}}</button>
+    <view v-else class="fieldDone"><UniIcons type="checkbox-filled" size="15" color="#0f5d46"/><text>活动结束后自动结算</text></view>
    </view>
   </template>
   <view v-else-if="loaded" class="empty fieldEmpty">

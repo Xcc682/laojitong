@@ -84,11 +84,11 @@ function classify(it) {
       }
     }
     if (as === 'out') {
-      if (!it.in_at) return { pill: '未签到', tone: 'red', note: '结场后可申请补签' }
+      if (!it.in_at) return { pill: '未签到', tone: 'red', note: '活动结束后可申请补签' }
       return {
         pill: it.out_at ? '已签退' : '去签退',
         tone: 'pine',
-        note: it.out_at ? '签退完成 · 待结场' : `签到 ${fmt(it.in_at, 'HH:mm')} · 待签退`,
+        note: it.out_at ? '签退完成 · 待结束' : `签到 ${fmt(it.in_at, 'HH:mm')} · 待签退`,
         live: !it.out_at,
       }
     }

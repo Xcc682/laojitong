@@ -199,3 +199,78 @@ func (r *readCtx) myHistory() (any, error) {
 		"total_count":            len(items),
 	}, nil
 }
+
+// myLedActivities 返回当前学生跨全部学期带队过的全部非草稿活动，供「我的活动」常驻展示。
+// 路由：GET /api/v1/my-led-activities
+func (r *readCtx) myLedActivities() (any, error) {
+	if r.user.Role != RoleStudent {
+		return nil, errForbidden("仅学生本人可查看带队活动")
+	}
+	ctx := r.ctx()
+	if err := r.App.finalizeDue(ctx, r.tx, r.now); err != nil {
+		return nil, err
+	}
+	rows, err := r.tx.Query(ctx, `
+		SELECT
+			a.id, a.term_id, t.name, a.title, a.campus, a.place, a.status,
+			a.capacity, COALESCE(a.cover_url,''), a.start_at, a.end_at,
+			(SELECT count(*) FROM enrollments e WHERE e.activity_id=a.id AND e.state='active') AS active_cnt,
+			(SELECT count(*) FROM enrollments e WHERE e.activity_id=a.id AND e.state='pending') AS pending_cnt,
+			(SELECT count(*) FROM records rec WHERE rec.activity_id=a.id AND rec.status='submitted') AS pending_cases,
+			(SELECT count(*) FROM attendance_events ev WHERE ev.activity_id=a.id AND ev.kind='in') AS arrived_cnt,
+			(SELECT count(*) FROM attendance_events ev WHERE ev.activity_id=a.id AND ev.kind='out') AS departed_cnt
+		FROM activity_leaders al
+		JOIN activities a ON a.id=al.activity_id
+		JOIN terms t ON t.id=a.term_id
+		WHERE al.student_id=$1 AND a.status <> 'draft'
+		ORDER BY COALESCE(a.start_at, a.created_at) DESC, a.id DESC`, r.user.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]map[string]any, 0, 8)
+	for rows.Next() {
+		var id, termID, termName, title, campus, place, status, coverURL string
+		var capacity, activeCnt, pendingCnt, pendingCases, arrived, departed int
+		var startAt, endAt pgtype.Timestamptz
+		if err := rows.Scan(
+			&id, &termID, &termName, &title, &campus, &place, &status,
+			&capacity, &coverURL, &startAt, &endAt,
+			&activeCnt, &pendingCnt, &pendingCases, &arrived, &departed,
+		); err != nil {
+			return nil, err
+		}
+		m := map[string]any{
+			"id":            id,
+			"term_id":       termID,
+			"term_name":     termName,
+			"title":         title,
+			"campus":        campus,
+			"place":         place,
+			"status":        status,
+			"capacity":      capacity,
+			"cover_url":     coverURL,
+			"count":         activeCnt,
+			"pending_count": pendingCnt,
+			"pending_cases": pendingCases,
+			"arrived":       arrived,
+			"departed":      departed,
+			"leading":       true,
+		}
+		if startAt.Valid {
+			m["start_at"] = FormatTime(startAt.Time, r.App.Loc)
+		}
+		if endAt.Valid {
+			m["end_at"] = FormatTime(endAt.Time, r.App.Loc)
+		}
+		items = append(items, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"items": items,
+		"total": len(items),
+	}, nil
+}

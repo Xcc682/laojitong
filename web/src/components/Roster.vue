@@ -32,7 +32,7 @@ function rejTitle(row) {
 }
 const geoTitle = (g, kind) => {
   const rad = g.radius_m != null ? Math.round(g.radius_m) : radius.value
-  return `${kind}定位：${g.fence_name ? '命中「' + g.fence_name + '」 · ' : ''}距围栏中心约 ${Math.round(g.distance_m)} 米 · 精度 ±${Math.round(g.accuracy_m)} 米（当时围栏 ${rad} 米）`
+  return `${kind}定位：${g.fence_name ? '位于「' + g.fence_name + '」 · ' : ''}距中心约 ${Math.round(g.distance_m)} 米 · 误差 ±${Math.round(g.accuracy_m)} 米（范围 ${rad} 米）`
 }
 const screen = ref(false),
   round = ref(null),
@@ -95,7 +95,7 @@ const timer = setInterval(() => {
   if (!seconds.value && Date.now() >= nextAttempt) generate()
 }, 250)
 onUnmounted(() => clearInterval(timer))
-const ACTION_MSG = { publish: '活动已发布', cancel: '活动已撤销', open: '已开场签到', switch_out: '已切换签退', close: '已结束并核对' }
+const ACTION_MSG = { publish: '活动已发布', cancel: '活动已撤销', open: '已开启签到', switch_out: '已切换签退', close: '活动已结束' }
 async function rawAction(a, payload) {
   if (busy.value) return { ok: false, skipped: true }
   busy.value = true
@@ -159,11 +159,11 @@ async function act(action) {
     action === 'close' &&
     !(await confirm(
       unstarted && Number(a.pending_count || 0) > 0
-        ? `未开展关闭后 ${a.pending_count} 份待审申请将自动失效，且不会产生缺勤记录。确认关闭本场活动？`
+        ? `关闭后 ${a.pending_count} 份待审申请将自动失效，且不会产生缺勤记录。确认关闭活动？`
         : count('in_at') - count('out_at')
           ? '已签到但未签退 ' + (count('in_at') - count('out_at')) + ' 人，结束后将无法再签退。'
           : '确认结束本场活动？',
-      action === 'close' && unstarted ? '关闭活动' : '结束并核对',
+      action === 'close' && unstarted ? '关闭活动' : '结束活动',
     ))
   )
     return
@@ -295,14 +295,14 @@ async function complete(done) {
           ><dt>待审核</dt>
           <dd>{{ pendingCount }} 人 · 由本场带队学生审核<template v-if="pendingCount > 0">（开场前请先处理或确认）</template></dd></template
         >
-        <dt>现场核验</dt>
-        <dd>{{ modeLabel(mode) }} · {{ mode === 'qr' ? '每 15 秒更新' : '仅手动输入' }}</dd>
-        <dt>定位围栏</dt>
+        <dt>签到方式</dt>
+        <dd>{{ modeLabel(mode) }} · {{ mode === 'qr' ? '每 15 秒更新' : '手动输入' }}</dd>
+        <dt>签到范围</dt>
         <dd>
           <template v-if="fences.length">
             <span class="rosterFenceList"
               ><span v-for="(f, i) in fences" :key="f.id || i" class="rosterFenceItem">{{ f.name }} · {{ f.radius_m }} 米</span></span
-            ><span class="rosterFenceHint">共 {{ fences.length }} 处，签到、签退命中任一处范围内有效</span>
+            >
           </template>
           <template v-else>未设置签到范围</template>
         </dd>
@@ -348,7 +348,7 @@ async function complete(done) {
         ><el-button v-if="a.status === 'in'" @click="act('switch_out')">切换签退</el-button
         ><el-button v-if="admin && a.can_import" @click="importOpen = true"><UserPlus :size="15" aria-hidden="true" />导入名单</el-button
         ><el-button v-if="open || a.can_import" @click="openSettings()"><Settings2 :size="15" aria-hidden="true" />现场设置</el-button
-        ><el-button @click="act('close')">结束并核对</el-button></template
+        ><el-button @click="act('close')">结束活动</el-button></template
       >
     </div>
     <div class="line">
@@ -456,8 +456,8 @@ async function complete(done) {
           <el-button size="small" type="primary" plain @click="reloadSettings">载入最新设置</el-button>
         </div>
         <div class="fsBlock">
-          <h5>现场核验方式</h5>
-          <div class="fsModes" role="radiogroup" aria-label="现场核验方式">
+          <h5>签到方式</h5>
+          <div class="fsModes" role="radiogroup" aria-label="签到方式">
             <button type="button" class="fsMode" :class="{ on: sf.attendance_mode === 'qr' }" role="radio" :aria-checked="sf.attendance_mode === 'qr'" @click="sf.attendance_mode = 'qr'">
               <span class="fsModeIc"><QrCode :size="19" aria-hidden="true" /></span>
               <span class="fsModeCopy"><strong>动态二维码</strong><small>每 15 秒更新</small></span>
@@ -469,11 +469,10 @@ async function complete(done) {
               <i class="fsRadio" />
             </button>
           </div>
-          <p class="fsHint">切换核验方式后旧码立即失效；只调整围栏不会改写已发生的考勤证据。</p>
+          <p class="fsHint">切换方式后旧码立即失效，已签到记录不受影响。</p>
         </div>
         <div class="fsBlock fsFenceBlock">
           <FenceEditor v-if="settingsOpen" :key="settingsKey" ref="fenceRef" :initial="fences" :campus="a.campus" />
-          <p class="fsHint">定位精度须在 1–80 米内；每处独立计算中心距离与精度容差，命中任意一处即可。</p>
         </div>
       </div>
       <template #footer>
@@ -482,10 +481,10 @@ async function complete(done) {
             sf.stale
               ? '请先载入最新设置，或关闭后重新打开'
               : a.version !== sf.version
-                ? '活动后台版本已更新（v' + a.version + '），保存时将校验版本'
+                ? '设置已被更新，保存时将校验最新内容'
                 : sf.attendance_mode !== modeOf(a)
-                  ? '保存后旧码立即失效；已签到记录保留'
-                  : '已签记录与证据保留；调整范围不改写旧记录'
+                  ? '保存后旧码立即失效，已签到记录保留'
+                  : '修改签到范围不影响已签到记录'
           }}</span>
           <div class="fsFootBtns">
             <el-button :disabled="busy" @click="settingsOpen = false">取消</el-button>

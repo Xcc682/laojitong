@@ -96,8 +96,8 @@ const checkin = computed(() => {
       miss: false,
     }
   if (x && !x.in_at && ['out', 'closed'].includes(act.status))
-    return { text: '未签到', sub: '结场后可申请核对', miss: true }
-  return { text: '开场后至切换签退前', sub: '', miss: false }
+    return { text: '未签到', sub: '活动结束后可申请补签', miss: true }
+  return { text: '活动开始后至切换签退前', sub: '', miss: false }
 })
 const checkout = computed(() => {
   const act = a.value,
@@ -111,10 +111,10 @@ const checkout = computed(() => {
       miss: false,
     }
   if (x && !x.out_at && act.status === 'closed')
-    return { text: '未签退', sub: '结场后可申请核对', miss: true }
-  if (act.status === 'out' && x && !x.in_at) return { text: '无法签退', sub: '结场后可申请补签', miss: true }
+    return { text: '未签退', sub: '活动结束后可申请补签', miss: true }
+  if (act.status === 'out' && x && !x.in_at) return { text: '无法签退', sub: '活动结束后可申请补签', miss: true }
   return {
-    text: '切换签退后至结场前',
+    text: '切换签退后至活动结束',
     sub: '',
     miss: false,
   }
@@ -186,9 +186,9 @@ const stageHint = computed(() => {
     return scope ? `到达现场后${cur.k}，核验${scope}定位` : `到达现场后${cur.k}，现场未设置定位范围`
   }
   const miss = st.find((s) => s.s === 'miss')
-  if (miss) return `${miss.k}未打卡 · 结场后可申请补签`
+  if (miss) return `${miss.k}未打卡 · 结束后可申请补签`
   if (st.every((s) => s.s === 'done')) return '已通过'
-  return '报名已通过，等待活动开场'
+  return '报名已通过，等待活动开始'
 })
 // 底部操作栏：只依据 studentView 的同一套状态判断。
 const bar = computed(() => {
@@ -219,8 +219,8 @@ const barNote = computed(() => {
     }
     if (act.status === 'out') {
       if (v.label === '已签退')
-        return x?.geo_out?.status === 'ok' ? '已签退 · 定位已记录 · 等待管理员确认' : '已签退 · 等待管理员确认'
-      if (v.label === '未签到' || v.label === '缺签到') return '未签到 · 结场后可申请补签'
+        return x?.geo_out?.status === 'ok' ? '已签退 · 定位已记录 · 等待活动结束' : '已签退 · 等待活动结束'
+      if (v.label === '未签到' || v.label === '缺签到') return '未签到 · 结束后可申请补签'
       return ''
     }
     if (act.status === 'published') return '已报名 · 等待活动开场'
@@ -317,13 +317,13 @@ function geoHelp() {
           ? '本场尚未设置定位范围，请联系带队人。'
           : `须在场地 ${geoRadius.value} 米内定位。`
   askSheet({
-    title: '现场核验规则',
+    title: '签到规则',
     icon: 'location',
     tone: 'pine',
     points: [
       `本场使用${method.value === 'qr' ? '动态二维码（15 秒刷新）' : ' 6 位现场码'}。`,
       scope + '签到和签退均需在范围内。',
-      '漏签漏退可在结场后提交照片申请核对。',
+      '漏签漏退可在活动结束后上传现场照片申请补签。',
     ],
     confirmText: '知道了',
     showCancel: false,

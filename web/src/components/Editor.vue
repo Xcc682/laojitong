@@ -1,8 +1,8 @@
 <script setup>
-import { nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ShieldCheck, QrCode, KeyRound, Clock3, UserRoundCheck, ImagePlus, Target, UserPlus } from 'lucide-vue-next'
-import { now, api, refresh, busy, admin, fencesOf, error, data, token, coverOf } from '../store'
+import { now, api, refresh, busy, admin, fencesOf, error, data, token, coverOf, campusOptions } from '../store'
 import LeaderPicker from './LeaderPicker.vue'
 import FenceEditor from './FenceEditor.vue'
 import AudiencePicker from './AudiencePicker.vue'
@@ -39,6 +39,10 @@ const form = reactive({
   audience_targets: Array.isArray(props.initial?.audience_targets) ? [...props.initial.audience_targets] : [],
   pre_enroll_accounts: [...(props.initial?.pre_enroll_accounts || [])],
   leader_accounts: (props.initial?.leaders || []).map((s) => String(s?.account || '').trim()).filter(Boolean),
+})
+const campusChoices = computed(() => {
+  const cur = String(form.campus || '').trim()
+  return cur && !campusOptions.includes(cur) ? [cur, ...campusOptions] : campusOptions
 })
 const uploadingCover = ref(false)
 const fileInputRef = ref(null)
@@ -241,8 +245,8 @@ function validate(publish) {
 
   const campus = String(form.campus || '').trim()
   if (!campus) {
-    if (publish) fail('campus', '请填写校区')
-  } else if (charLen(campus) > 40) fail('campus', '校区不能超过 40 个字')
+    if (publish) fail('campus', '请选择片区')
+  } else if (charLen(campus) > 40) fail('campus', '片区名称过长')
 
   const place = String(form.place || '').trim()
   if (!place) {
@@ -465,7 +469,9 @@ async function send(publish) {
         </el-form-item>
         <div class="edGrid">
           <el-form-item label="片区" :error="errors.campus" id="ed-campus">
-            <el-input v-model="form.campus" placeholder="紫霄中区 / 紫霄西区 / 紫霄东区" @input="errors.campus = ''" />
+            <el-select v-model="form.campus" placeholder="选择片区" style="width: 100%" @change="errors.campus = ''">
+              <el-option v-for="z in campusChoices" :key="z" :label="z" :value="z" />
+            </el-select>
           </el-form-item>
           <el-form-item label="集合点" :error="errors.place" id="ed-place">
             <el-input
@@ -507,7 +513,7 @@ async function send(publish) {
 
       <section v-if="admin" class="edSec">
         <div class="edSecHead">
-          <h4><UserPlus :size="15" class="edSecIc" aria-hidden="true" />预设参加名单（选填）</h4>
+          <h4><UserPlus :size="15" class="edSecIc" aria-hidden="true" />直接添加名单（选填）</h4>
           <span class="edCount">{{ form.pre_enroll_accounts.length ? `已选 ${form.pre_enroll_accounts.length} 人` : '可跳过' }}</span>
         </div>
         <div id="ed-pre_enroll_accounts">
@@ -536,7 +542,7 @@ async function send(publish) {
           />
         </el-form-item>
         <p class="edHint">
-          {{ admin ? '按姓名、账号或班级搜索，可多选；同名同学以账号区分，点已选标签上的 × 可移除。' : '旧版活动管理账号：可输入学生账号后回车添加，或从本人活动学生中选择。' }}
+          {{ admin ? '可按姓名、学号或班级搜索多选。' : '输入学生账号后回车添加。' }}
         </p>
       </section>
 
@@ -544,7 +550,7 @@ async function send(publish) {
       <section class="edSec">
         <div class="edSecHead">
           <h4><Clock3 :size="15" class="edSecIc" aria-hidden="true" />活动时间</h4>
-          <button type="button" class="link edPreset" @click="presetAll">填入演示时段</button>
+          <button type="button" class="link edPreset" @click="presetAll">快速填时间</button>
         </div>
         <div v-for="f in TIME_ROWS[0].fields" :key="f.key" class="timeRow" :id="'ed-' + f.key">
           <span class="trLabel">{{ f.short }}</span>
@@ -567,7 +573,7 @@ async function send(publish) {
           />
           <small v-if="errors[f.key]" class="trErr" role="alert">{{ errors[f.key] }}</small>
         </div>
-        <p class="edHint">活动起止须在同一自然日内，时间精确到分钟。</p>
+        <p class="edHint">活动起止须在同一天。</p>
       </section>
 
       <!-- 4. 报名时间 -->
@@ -597,7 +603,7 @@ async function send(publish) {
           />
           <small v-if="errors[f.key]" class="trErr" role="alert">{{ errors[f.key] }}</small>
         </div>
-        <p class="edHint">报名开始默认立即开放，可改为未来时间预约开放；报名结束须晚于当前时间且不晚于活动开始。</p>
+        <p class="edHint">默认立即开放报名，截止时间不晚于活动开始。</p>
       </section>
 
       <!-- 5. 劳动内容 -->
@@ -637,15 +643,14 @@ async function send(publish) {
         </el-form-item>
       </section>
 
-      <!-- 6. 现场核验 -->
+      <!-- 6. 签到设置 -->
       <section class="edSec edGeoSection">
         <div class="edSecHead">
-          <h4><ShieldCheck :size="15" class="edSecIc" aria-hidden="true" />现场核验</h4>
-          <span>现场码或动态二维码二选一，随后设置一处或多处签到范围</span>
+          <h4><ShieldCheck :size="15" class="edSecIc" aria-hidden="true" />签到设置</h4>
         </div>
         <div class="edModeWrap" id="ed-attendance_mode">
-          <span class="edModeLabel">现场核验方式</span>
-          <div class="edModes" role="radiogroup" aria-label="现场核验方式">
+          <span class="edModeLabel">签到方式</span>
+          <div class="edModes" role="radiogroup" aria-label="签到方式">
             <button
               type="button"
               class="edMode"

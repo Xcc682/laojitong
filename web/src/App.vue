@@ -4,6 +4,7 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import {
   CalendarDays,
   ChartNoAxesColumn,
+  BarChart3,
   PanelLeft,
   Plus,
   QrCode,
@@ -29,6 +30,7 @@ import {
   ready,
 } from './store'
 import Activities from './components/Activities.vue'
+import Board from './components/Board.vue'
 import Editor from './components/Editor.vue'
 import Roster from './components/Roster.vue'
 import Statistics from './components/Statistics.vue'
@@ -43,6 +45,11 @@ const compact = ref(false),
 const menus = computed(() => [
   ...(canManage.value ? [
     ['home', '总览', LayoutDashboard],
+  ] : []),
+  ...(canManage.value || canAudit.value ? [
+    ['board', '数据看板', BarChart3],
+  ] : []),
+  ...(canManage.value ? [
     ['activities', '活动管理', CalendarDays],
     ['roster', '现场签到', QrCode],
   ] : []),
@@ -125,7 +132,7 @@ function editSelected() {
         <div class="loginFootBar" aria-hidden="true">
           <span><em>01</em> 报名审核</span>
           <i></i>
-          <span><em>02</em> 围栏考勤</span>
+          <span><em>02</em> 定位考勤</span>
           <i></i>
           <span><em>03</em> 学时认定</span>
         </div>
@@ -136,7 +143,7 @@ function editSelected() {
             <h2>管理员登录</h2>
             <span v-if="demo" class="demo">模拟数据</span>
           </div>
-          <p class="loginSub">管理活动发布、现场核验与学分认定</p>
+          <p class="loginSub">活动发布、现场签到与学分统计</p>
         </div>
           <label class="loginField">
             <span>账号</span>
@@ -198,15 +205,16 @@ function editSelected() {
       </header>
       <section class="inner">
         <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
-        <div class="pageTitle">
+        <div v-if="page !== 'board'" class="pageTitle">
           <h1>{{ title }}</h1>
           <el-button v-if="verifying && ['home', 'activities'].includes(page)" type="primary" @click="edit = {}"
             ><Plus />新建活动</el-button
           >
           <span v-if="!verifying" class="muted">本学期 · {{ data.term?.rule_version }}</span>
         </div>
+        <Board v-if="page === 'board'" />
         <Activities
-          v-if="page !== 'reports'"
+          v-else-if="page !== 'reports'"
           :key="page"
           @open="openActivity"
           @edit="edit = $event"

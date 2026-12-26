@@ -90,6 +90,7 @@ const list = computed(() =>
       (a, b) =>
         Number(!!(b.leading || b.joined)) * 2 + Number(b.enrollment_state === 'pending') -
           (Number(!!(a.leading || a.joined)) * 2 + Number(a.enrollment_state === 'pending')) ||
+        Number(b.status === 'in' || b.status === 'out') - Number(a.status === 'in' || a.status === 'out') ||
         Number(action(b) === '可报名') - Number(action(a) === '可报名') ||
         (isPastTerm.value ? String(b.start_at || '').localeCompare(String(a.start_at || '')) : a.start_at.localeCompare(b.start_at)),
     ),
@@ -142,7 +143,7 @@ const ledgerItems = computed(() => {
       badgeTone = 'pine'
     } else if (a.status === 'out') {
       badgeMain = r.out_at ? '已签退' : r.in_at ? '去签退' : '未签到'
-      badgeSub = r.out_at ? '待核实' : r.in_at ? '现场打卡 ›' : '结场后可申请补签'
+      badgeSub = r.out_at ? '待核实' : r.in_at ? '现场打卡 ›' : '结束后可申请补签'
       badgeTone = 'pine'
     } else {
       badgeMain = '已报名'
@@ -541,7 +542,7 @@ function clearSearch() {
             <UniIcons type="right" size="14" color="#9ca3af" />
           </view>
           <text class="hubTitle">学时明细</text>
-          <text class="hubSub">已计入时长流水</text>
+          <text class="hubSub">已计入时长记录</text>
         </view>
       </view>
       <view v-if="isPastTerm && !statTodo && !statPending && !statEnrolled && !statApproved" class="pastTermNotice fade-up" role="button" tabindex="0" @tap="selectTerm('')">
@@ -553,10 +554,10 @@ function clearSearch() {
         <text class="mineSectionTitle">常用服务</text>
       </view>
       <view class="card serviceGroup fade-up">
-        <view v-if="leaders.length" class="svcRow" role="button" tabindex="0" hover-class="svcHover" :hover-start-time="0" @tap="go('my-activities')">
+        <view class="svcRow" role="button" tabindex="0" hover-class="svcHover" :hover-start-time="0" @tap="go('my-activities')">
           <view class="svcIc pine"><SvgIcon name="flag" size="17" color="#0f5d46" /></view>
           <text class="svcLabel">我的活动</text>
-          <text class="svcMeta">{{ leaders.length }} 场</text>
+          <text class="svcMeta">{{ leaders.length ? leaders.length + ' 场' : '带队记录' }}</text>
           <UniIcons type="right" size="14" color="#9ca3af" />
         </view>
         <view v-if="leaderReviewTargets.length" class="svcRow" role="button" tabindex="0" hover-class="svcHover" :hover-start-time="0" @tap="openLeaderReviews">

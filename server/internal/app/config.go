@@ -48,7 +48,7 @@ func LoadConfig() (*Config, error) {
 		SessionTTL:      time.Duration(envInt("LJT_SESSION_TTL_HOURS", 168)) * time.Hour,
 		AutoSeed:        envBool("LJT_AUTO_SEED", true),
 		CodeWindow:      15 * time.Minute,
-		OpenBeforeStart: 15 * time.Minute,
+		OpenBeforeStart: 0,
 		MaxCodeFailures: envInt("LJT_CODE_MAX_FAILURES", 5),
 		CodeLockTTL:     time.Duration(envInt("LJT_CODE_LOCK_SECONDS", 60)) * time.Second,
 		CORSOrigins:     env("LJT_CORS_ORIGINS", "*"),
