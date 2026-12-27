@@ -17,6 +17,27 @@ research/
 
 
 .deja/
+.impeccable/
 server/bin/
 server/tmp/
 *.out
+
+# 历史过程文档与验收截图（仅保留在本地）
+ACCEPTANCE.csv
+PLAN.md
+PRD.md
+RESEARCH.md
+SCOPE.md
+docs/screenshots/
+docs/ACCEPTANCE-*.csv
+docs/PLAN-*.md
+docs/PRD-*.md
+docs/QA-*.md
+docs/REVIEW-*.md
+docs/UI-*.md
+docs/VERIFICATION.md
+docs/DEMO_SCRIPT.md
+docs/build_docx.py
+docs/pack_zip.py
+qa/tmp-*.png
+qa/README-*.md
