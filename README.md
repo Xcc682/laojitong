@@ -63,7 +63,7 @@
 | 后端 | Go 1.27、Gin、pgx（PostgreSQL 17）、go-redis（Redis 8） |
 | Web 管理端 | Vue 3.5、Vite 6、Element Plus、dayjs、lucide-vue-next、qrcode、高德地图 JS API 2.0 |
 | 学生端 | uni-app（Vue 3.4）、uni-ui、dayjs、jsqr、qrcode-generator、tweetnacl |
-| 自动化测试 | Go `testing`（单元 + 真实 PG/Redis 集成测试）、Playwright（端到端回归） |
+| 自动化测试 | Go `testing`（单元 + 真实 PG/Redis 集成测试） |
 
 ---
 
@@ -75,7 +75,6 @@
 ├─ web/                 # Vue 3 + Vite + Element Plus 管理端
 ├─ mini/                # uni-app 学生端（微信小程序 & H5）
 ├─ contracts/api.md     # 前后端接口契约（字段、状态枚举与接口说明）
-├─ qa/                  # Playwright 端到端验收与回归脚本
 ├─ deploy/              # 启动、停止、演示库重置与环境说明脚本
 ├─ docs/
 │  ├─ IMAGE_SOURCES.md  # 演示图片与插画来源署名
@@ -153,11 +152,6 @@ Push-Location server; go build -o bin/laoji-api ./cmd/api; Pop-Location
 cd server
 go vet ./...
 go test ./internal/app -count=1
-
-# 前端独立验收脚本（需先通过 qa/start.ps1 启动独立 QA 实例）
-node qa/activity-menu.mjs
-node qa/clock.mjs
-node qa/scan-proof.mjs
 ```
 
 ---

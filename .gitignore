@@ -40,5 +40,8 @@ docs/VERIFICATION.md
 docs/DEMO_SCRIPT.md
 docs/build_docx.py
 docs/pack_zip.py
-qa/tmp-*.png
-qa/README-*.md
+# 开发期验收脚本与一次性补丁（仅保留在本地）
+qa/
+deploy/demo-campus-20261227.sql
+web/scripts/geo-roundtrip.mjs
+server/internal/app/chain_browser_test.go
