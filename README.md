@@ -12,15 +12,19 @@
 
 ### 学生端（微信小程序 / H5）
 
-| 活动广场 | 活动详情 | 幼苗成长计时 | 我的 | 个人报告 |
-| :---: | :---: | :---: | :---: | :---: |
-| ![活动广场](docs/screenshots/current/mini-home.png) | ![活动详情](docs/screenshots/current/mini-detail.png) | ![幼苗成长计时](docs/screenshots/current/mini-clock.png) | ![我的](docs/screenshots/current/mini-mine.png) | ![个人报告](docs/screenshots/current/mini-report.png) |
+| 活动广场 | 活动详情 | 幼苗计时 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/current/mini-home.png" alt="活动广场" width="240" /> | <img src="docs/screenshots/current/mini-detail.png" alt="活动详情" width="240" /> | <img src="docs/screenshots/current/mini-clock.png" alt="幼苗计时" width="240" /> |
+
+| 我的 | 个人报告 · 画像 | 个人报告 · 图表 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/current/mini-mine.png" alt="我的" width="240" /> | <img src="docs/screenshots/current/mini-report.png" alt="个人报告 · 画像" width="240" /> | <img src="docs/screenshots/current/mini-report-charts.png" alt="个人报告 · 图表" width="240" /> |
 
 ### Web 管理端
 
-| 管理端总览 | 活动管理 |
+| 总览工作台 | 活动管理 |
 | :---: | :---: |
-| ![管理端总览](docs/screenshots/current/web-dashboard.png) | ![活动管理](docs/screenshots/current/web-activities.png) |
+| <img src="docs/screenshots/current/web-dashboard.png" alt="总览工作台" width="420" /> | <img src="docs/screenshots/current/web-activities.png" alt="活动管理" width="420" /> |
 
 ---
 
