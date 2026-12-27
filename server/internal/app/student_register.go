@@ -106,7 +106,7 @@ func (r *readCtx) authMeta() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.tx.Query(ctx, `SELECT id, name FROM colleges ORDER BY id`)
+	rows, err := r.tx.Query(ctx, `SELECT id, name FROM colleges WHERE id<>'ORG-PTU' ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -151,6 +151,9 @@ func normalizeMajor(s string) string {
 func resolveOrCreateCollege(ctx context.Context, tx pgx.Tx, collegeID, collegeName string) (string, string, error) {
 	collegeID = strings.TrimSpace(collegeID)
 	collegeName = strings.TrimSpace(collegeName)
+	if collegeID == schoolOrg || collegeName == "莆田学院" {
+		return "", "", errValidation("college_id", "请选择所属学院")
+	}
 	if collegeID != "" {
 		var name string
 		err := tx.QueryRow(ctx, `SELECT name FROM colleges WHERE id=$1`, collegeID).Scan(&name)
@@ -322,7 +325,7 @@ func (a *App) handleRegister(w *writeCtx) (any, error) {
 	}
 	token := newToken()
 	if _, err := w.tx.Exec(ctx, `INSERT INTO sessions(token, user_id, created_at, expires_at,student_client) VALUES($1, $2, $3, $4,$5)`,
-		token, uid, w.now, w.now.Add(a.Cfg.SessionTTL),studentClient(w)); err != nil {
+		token, uid, w.now, w.now.Add(a.Cfg.SessionTTL), studentClient(w)); err != nil {
 		return nil, err
 	}
 	u, err := loadUserByID(ctx, w.tx, uid)

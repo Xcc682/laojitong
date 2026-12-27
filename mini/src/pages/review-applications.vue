@@ -62,7 +62,7 @@ function pickItems(list) {
       version: Number(it.version) || 0,
       name: String(it.name || ''),
       class_name: String(it.class_name || ''),
-      account: String(it.account || ''),
+      account: String(it.student_no || it.account || ''),
       avatar: it.avatar || '',
       applied_at: it.applied_at || '',
     }))

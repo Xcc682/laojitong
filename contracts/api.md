@@ -6,7 +6,7 @@ GET /auth/meta 返回 registration_colleges，每个学院包含 name 和 majors
 POST /auth/register 正式模式须提供 student_no、name、password 和 activation_code。学院、专业、班级取自学籍表 student_registry。演示模式自助注册的 college_name、major 须匹配同一学院的专业目录。排名区分演示账号和自注册账号。
 POST /uploads/evidence 仅学生上传证明照片，multipart 字段 file，支持 JPG、PNG 和 WebP，最大 5 MB。提交申请时只接受本人已上传的照片。
 GET /uploads/evidence/:name 需要登录。本人可查看，照片关联申请后，相应学院审核人或该活动的 host 可查看。无权访问返回 404，成功响应使用 private, no-store。
-GET /state 可选 term_id。学生仅查看自己的记录和报名。定向活动向符合发布范围的学生、在任带队人和本场 pending 或 active 学生显示。演示学生保留学院限制。管理员管理本院活动，host 仅管理本人活动。往期核实与认定写入返回 409 TERM_ARCHIVED。格式
+GET /state 可选 term_id。学生仅查看自己的记录和报名。定向活动向符合发布范围的学生、在任带队人和本场 pending 或 active 学生显示。演示学生可查看本院、校级及本人带队的活动。校级管理员的 user.school_admin=true，可管理全校活动及名册，新建活动由莆田学院发布。学院管理员管理本院活动，host 仅管理本人活动。往期核实与认定写入返回 409 TERM_ARCHIVED。格式
 ```
 {user,server_time,activities:Activity[],records:Record[],students:Student[]}
 User {id,name,role:"admin"|"host"|"audit"|"student",class_name}
@@ -35,7 +35,7 @@ Record 每个有效报名一条 {id,activity_id,student_id,name,class_name,in_at
 ```
 所有写入成功返回 {ok:true} 或至少包含 id 的对象，前端重新拉 state。提交时间使用 ISO 字符串，缺失为 null 或空串。
 PUT /activities/:id/leader {accounts:string[],version:number} 保存完整带队名单，空数组撤回全部。只允许管理本场的管理员或兼容的原发布者操作，支持 published/in/out；draft/closed/cancelled 返回 409 INVALID_STATE。旧版单账号请求 {account,version} 仍兼容，但本场名单已有 ≥2 名带队人时返回 409 MULTIPLE_LEADERS，不能借旧请求覆盖或清空多人名单。
-  名单去重、只允许本院 role=student 的账号（含外院、管理员、不存在或空账号时整批 422 VALIDATION_ERROR，field=accounts 并在 message 指明无效账号，不部分覆盖）；version 须等于当前版本（409 STALE_VERSION）；整批名单校验冲突：本人本场待审/已通过报名、同期已带队、同期已通过报名其他活动均返回 409 TIME_CONFLICT（message 与 conflict 对象指明学生与冲突活动），同一学生不能既是参与者又是带队人；相邻时段不冲突，其他活动待审申请不占用名额。带待审申请时不允许移除到 0 名带队人（409 LEADER_REQUIRED，message 含“待审”，extra.pending_count 为待审数）；替换为其他 ≥1 名带队人在单事务内原子生效，原待审申请保留且新带队人可立即审批。撤权立即生效并作废旧现场码与旧二维码轮次（stopCodes），写审计 activity_leader（detail 含 from/to/added/removed）。
+  名单去重，只允许管理名册内 role=student 的账号。全校管理员可选全校学生，按 student_no 搜索，提交 account（含范围外学生、管理员、不存在或空账号时整批 422 VALIDATION_ERROR，field=accounts 并在 message 指明无效账号，不部分覆盖）；version 须等于当前版本（409 STALE_VERSION）；整批名单校验冲突：本人本场待审/已通过报名、同期已带队、同期已通过报名其他活动均返回 409 TIME_CONFLICT（message 与 conflict 对象指明学生与冲突活动），同一学生不能既是参与者又是带队人；相邻时段不冲突，其他活动待审申请不占用名额。带待审申请时不允许移除到 0 名带队人（409 LEADER_REQUIRED，message 含“待审”，extra.pending_count 为待审数）；替换为其他 ≥1 名带队人在单事务内原子生效，原待审申请保留且新带队人可立即审批。撤权立即生效并作废旧现场码与旧二维码轮次（stopCodes），写审计 activity_leader（detail 含 from/to/added/removed）。
 GET /state 管理员的 students 增加 account，管理活动的用户可见 leaders:[{id,name,account}]。学生仅见每场自己的 leading 布尔值、enrollment_state/enrollment_action/enrollment_version；带队场次不生成本人劳动记录。进行中可见 arrived/departed 汇总，可调用本场 rounds 和 actions 的 open、switch_out；可管理或带队者（含原发布者 host）可见每场 pending_count（仅统计 pending），count 仅统计 active。
 
 POST /activities {title,campus,place,task,standard,notes,capacity,start_at,end_at,signup_start,deadline,leader_accounts:string[],publish:boolean,fences:[{id?,name,lat,lng,radius_m}],geo_lat,geo_lng,geo_radius_m,attendance_mode}，PATCH /activities/:id 同上 + version
@@ -64,7 +64,7 @@ POST /activities/:id/import-participants {accounts:string[],preview?:boolean}
   本学期有管理权的发布者可在 published 或 in 阶段且计划结束前补录。preview=true 只预检名单，不写入报名或占位。确认时重新校验。按实际新增人数计名额，超额整批返回 422。成功响应中的 result 列出 added、upgraded_from_pending、already_active、is_leader、not_found、time_conflict、count、capacity、remaining。未找到账号不占位。
   新建或编辑活动时 pre_enroll_accounts 表示预设名单。草稿只保存名单，发布时再校验并导入。成功导入的学生直接进入 active 状态，不需要审批，也不能主动取消。
 PUT /activities/:id/enrollment {active:boolean, expected_state?:"pending"|"active", version?:number}
-  当前学期、非 draft 活动。演示学生仅限本院，自注册学生可以跨学院申请，新申请须符合发布对象，否则返回 403 FORBIDDEN；报名区间按服务器时钟判定：signup_start=null 的存量活动按“发布即开放”兼容（不把 deadline 当开始）。本场任一带队人返回 409 LEADER_CONFLICT（同一学生不能既是带队人又是参与者）。
+  当前学期、非 draft 活动。演示学生可报名本院或校级活动，自注册学生可以跨学院申请，新申请须符合发布对象，否则返回 403 FORBIDDEN；报名区间按服务器时钟判定：signup_start=null 的存量活动按“发布即开放”兼容（不把 deadline 当开始）。本场任一带队人返回 409 LEADER_CONFLICT（同一学生不能既是带队人又是参与者）。
   active=true：提交待审申请，不占正式名额、不建 records、joined=false，须由本场带队人审核通过后才进入正式名单。
     - 幂等：本人已有 pending → 返回 already:true（复用同一行、版本不递增、不提示新成功、joined=false、enrollment_state="pending"）；本人已有 active → 返回 already:true（joined=true、count 含本人、带现有 version/action 与 record_id）。两者均不新增行、不创建记录。
     - 否则须活动 published、signup_start(或旧 null) ≤ now < deadline，且 checkSeat 通过：名额仅计 active；冲突按本人其他已发布/进行中活动的 active 报名或带队安排按半开区间判定，相邻时段（首尾相接）允许；活动进行中/已结束/已撤销分别返回 409 PHASE_CHANGED / INVALID_STATE。错误码：409 SIGNUP_NOT_OPEN（now<signup_start）、DEADLINE_PASSED（now>=deadline 或 deadline 为空）、FULL（仅 active 满员；extra.capacity,count）、TIME_CONFLICT（extra.conflict{activity_id,title,start_at,end_at,overlap_start,overlap_end}）、PHASE_CHANGED、INVALID_STATE、LEADER_CONFLICT；活动不存在/非当前学期/草稿返回 404 NOT_FOUND。
@@ -84,7 +84,7 @@ GET /state 中非草稿活动的 publisher_name 取首次发布操作人，缺�
 
 GET /activities/:id/applications
   权限与阶段：仅本场在任学生带队人，或同院管理员/原发布者 host 只读查看办理进度；其他角色、无关/外院学生、已撤权者返回 403 FORBIDDEN；活动不存在返回 404 NOT_FOUND。仅当前学期、status='published' 且 now < end_at 的活动可读取，否则返回 409 PHASE_CHANGED（草稿、已开场 in/out、已结束 closed、已撤销 cancelled、到达 plan end_at 均停止）。
-  只返回本场待审（state='pending'）申请，按提交先后 (enrolled_at, id) 排序；每项返回 {id,version,name,class_name,account,applied_at,avatar?}，avatar 是学生当前自拍头像的 JPEG 缩略图（Data URI），未上传则省略，不返回其他活动、学分、定位轨迹、证据、个人劳动记录或联系方式。队列为空时 items=[]。
+  只返回本场待审（state='pending'）申请，按提交先后 (enrolled_at, id) 排序；每项返回 {id,version,name,class_name,account,student_no,applied_at,avatar?}，avatar 是学生当前自拍头像的 JPEG 缩略图（Data URI），未上传则省略，不返回其他活动、学分、定位轨迹、证据、个人劳动记录或联系方式。队列为空时 items=[]。
   响应 {items:[...],pending_count,count,capacity,activity:{id,title,start_at,end_at,status,version}}；pending_count 仅计 pending，count 仅计 active。审核人进入审核页时再加载明细/轮询。
 POST /activities/:id/applications/:eid {approve:boolean, version:number}（写入需 Idempotency-Key）
   仅本场在任学生带队人可审批；管理员（admin/host/audit）不可审批（403 FORBIDDEN，"仅本场带队人可审核报名"）。锁内重读角色与带队关系，撤权/改派立即生效（403 FORBIDDEN）；不能审核本人申请（403 FORBIDDEN）；申请人须为 student，演示学生须同院，自注册学生允许跨院（身份不符返回 409 INVALID_APPLICANT）。申请必须仍为 pending 且 version 与当前一致，否则 409 STALE_VERSION（extra.current_state/current_version/current_action；已撤回、已拒绝、已通过、已失效、活动撤销/结场后的剩余申请及旧版本重放均返回该码）。随后校验活动仍 published 且 now < end_at，否则 409 PHASE_CHANGED（已开场/已结束/已撤销/到达计划结束时间）。

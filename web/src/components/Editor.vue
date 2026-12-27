@@ -650,7 +650,7 @@ async function send(publish) {
           </div>
           <p v-if="errors.attendance_mode" class="edModeErr">{{ errors.attendance_mode }}</p>
         </div>
-        <FenceEditor ref="fenceRef" :initial="initFences" :campus="form.campus" />
+        <FenceEditor ref="fenceRef" :initial="initFences" :campus="form.campus" @select-campus="form.campus = $event" />
       </section>
     </el-form>
     <template #footer>

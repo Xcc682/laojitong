@@ -209,7 +209,7 @@ func (a *App) handleGetEvidence(c *gin.Context) {
 	err := a.DB.QueryRow(c.Request.Context(), `SELECT EXISTS(SELECT 1 FROM evidence_uploads x WHERE url=$1 AND
  (x.student_id=$2 OR EXISTS(SELECT 1 FROM records r JOIN activities a ON a.id=r.activity_id WHERE r.student_id=x.student_id
  AND (r.evidence_images ? x.url OR EXISTS(SELECT 1 FROM cases k WHERE k.record_id=r.id AND k.evidence_images ? x.url))
- AND (($3 AND a.college_id=$4) OR ($5 AND a.owner_id=$2) OR EXISTS(SELECT 1 FROM activity_leaders al WHERE al.activity_id=a.id AND al.student_id=$2)))))`, "/api/v1/uploads/evidence/"+name, u.ID, u.canAudit(), u.CollegeID, u.Role == RoleHost).Scan(&allowed)
+ AND (($3 AND (a.college_id=$4 OR $6)) OR ($5 AND a.owner_id=$2) OR EXISTS(SELECT 1 FROM activity_leaders al WHERE al.activity_id=a.id AND al.student_id=$2)))))`, "/api/v1/uploads/evidence/"+name, u.ID, u.canAudit(), u.CollegeID, u.Role == RoleHost, u.schoolAdmin()).Scan(&allowed)
 	if err != nil {
 		writeError(c, requestIDOf(c), err)
 		return

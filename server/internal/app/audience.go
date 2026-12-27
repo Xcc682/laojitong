@@ -158,7 +158,8 @@ func (r *readCtx) audienceOptions() (any, error) {
 		FROM colleges col
 		LEFT JOIN enabled_users u ON u.college_id = col.id AND u.role = 'student'
 		LEFT JOIN classes c ON c.id = u.class_id
-		GROUP BY col.id, col.name, c.id, c.name, major_key
+		WHERE col.id<>'ORG-PTU'
+  GROUP BY col.id, col.name, c.id, c.name, major_key
 		ORDER BY col.id, major_key, c.name`)
 	if err != nil {
 		return nil, err
@@ -347,7 +348,7 @@ func (a *App) importParticipantsTx(w *writeCtx, act *ActivityRow, plan *importPl
 	seenUID := map[string]bool{}
 	for _, raw := range accounts {
 		h, ok := byKey[raw]
-		if !ok || (h.demo && h.college != act.CollegeID) {
+		if !ok || (h.demo && act.CollegeID != schoolOrg && h.college != act.CollegeID) {
 			res.NotFound = append(res.NotFound, raw)
 			continue
 		}

@@ -87,7 +87,7 @@ func loadDecisionRecords(ctx context.Context, q DBTX, user *User, ids []string, 
 	}
 	for _, id := range ids {
 		r, ok := byID[id]
-		if !ok || r.CollegeID != user.CollegeID {
+		if !ok || !user.managesCollege(r.CollegeID) {
 			return nil, nil, errNotFound("记录不存在或无权查看")
 		}
 	}

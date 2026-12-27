@@ -260,6 +260,14 @@ func (e *testEnv) fail(method, path, token string, body any, wantStatus int, wan
 	return r.Body
 }
 
+// 院级用例独立于内置全校管理员，验证原有学院边界。
+func (e *testEnv) collegeAdmin() string {
+	e.exec(`INSERT INTO users(id,account,name,role,college_id,password_hash,is_demo)
+ SELECT 'U-COL-ADMIN','college-admin','学院管理员','admin','COL-MGMT',password_hash,true FROM users WHERE id='U-ADMIN'
+ ON CONFLICT DO NOTHING`)
+	return e.login("college-admin")
+}
+
 func (e *testEnv) login(account string) string {
 	if tok, ok := e.tokens[account]; ok {
 		return tok

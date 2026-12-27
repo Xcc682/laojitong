@@ -515,6 +515,13 @@ function onDocPointerDown(e) {
   if (wrapEl.value && !wrapEl.value.contains(e.target)) showResults.value = false
 }
 
+// 片区变更只移动空地图，保留已保存或手动选取的签到点。
+watch(() => props.campus, () => {
+  if (map && state.value === 'ready' && !validPoints.value.length) {
+    map.setZoomAndCenter(16, initialCenter(), true)
+  }
+})
+
 watch(
   () => [props.points, props.activeKey],
   () => {

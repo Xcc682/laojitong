@@ -306,7 +306,9 @@ func TestChainRace(t *testing.T) {
 
 func TestChainDelegatedCredit(t *testing.T) {
 	e := newTestEnv(t)
-	a, review := e.login("admin"), e.login("audit")
+	t.Setenv("LJT_CREDIT_FALLBACK_ACCOUNT", "college-admin")
+	a, review := e.collegeAdmin(), e.login("audit")
+	e.exec("update users set is_demo=false where account='college-admin'")
 	e.exec("update terms set credit_hundredths=75 where id=$1", termIDFor(e.now(), e.loc))
 	bFlowToEligible(e)
 	e.exec("insert into colleges(id,name) values ('COL-UNASSIGNED','托管学院')")
@@ -324,4 +326,50 @@ func TestChainDelegatedCredit(t *testing.T) {
 	}
 	e.exec("update users set college_id='COL-UNASSIGNED' where id='U-AUDIT'")
 	e.fail("POST", "/credits", a, grant, 404, "NOT_FOUND")
+}
+
+func TestSchoolLeaderAndDemoNumbers(t *testing.T) {
+	e := newTestEnv(t)
+	admin := e.login("admin")
+	no := "202610803217"
+	leader := chainRegister(e, no, "软件工程")
+	if p0bCount(e, "SELECT COUNT(DISTINCT student_no) FROM users WHERE role='student' AND is_demo AND student_no ~ '^[0-9]{12}$'") != 43 {
+		t.Fatal("演示学号缺失或重复")
+	}
+	e.exec("UPDATE users SET student_no='' WHERE id='U-STU1'")
+	e.exec(demoNumbersSQL)
+	e.exec(demoNumbersSQL)
+	if p0bCount(e, "SELECT count(*) FROM users WHERE account='stu1' AND student_no='202419901101'") != 1 {
+		t.Fatal("存量演示学生未补齐")
+	}
+	var found bool
+	for _, item := range e.state(admin)["students"].([]any) {
+		s := item.(chainData)
+		if s["account"] == no && s["student_no"] == no {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("跨院学生未进入可选名册")
+	}
+	b := e.activityBody("跨院带队", 5)
+	b["leader_accounts"] = []string{no}
+	id, _ := e.createActivity(admin, b)
+	if findAct(t, e.state(leader), id)["leading"] != true {
+		t.Fatal("带队人不可见")
+	}
+	path := "/activities/" + id
+	e.ok("GET", path+"/roster", leader, nil)
+	e.approveEnroll(id, e.applyEnroll(id, e.login("stu1")), leader)
+	e.fail("GET", path+"/roster", e.login("s04"), nil, 403, "FORBIDDEN")
+	b["leader_accounts"] = []string{"d01"}
+	e.fail("POST", "/activities", e.collegeAdmin(), b, 422, "VALIDATION_ERROR")
+	b["title"] = "校级活动"
+	other, _ := e.createActivity(admin, b)
+	if findAct(t, e.state(e.login("d01")), other)["leading"] != true || findAct(t, e.state(admin), other)["college_id"] != schoolOrg {
+		t.Fatal("校级发布或跨院带队失败")
+	}
+	e.approveEnroll(other, e.applyEnroll(other, e.login("d02")), e.login("d01"))
+	e.ok("GET", "/activities/"+other+"/roster", admin, nil)
+	e.fail("GET", "/activities/"+other+"/roster", e.collegeAdmin(), nil, 403, "FORBIDDEN")
 }

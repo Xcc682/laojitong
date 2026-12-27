@@ -313,7 +313,7 @@ func TestP0ATimeValidationAndDraftRules(t *testing.T) {
 		}
 		if tc.field == "leader_accounts" && tc.name == "带队人含外院" {
 			msg := str(r.Body["message"])
-			if !strings.Contains(msg, "d01") || !strings.Contains(msg, "非本院") {
+			if !strings.Contains(msg, "d01") || !strings.Contains(msg, "不在管理范围内") {
 				t.Errorf("外院冲突提示应指明账号与原因，实际: %s", msg)
 			}
 		}
@@ -549,7 +549,7 @@ func TestP0ALegacySignupAndBoundary(t *testing.T) {
 
 func TestP0ATeamAssignmentRules(t *testing.T) {
 	e := newTestEnv(t)
-	admin, s01, s05, stu2 := e.login("admin"), e.login("s01"), e.login("s05"), e.login("stu2")
+	admin, s01, s05, stu2 := e.collegeAdmin(), e.login("s01"), e.login("s05"), e.login("stu2")
 
 	bodyA, _ := e.p0aBodyOn("多人指派主活动", []string{"stu2"}, 1)
 	r := e.ok(http.MethodPost, "/activities", admin, bodyA)
@@ -594,7 +594,7 @@ func TestP0ATeamAssignmentRules(t *testing.T) {
 			t.Errorf("无效名单应报 field=accounts，实际 %v", er["field"])
 		}
 		if len(accs) == 2 && accs[1] == "d01" {
-			if msg := str(er["message"]); !strings.Contains(msg, "d01") || !strings.Contains(msg, "非本院") {
+			if msg := str(er["message"]); !strings.Contains(msg, "d01") || !strings.Contains(msg, "不在管理范围内") {
 				t.Errorf("外院账号提示不明确: %s", msg)
 			}
 		}
@@ -762,7 +762,7 @@ func TestP0ATeamAssignmentRules(t *testing.T) {
 
 func TestP0ADraftPublishRollback(t *testing.T) {
 	e := newTestEnv(t)
-	admin := e.login("admin")
+	admin := e.collegeAdmin()
 
 	// A) POST 直接发布名单含外院学生：整批失败，无活动、无名单残留。
 	bodyA, _ := e.p0aBodyOn("半成品A", []string{"stu2", "d01"}, 1)

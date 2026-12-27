@@ -14,8 +14,8 @@ func uploadTestCompletionPhoto(t *testing.T, e *testEnv, actID, token string) ma
 	t.Helper()
 	proof := e.ok(http.MethodPost, "/activities/"+actID+"/completion-proof", token, map[string]any{
 		"place": "紫霄中区 · 图书馆一层大厅",
-		"lat":   25.5116,
-		"lng":   119.0485,
+		"lat":   25.512381,
+		"lng":   119.050475,
 	})
 	traceCode := str(proof["trace_code"])
 	if traceCode == "" || str(proof["verify_url"]) == "" {
@@ -32,8 +32,8 @@ func uploadTestCompletionPhoto(t *testing.T, e *testEnv, actID, token string) ma
 	_, _ = fw.Write([]byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xFF, 0xD9})
 	_ = mw.WriteField("trace_code", traceCode)
 	_ = mw.WriteField("place", "紫霄中区 · 图书馆一层大厅")
-	_ = mw.WriteField("lat", "25.5116")
-	_ = mw.WriteField("lng", "119.0485")
+	_ = mw.WriteField("lat", "25.512381")
+	_ = mw.WriteField("lng", "119.050475")
 	_ = mw.Close()
 
 	req, err := http.NewRequest(http.MethodPost, e.srv.URL+"/api/v1/activities/"+actID+"/completion-photo", &buf)
@@ -96,7 +96,7 @@ func TestStrictCheckinWindowEarlySwitchOutLedAndDashboard(t *testing.T) {
 	codeIn := str(rIn["code"])
 	e.ok(http.MethodPost, "/activities/"+id+"/attendance", stu1, map[string]any{
 		"kind": "in", "code": codeIn, "method": "manual",
-		"lat": 25.5116, "lng": 119.0485, "accuracy": 10,
+		"lat": 25.512381, "lng": 119.050475, "accuracy": 10,
 	})
 
 	// 4. 带队人未上传完成照片前不可切换签退；上传水印完成照后允许提前切签退，切后绝不再发签到码、旧签到码失效
@@ -149,11 +149,11 @@ func TestStrictCheckinWindowEarlySwitchOutLedAndDashboard(t *testing.T) {
 	}
 	e.fail(http.MethodPost, "/activities/"+id+"/attendance", stu1, map[string]any{
 		"kind": "in", "code": codeIn, "method": "manual",
-		"lat": 25.5116, "lng": 119.0485, "accuracy": 10,
+		"lat": 25.512381, "lng": 119.050475, "accuracy": 10,
 	}, 409, "PHASE_CHANGED")
 	e.ok(http.MethodPost, "/activities/"+id+"/attendance", stu1, map[string]any{
 		"kind": "out", "code": str(rOut["code"]), "method": "manual",
-		"lat": 25.5116, "lng": 119.0485, "accuracy": 10,
+		"lat": 25.512381, "lng": 119.050475, "accuracy": 10,
 	})
 
 	// 5. 超过结束时间（end_at 已过 5 分钟）即使停留在 in 状态，也不允许生成签到码或签到
@@ -161,7 +161,7 @@ func TestStrictCheckinWindowEarlySwitchOutLedAndDashboard(t *testing.T) {
 	e.fail(http.MethodPost, "/activities/"+id+"/rounds", leader, map[string]any{}, 409, "PHASE_CHANGED")
 	e.fail(http.MethodPost, "/activities/"+id+"/attendance", stu1, map[string]any{
 		"kind": "in", "code": codeIn, "method": "manual",
-		"lat": 25.5116, "lng": 119.0485, "accuracy": 10,
+		"lat": 25.512381, "lng": 119.050475, "accuracy": 10,
 	}, 409, "PHASE_CHANGED")
 
 	// 6. GET /api/v1/my-led-activities 返回该带队学生全部带队活动（含跨学期）

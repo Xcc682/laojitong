@@ -7,10 +7,18 @@ import (
 	"time"
 )
 
+const schoolOrg = "ORG-PTU"
+
+func (u *User) schoolAdmin() bool {
+	return u.Role == RoleAdmin && u.CollegeID == schoolOrg
+}
+func (u *User) managesCollege(id string) bool {
+	return u.schoolAdmin() || u.CollegeID == id
+}
 func (u *User) canPublish() bool { return u.Role == RoleAdmin || u.Role == RoleHost }
 func (u *User) canAudit() bool   { return u.Role == RoleAdmin || u.Role == RoleAudit }
 func (u *User) manages(ownerID, collegeID string) bool {
-	return u.CollegeID == collegeID && (u.Role == RoleAdmin || (u.Role == RoleHost && u.ID == ownerID))
+	return u.managesCollege(collegeID) && (u.Role == RoleAdmin || (u.Role == RoleHost && u.ID == ownerID))
 }
 
 type ActivityLeader struct {
@@ -31,7 +39,7 @@ func (act *ActivityRow) isLeader(id string) bool {
 // 学生只获得本场现场权限，不改变身份，不开放他人记录。
 func (act *ActivityRow) canRunField(u *User) bool {
 	return act != nil && (u.manages(act.OwnerID, act.CollegeID) ||
-		(u.Role == RoleStudent && act.isLeader(u.ID) && u.CollegeID == act.CollegeID))
+		(u.Role == RoleStudent && act.isLeader(u.ID)))
 }
 
 // canReviewCases 判断是否可作为本场带队学生核实补签与更正申请（跨院学生参与场次同样允许）。
@@ -102,13 +110,13 @@ func teamDiff(before, after []string) (added, removed []string, changed bool) {
 }
 
 // resolveTeam 仅做带队人身份校验并去重（不查时段冲突、不获取事务锁）。
-// 只允许本院 role=student 的账号；任一账号无效则整批失败。
+// 与管理员名册保持一致，全校管理员可选全校学生，院级管理员按名册范围选人；任一账号无效则整批失败。
 func resolveTeam(w *writeCtx, accounts []string, field string) ([]teamMember, error) {
 	cleaned := make([]string, 0, len(accounts))
 	for _, raw := range accounts {
 		acct := strings.TrimSpace(raw)
 		if acct == "" {
-			return nil, errValidation(field, "学生账号不能为空，请选择本院学生")
+			return nil, errValidation(field, "学生账号不能为空")
 		}
 		cleaned = append(cleaned, acct)
 	}
@@ -116,7 +124,16 @@ func resolveTeam(w *writeCtx, accounts []string, field string) ([]teamMember, er
 	if len(cleaned) == 0 {
 		return []teamMember{}, nil
 	}
-	rows, err := w.tx.Query(w.ctx(), `SELECT id,COALESCE(NULLIF(name,''),account),account FROM enabled_users WHERE account=ANY($1) AND role='student' AND college_id=$2`, cleaned, w.user.CollegeID)
+	term, err := w.currentTerm()
+	if err != nil {
+		return nil, err
+	}
+	extra, err := delegatedColleges(w.ctx(), w.tx, w.user, term)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := w.tx.Query(w.ctx(), `SELECT id,COALESCE(NULLIF(name,''),account),account FROM enabled_users
+ WHERE account=ANY($1) AND role='student' AND ($4 OR college_id=$2 OR (NOT is_demo AND college_id=ANY($3)))`, cleaned, w.user.CollegeID, extra, w.user.schoolAdmin())
 	if err != nil {
 		return nil, err
 	}
@@ -168,10 +185,10 @@ func resolveTeam(w *writeCtx, accounts []string, field string) ([]teamMember, er
 			case u.Role != RoleStudent:
 				details = append(details, acct+"（"+u.Name+"，非学生）")
 			default:
-				details = append(details, acct+"（"+u.Name+"，非本院学生）")
+				details = append(details, acct+"（"+u.Name+"，不在管理范围内）")
 			}
 		}
-		return nil, errValidation(field, "以下账号不是本院学生，不能指派为带队人：%s", strings.Join(details, "、"))
+		return nil, errValidation(field, "以下账号不能指派为带队人：%s", strings.Join(details, "、"))
 	}
 	out := make([]teamMember, 0, len(cleaned))
 	for _, acct := range cleaned {

@@ -200,11 +200,11 @@ func activityVisibleTo(a *ActivityRow, u *User) bool {
 	case RoleHost:
 		return a.OwnerID == u.ID
 	case RoleAdmin:
-		return a.CollegeID == u.CollegeID
+		return u.managesCollege(a.CollegeID)
 	case RoleAudit:
 		return a.CollegeID == u.CollegeID && a.Status != "draft"
 	case RoleStudent:
-		return a.CollegeID == u.CollegeID && a.Status != "draft"
+		return (!u.IsDemo || a.CollegeID == schoolOrg || a.CollegeID == u.CollegeID || a.isLeader(u.ID)) && a.Status != "draft"
 	}
 	return false
 }
@@ -230,46 +230,46 @@ func buildActivityJSON(a *ActivityRow, viewer *User, count, pending int, enroll 
 		})
 	}
 	out := map[string]any{
-		"id":               a.ID,
-		"title":            a.Title,
-		"campus":           a.Campus,
-		"place":            a.Place,
-		"task":             a.Task,
-		"standard":         a.Standard,
-		"notes":            a.Notes,
-		"capacity":         a.Capacity,
-		"start_at":         FormatTimePtr(a.StartAt, loc),
-		"end_at":           FormatTimePtr(a.EndAt, loc),
-		"signup_start":     FormatTimePtr(a.SignupStart, loc),
-		"deadline":         FormatTimePtr(a.Deadline, loc),
-		"status":           a.Status,
-		"count":            count,
-		"joined":           joined,
-		"version":          a.Version,
-		"reason":           a.Reason,
-		"closed_at":        FormatTimePtr(a.ClosedAt, loc),
-		"owner_id":         a.OwnerID,
-		"owner_name":       a.OwnerName,
-		"college_id":       a.CollegeID,
-		"college_name":     a.CollegeName,
-		"term_id":          a.TermID,
-		"pending_close":    pendingClose,
-		"has_leader":       len(a.Leaders) > 0,
-		"can_import":       a.canImport(now),
-		"can_open":         a.Status == "published" && a.StartAt != nil && a.EndAt != nil && !now.Before(*a.StartAt) && now.Before(*a.EndAt),
-		"enrollment_state": es,
-		"geo_radius_m":     a.GeoRadiusM,
-		"attendance_mode":        attendanceModeOf(a.AttendanceMode),
-		"cover_url":              a.CoverURL,
-		"completion_photo_url":   a.CompletionPhotoURL,
-		"completion_photo_at":    FormatTimePtr(a.CompletionPhotoAt, loc),
+		"id":                      a.ID,
+		"title":                   a.Title,
+		"campus":                  a.Campus,
+		"place":                   a.Place,
+		"task":                    a.Task,
+		"standard":                a.Standard,
+		"notes":                   a.Notes,
+		"capacity":                a.Capacity,
+		"start_at":                FormatTimePtr(a.StartAt, loc),
+		"end_at":                  FormatTimePtr(a.EndAt, loc),
+		"signup_start":            FormatTimePtr(a.SignupStart, loc),
+		"deadline":                FormatTimePtr(a.Deadline, loc),
+		"status":                  a.Status,
+		"count":                   count,
+		"joined":                  joined,
+		"version":                 a.Version,
+		"reason":                  a.Reason,
+		"closed_at":               FormatTimePtr(a.ClosedAt, loc),
+		"owner_id":                a.OwnerID,
+		"owner_name":              a.OwnerName,
+		"college_id":              a.CollegeID,
+		"college_name":            a.CollegeName,
+		"term_id":                 a.TermID,
+		"pending_close":           pendingClose,
+		"has_leader":              len(a.Leaders) > 0,
+		"can_import":              a.canImport(now),
+		"can_open":                a.Status == "published" && a.StartAt != nil && a.EndAt != nil && !now.Before(*a.StartAt) && now.Before(*a.EndAt),
+		"enrollment_state":        es,
+		"geo_radius_m":            a.GeoRadiusM,
+		"attendance_mode":         attendanceModeOf(a.AttendanceMode),
+		"cover_url":               a.CoverURL,
+		"completion_photo_url":    a.CompletionPhotoURL,
+		"completion_photo_at":     FormatTimePtr(a.CompletionPhotoAt, loc),
 		"completion_photo_place":  a.CompletionPhotoPlace,
 		"completion_photo_by":     a.CompletionPhotoBy,
 		"completion_trace_code":   a.CompletionTraceCode,
 		"completion_photo_sha256": a.CompletionPhotoSHA256,
 		"audience_scope":          a.AudienceScope,
-		"audience_targets": a.AudienceTargets,
-		"audience_summary": formatAudienceSummary(a.AudienceScope, a.AudienceTargets),
+		"audience_targets":        a.AudienceTargets,
+		"audience_summary":        formatAudienceSummary(a.AudienceScope, a.AudienceTargets),
 	}
 	if isStudent {
 		// 学生端仅获得可签到地点名称与半径，绝不下发精确坐标。
@@ -720,13 +720,13 @@ func buildRecordJSON(r *RecordRow, loc *time.Location) map[string]any {
 
 // StudentRow 是名册中的一名学生及其本学期学分状态。
 type StudentRow struct {
-	ID, Name, ClassName, ClassID, Account, CollegeID string
-	IsDemo                                           bool
-	Minutes                                          int
-	Credit                                           string
-	Version                                          int
-	CreditHundredths                                 int
-	TermID                                           string
+	ID, Name, ClassName, ClassID, Account, CollegeID, StudentNo string
+	IsDemo                                                      bool
+	Minutes                                                     int
+	Credit                                                      string
+	Version                                                     int
+	CreditHundredths                                            int
+	TermID                                                      string
 }
 
 func buildStudentJSON(s *StudentRow) map[string]any {
@@ -745,12 +745,12 @@ func loadRosterStudents(ctx context.Context, q DBTX, term *Term, operator *User)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.Query(ctx, `SELECT u.id,u.name,COALESCE(c.name,''),COALESCE(u.class_id,''),COALESCE(st.minutes_total,0),COALESCE(st.credit_state,'below'),COALESCE(st.version,1),COALESCE(st.credit_hundredths,0),$1,u.account,u.college_id,u.is_demo
+	rows, err := q.Query(ctx, `SELECT u.id,u.name,COALESCE(c.name,''),COALESCE(u.class_id,''),COALESCE(st.minutes_total,0),COALESCE(st.credit_state,'below'),COALESCE(st.version,1),COALESCE(st.credit_hundredths,0),$1,u.account,u.college_id,u.is_demo,u.student_no
 		FROM enabled_users u
 		LEFT JOIN classes c ON c.id=u.class_id
 		LEFT JOIN students_term st ON st.student_id=u.id AND st.term_id=$1
-		WHERE u.role='student' AND (u.college_id=$2 OR (NOT u.is_demo AND u.college_id=ANY($3))) AND ($4 OR NOT u.is_demo)
- ORDER BY c.sort NULLS LAST, u.class_id, u.id`, term.ID, operator.CollegeID, extra, term.IsDemo)
+		WHERE u.role='student' AND ($5 OR u.college_id=$2 OR (NOT u.is_demo AND u.college_id=ANY($3))) AND ($4 OR NOT u.is_demo)
+ ORDER BY c.sort NULLS LAST, u.class_id, u.id`, term.ID, operator.CollegeID, extra, term.IsDemo, operator.schoolAdmin())
 	if err != nil {
 		return nil, err
 	}
@@ -758,7 +758,7 @@ func loadRosterStudents(ctx context.Context, q DBTX, term *Term, operator *User)
 	var out []*StudentRow
 	for rows.Next() {
 		var s StudentRow
-		if err := rows.Scan(&s.ID, &s.Name, &s.ClassName, &s.ClassID, &s.Minutes, &s.Credit, &s.Version, &s.CreditHundredths, &s.TermID, &s.Account, &s.CollegeID, &s.IsDemo); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.ClassName, &s.ClassID, &s.Minutes, &s.Credit, &s.Version, &s.CreditHundredths, &s.TermID, &s.Account, &s.CollegeID, &s.IsDemo, &s.StudentNo); err != nil {
 			return nil, err
 		}
 		out = append(out, &s)
@@ -794,11 +794,11 @@ func loadStudentsByEnrollment(ctx context.Context, q DBTX, termID, hostID string
 func loadStudentRow(ctx context.Context, q DBTX, termID, studentID string) (*StudentRow, error) {
 	var s StudentRow
 	err := q.QueryRow(ctx, `SELECT u.id,u.name,COALESCE(c.name,''),COALESCE(u.class_id,''),
-		COALESCE(st.minutes_total,0),COALESCE(st.credit_state,'below'),COALESCE(st.version,1),COALESCE(st.credit_hundredths,0),$1
+		COALESCE(st.minutes_total,0),COALESCE(st.credit_state,'below'),COALESCE(st.version,1),COALESCE(st.credit_hundredths,0),$1,u.student_no
 		FROM users u LEFT JOIN classes c ON c.id=u.class_id
 		LEFT JOIN students_term st ON st.student_id=u.id AND st.term_id=$1
 		WHERE u.id=$2 AND u.role='student'`, termID, studentID).
-		Scan(&s.ID, &s.Name, &s.ClassName, &s.ClassID, &s.Minutes, &s.Credit, &s.Version, &s.CreditHundredths, &s.TermID)
+		Scan(&s.ID, &s.Name, &s.ClassName, &s.ClassID, &s.Minutes, &s.Credit, &s.Version, &s.CreditHundredths, &s.TermID, &s.StudentNo)
 	if isNoRows(err) {
 		return nil, nil
 	}
@@ -816,7 +816,7 @@ func recordVisibleTo(r *RecordRow, u *User) bool {
 	case RoleHost:
 		return r.ActivityOwnerID == u.ID
 	case RoleAudit, RoleAdmin:
-		return r.CollegeID == u.CollegeID
+		return u.managesCollege(r.CollegeID)
 	}
 	return false
 }

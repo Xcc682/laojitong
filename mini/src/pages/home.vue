@@ -91,8 +91,8 @@ watch(()=>db.term?.id,()=>{
   resetDates()
 })
 function matchActivity(a) {
-  if (a.status==='draft') return false
-  const past = isPastTerm.value || ['closed','cancelled'].includes(a.status)
+  if (a.status==='draft' || a.status==='cancelled') return false
+  const past = isPastTerm.value || a.status==='closed'
   if (filter.value==='history') return past
   if (past) return false
   const phase = signupPhase(a, now.value)
@@ -107,6 +107,16 @@ function matchActivity(a) {
     default: return true
   }
 }
+// 仅“当前活动”按操作优先级分组，组内遵循用户选择的时间顺序。
+function activityRank(a) {
+  if (a.status==='in' || a.status==='out') return a.leading || a.joined ? 0 : 5
+  const phase=signupPhase(a, now.value)
+  if (phase==='ended') return 5
+  if (phase==='upcoming') return 3
+  if (a.joined || a.leading || a.enrollment_state==='pending') return 2
+  if (a.has_leader===false || (a.capacity>0 && a.count>=a.capacity)) return 4
+  return 1
+}
 const list = computed(() => {
   const key = order.value.startsWith('start')?'start_at':'deadline'
   const dir = order.value.endsWith('Desc')?-1:1
@@ -116,6 +126,10 @@ const list = computed(() => {
     (!area.value || area.value===a.campus) &&
     [a.title,a.place,a.campus,a.college_name,a.publisher_name || a.owner_name].join(' ').toLowerCase().includes(query)
   ).sort((a,b)=>{
+    if(filter.value==='current'){
+      const rank=activityRank(a)-activityRank(b)
+      if(rank) return rank
+    }
     const x=Date.parse(a[key]), y=Date.parse(b[key])
     if(Number.isFinite(x)!==Number.isFinite(y)) return Number.isFinite(x)?-1:1
     return dir*(x-y) || String(a.id).localeCompare(String(b.id))
@@ -152,7 +166,7 @@ function cardCta(a) {
   if (b === '可报名') return { text: '立即报名', kind: 'open', icon: '#ffffff' }
   if (b === '去签到' || b === '去签退') return { text: b, kind: 'open', icon: '#ffffff' }
   if (b === '已签到' || b === '已签退' || b === '已通过') return { text: b, kind: 'signed', icon: '#166534' }
-  if (b === '已报名') return { text: '已报名', kind: 'joined', icon: '#1d4ed8' }
+  if (b === '报名成功') return { text: b, kind: 'joined', icon: '#1d4ed8' }
   if (b === '待带队人审核') return { text: '待审核', kind: 'pending', icon: '#92400e' }
   if (b === '未开放') return { text: '即将开放', kind: 'upcoming', icon: '#92400e' }
   if (b === '已满员') return { text: '名额已满', kind: 'full', icon: '#be123c' }
@@ -203,7 +217,7 @@ const ledgerItems = computed(() => {
       badgeSub = r.out_at ? '待核实' : r.in_at ? '现场打卡 ›' : '结束后可申请补签'
       badgeTone = 'pine'
     } else {
-      badgeMain = '已报名'
+      badgeMain = '报名成功'
       badgeSub = a.status === 'published' ? '待开始' : (status[r.status] || '')
       badgeTone = 'pine'
     }

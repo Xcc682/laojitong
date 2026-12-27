@@ -96,7 +96,7 @@ function classify(it) {
       }
     }
     return {
-      pill: '已报名',
+      pill: '报名成功',
       tone: 'pine',
       note: it.leader_name ? `带队 ${it.leader_name} · 待开始` : '待活动开始',
     }

@@ -94,7 +94,7 @@ func (a *App) buildStateForTerm(ctx context.Context, tx pgx.Tx, u *User, now tim
 	case RoleHost:
 		acts, err = listActivities(ctx, tx, `a.owner_id=$1 AND a.term_id=$2`, u.ID, term.ID)
 	case RoleAdmin:
-		acts, err = listActivities(ctx, tx, `a.college_id=$1 AND a.term_id=$2`, u.CollegeID, term.ID)
+		acts, err = listActivities(ctx, tx, `(a.college_id=$1 OR $3) AND a.term_id=$2`, u.CollegeID, term.ID, u.schoolAdmin())
 	case RoleAudit:
 		acts, err = listActivities(ctx, tx, `a.college_id=$1 AND a.term_id=$2 AND a.status <> 'draft'`, u.CollegeID, term.ID)
 	default:
@@ -102,7 +102,9 @@ func (a *App) buildStateForTerm(ctx context.Context, tx pgx.Tx, u *User, now tim
 		if !u.IsDemo {
 			acts, err = listActivities(ctx, tx, `a.term_id=$1 AND a.status <> 'draft'`, term.ID)
 		} else {
-			acts, err = listActivities(ctx, tx, `a.college_id=$1 AND a.term_id=$2 AND a.status <> 'draft'`, u.CollegeID, term.ID)
+			acts, err = listActivities(ctx, tx, `(a.college_id=$1 OR a.college_id=$3 OR EXISTS (
+ SELECT 1 FROM activity_leaders al WHERE al.activity_id=a.id AND al.student_id=$4))
+ AND a.term_id=$2 AND a.status <> 'draft'`, u.CollegeID, term.ID, schoolOrg, u.ID)
 		}
 	}
 	if err != nil {
@@ -206,7 +208,7 @@ func (a *App) buildStateForTerm(ctx context.Context, tx pgx.Tx, u *User, now tim
 	case RoleHost:
 		recs, err = loadRecords(ctx, tx, `r.term_id=$1 AND a.owner_id=$2`, term.ID, u.ID)
 	case RoleAudit, RoleAdmin:
-		recs, err = loadRecords(ctx, tx, `r.term_id=$1 AND a.college_id=$2`, term.ID, u.CollegeID)
+		recs, err = loadRecords(ctx, tx, `r.term_id=$1 AND (a.college_id=$2 OR $3)`, term.ID, u.CollegeID, u.schoolAdmin())
 	}
 	if err != nil {
 		return nil, err
@@ -236,6 +238,9 @@ func (a *App) buildStateForTerm(ctx context.Context, tx pgx.Tx, u *User, now tim
 	stuJSON := make([]map[string]any, 0, len(students))
 	for _, s := range students {
 		entry := buildStudentJSON(s)
+		if u.Role == RoleAdmin || u.ID == s.ID {
+			entry["student_no"] = s.StudentNo
+		}
 		if u.Role == RoleAdmin {
 			entry["account"] = s.Account
 		}

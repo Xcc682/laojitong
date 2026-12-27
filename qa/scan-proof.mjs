@@ -41,7 +41,7 @@ try{
     window.geoCalls=0
     navigator.geolocation.getCurrentPosition=ok=>{
       window.geoCalls++
-      setTimeout(()=>ok({coords:{latitude:25.51170,longitude:119.04810,accuracy:12}}),900)
+      setTimeout(()=>ok({coords:{latitude:25.512381,longitude:119.050475,accuracy:12}}),900)
     }
   },token)
   try{
@@ -73,6 +73,19 @@ try{
    },url)
    await p.locator(direct?'.checkOutAction':'.submitAttendance').click()
    await p.locator(direct?'.receiptTitle':'.elapsedValue').waitFor()
+   if(direct){
+     const receipt=p.locator('.receiptSheet')
+     assert.match(await receipt.innerText(),/签退成功/)
+     assert.doesNotMatch(await receipt.innerText(),/定位|距中心|误差|已同步|等待同步|现场记录/)
+     assert.equal(await p.locator('.mapLayer').count(),0)
+     for(const [width,height] of [[320,568],[390,844]]){
+       await p.setViewportSize({width,height})
+       const box=await receipt.boundingBox()
+       const mask=await p.locator('.receiptMask').boundingBox()
+       assert(Math.abs(box.y+box.height/2-mask.y-mask.height/2)<2 && Math.abs(box.x+box.width/2-width/2)<2)
+       await p.screenshot({path:'output/campus-1227/receipt-'+width+'.png'})
+     }
+   }
    if(!direct){
      assert(await p.locator('.checkOutAction').evaluate(b=>b.hasAttribute('disabled')))
      const stamp=await p.locator('.elapsedValue').innerText()

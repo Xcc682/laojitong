@@ -287,7 +287,6 @@ export function participationGroup(status, enrollment) {
   if (status === 'rejected') return 'done'
   return status === 'active' || enrollment === 'active' ? 'enrolled' : 'done'
 }
-export const leftLabel = (a) => (a?.enrollment_action === 'withdraw' ? '已撤回' : '已取消报名')
 // studentView 是学生端唯一的状态判断来源：卡片、详情、首页筛选、我的报名申请与快捷签到资格共用。
 // 学生状态以 enrollment_state + enrollment_action + joined（仅 active 为 true）为准。
 export function studentView(a, at = now.value, records = db.records) {
@@ -310,7 +309,8 @@ export function studentView(a, at = now.value, records = db.records) {
   }
   if (!a || !a.id) return view
   const r = records.find(r => r.activity_id === a.id)
-  const es = a.enrollment_state || ''
+  // 撤回只保留在参加历史中，活动页恢复普通报名状态。
+  const es = a.enrollment_state === 'left' ? '' : (a.enrollment_state || '')
   const ea = a.enrollment_action || null
   const active = es === 'active' || a.joined === true
   const leading = !!a.leading
@@ -333,10 +333,9 @@ export function studentView(a, at = now.value, records = db.records) {
   if (a.status === 'cancelled') return Object.assign(view, { kind: 'cancelled', label: '活动已撤销' })
   if (a.status === 'closed') {
     if (r) return Object.assign(view, { kind: 'closed', label: status[r.status] || '已结束', tone: tone(r.status) })
-    // 已结束但未生成劳动记录时，保留本人报名结论（未通过 / 已撤回或取消 / 已失效 / 活动已撤销），不笼统显示“已结束”。
+    // 已结束但未生成劳动记录时，保留本人报名结论（未通过 / 已失效 / 活动已撤销），不笼统显示“已结束”。
     if (!leading) {
       if (es === 'rejected') return Object.assign(view, { kind: 'rejected', label: '未通过', tone: 'red' })
-      if (es === 'left') return Object.assign(view, { kind: 'left', label: leftLabel(a), tone: 'gray' })
       if (es === 'expired') return Object.assign(view, { kind: 'expired', label: '已失效', tone: 'gray' })
       if (es === 'cancelled') return Object.assign(view, { kind: 'cancelled', label: '活动已撤销', tone: 'gray' })
     }
@@ -357,18 +356,15 @@ export function studentView(a, at = now.value, records = db.records) {
     }
     if (es === 'pending') return Object.assign(view, { kind: 'pending', label: '待带队人审核', tone: 'amber' })
     if (es === 'rejected') return Object.assign(view, { kind: 'rejected', label: '未通过', tone: 'red' })
-    if (es === 'left') return Object.assign(view, { kind: 'left', label: leftLabel(a), tone: 'gray' })
     if (es === 'expired') return Object.assign(view, { kind: 'expired', label: '已失效', tone: 'gray' })
     if (es === 'cancelled') return Object.assign(view, { kind: 'cancelled', label: '活动已撤销', tone: 'gray' })
     return Object.assign(view, { kind: 'started', label: '活动中', tone: 'green' })
   }
   // status === 'published'
   if (es === 'pending') return Object.assign(view, { kind: 'pending', label: '待带队人审核', tone: 'amber' })
-  if (active) return Object.assign(view, { kind: 'active', label: '已报名', tone: 'blue' })
+  if (active) return Object.assign(view, { kind: 'active', label: '报名成功', tone: 'blue' })
   if (es === 'rejected')
     return Object.assign(view, { kind: 'rejected', label: '未通过', tone: 'red', canApply: openSeat, reapply: openSeat })
-  if (es === 'left')
-    return Object.assign(view, { kind: 'left', label: leftLabel(a), tone: 'gray', canApply: openSeat, reapply: openSeat })
   if (es === 'expired') return Object.assign(view, { kind: 'expired', label: '已失效', tone: 'gray' })
   if (es === 'cancelled') return Object.assign(view, { kind: 'cancelled', label: '活动已撤销', tone: 'gray' })
   if (phase === 'upcoming') return Object.assign(view, { kind: 'upcoming', label: '未开放', tone: 'amber' })

@@ -12,7 +12,7 @@ import (
 func delegatedColleges(ctx context.Context, q DBTX, u *User, t *Term) ([]string, error) {
 	ids := []string{}
 	fallback := strings.TrimSpace(os.Getenv("LJT_CREDIT_FALLBACK_ACCOUNT"))
-	if u.Role != RoleAdmin || !(t.IsDemo && u.ID == "U-ADMIN" || !u.IsDemo && fallback != "" && u.Account == fallback) {
+	if u.schoolAdmin() || u.Role != RoleAdmin || u.IsDemo || fallback == "" || u.Account != fallback {
 		return ids, nil
 	}
 	err := q.QueryRow(ctx, `SELECT ARRAY(SELECT id FROM colleges c WHERE c.id<>$1 AND NOT EXISTS
@@ -62,7 +62,7 @@ func (a *App) credits(w *writeCtx) (any, error) {
 	}
 	var sname string
 	err = w.tx.QueryRow(ctx, `SELECT name FROM enabled_users WHERE id=$1 AND role='student'
- AND (college_id=$2 OR (NOT is_demo AND college_id=ANY($3))) AND ($4 OR NOT is_demo)`, in.StudentID, w.user.CollegeID, extra, term.IsDemo).Scan(&sname)
+ AND ($5 OR college_id=$2 OR (NOT is_demo AND college_id=ANY($3))) AND ($4 OR NOT is_demo)`, in.StudentID, w.user.CollegeID, extra, term.IsDemo, w.user.schoolAdmin()).Scan(&sname)
 	if isNoRows(err) {
 		return nil, errNotFound("学生不存在或无权操作")
 	}

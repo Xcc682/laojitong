@@ -347,10 +347,10 @@ func TestP0BQueueAndApproveReject(t *testing.T) {
 		t.Fatalf("队列应按提交先后返回 2 项: %v", q)
 	}
 	for _, it := range items {
-		if len(it) != 6 {
-			t.Fatalf("待审项应只含 id/version/name/class_name/account/applied_at，实际 %v", it)
+		if len(it) != 7 {
+			t.Fatalf("待审项应只含 id/version/name/class_name/account/student_no/applied_at，实际 %v", it)
 		}
-		for _, k := range []string{"id", "version", "name", "class_name", "account", "applied_at"} {
+		for _, k := range []string{"id", "version", "name", "class_name", "account", "student_no", "applied_at"} {
 			if _, ok := it[k]; !ok {
 				t.Fatalf("待审项缺少字段 %s: %v", k, it)
 			}
@@ -361,7 +361,7 @@ func TestP0BQueueAndApproveReject(t *testing.T) {
 			}
 		}
 	}
-	if str(items[0]["account"]) != "s04" || str(items[0]["class_name"]) != "会计241" || str(items[0]["name"]) == "" || str(items[0]["applied_at"]) == "" {
+	if str(items[0]["student_no"]) != "202419901106" || str(items[0]["account"]) != "s04" || str(items[0]["class_name"]) != "会计241" || str(items[0]["name"]) == "" || str(items[0]["applied_at"]) == "" {
 		t.Fatalf("申请人身份字段不完整: %v", items[0])
 	}
 	if num(q["pending_count"]) != 2 || num(q["count"]) != 0 || num(q["capacity"]) != 2 {
@@ -622,8 +622,9 @@ func TestP0BPermissionsAndRevocation(t *testing.T) {
 		t.Fatalf("管理员只读队列异常: %v", q)
 	}
 	// 外院学生不能直接申请本院活动（不可见）。
-	e.fail(http.MethodPut, "/activities/"+id+"/enrollment", d01, map[string]any{"active": true}, 404, "NOT_FOUND")
-	if n := p0bCount(e, `SELECT count(*) FROM enrollments WHERE activity_id=$1 AND student_id='U-D01'`, id); n != 0 {
+	localID, _ := e.createActivity(e.collegeAdmin(), e.activityBody("院级限制", 5))
+	e.fail(http.MethodPut, "/activities/"+localID+"/enrollment", d01, map[string]any{"active": true}, 404, "NOT_FOUND")
+	if n := p0bCount(e, `SELECT count(*) FROM enrollments WHERE activity_id=$1 AND student_id='U-D01'`, localID); n != 0 {
 		t.Fatal("外院学生不应产生报名行")
 	}
 	if row := e.p0bEnroll(id, "U-S04"); row.State != "pending" || row.Version != vA || e.p0bRecords(id, "U-S04") != 0 || e.p0bAuditCount(id, "enrollment_review") != 0 {

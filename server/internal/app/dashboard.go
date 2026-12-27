@@ -87,8 +87,8 @@ func (a *App) buildDashboard(ctx context.Context, tx pgx.Tx, term *Term, source 
 		SELECT col.id, col.name,
 			(SELECT count(*) FROM classes cl WHERE cl.college_id = col.id) AS cls_cnt,
 			(SELECT count(*) FROM activities act WHERE act.college_id = col.id AND act.term_id = $1 AND act.status NOT IN ('draft','cancelled')) AS act_cnt
-		FROM colleges col
-		ORDER BY col.name, col.id`, term.ID)
+		FROM colleges col WHERE col.id<>'ORG-PTU'
+  ORDER BY col.name, col.id`, term.ID)
 	if err != nil {
 		return nil, err
 	}

@@ -435,6 +435,14 @@ FROM (SELECT e.activity_id,array_agg(u.account) names FROM enrollments e JOIN dr
 JOIN users u ON u.id=e.student_id GROUP BY e.activity_id) d WHERE a.id=d.activity_id AND a.status='draft';
 DELETE FROM enrollments e USING draft_import_archive ar,activities a
 WHERE e.id=ar.enrollment_id AND a.id=e.activity_id AND a.status='draft' AND e.last_action='import';
+-- 仅迁移内置演示管理员。ORG-PTU 是校级发布单位，不是学生所属学院。
+INSERT INTO colleges(id,name)
+ SELECT 'ORG-PTU','莆田学院' WHERE EXISTS (
+ SELECT 1 FROM users WHERE id='U-ADMIN' AND account='admin' AND role='admin' AND is_demo AND college_id='COL-MGMT'
+ ) AND NOT EXISTS (SELECT 1 FROM terms WHERE NOT is_demo) ON CONFLICT(id) DO NOTHING;
+UPDATE users SET college_id='ORG-PTU',name='全校管理员'
+ WHERE id='U-ADMIN' AND account='admin' AND role='admin' AND is_demo AND college_id='COL-MGMT'
+ AND NOT EXISTS (SELECT 1 FROM terms WHERE NOT is_demo);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS student_no text NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS major text NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS grade text NOT NULL DEFAULT '';
@@ -512,6 +520,9 @@ type DBTX interface {
 func ensureSchema(ctx context.Context, db DBTX) error {
 	if _, err := db.Exec(ctx, schemaSQL); err != nil {
 		return fmt.Errorf("migrate schema: %w", err)
+	}
+	if _, err := db.Exec(ctx, demoNumbersSQL); err != nil {
+		return fmt.Errorf("demo student numbers: %w", err)
 	}
 	return nil
 }

@@ -640,7 +640,7 @@ func (a *App) caseAction(w *writeCtx) (any, error) {
 		if !isLeader && w.user.Role == RoleHost && r.ActivityOwnerID != w.user.ID {
 			return nil, errNotFound("记录不存在或无权操作")
 		}
-		if !isLeader && w.user.canAudit() && r.CollegeID != w.user.CollegeID {
+		if !isLeader && w.user.canAudit() && !w.user.managesCollege(r.CollegeID) {
 			return nil, errNotFound("记录不存在或无权操作")
 		}
 		if *in.Version != r.Version {

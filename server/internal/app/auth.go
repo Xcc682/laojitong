@@ -20,6 +20,9 @@ func userJSON(u *User, term *Term) map[string]any {
 		"college_id":   u.CollegeID,
 		"college_name": u.CollegeName,
 	}
+	if u.schoolAdmin() {
+		m["school_admin"] = true
+	}
 	if u.Role == RoleStudent && !u.IsDemo {
 		m["personal_account"] = true
 		m["has_selfie"] = u.HasSelfie

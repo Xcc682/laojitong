@@ -102,10 +102,11 @@ function deviceId() {
   return id
 }
 export const campusOptions = ['紫霄中区', '紫霄西区', '紫霄东区']
+// 高德莆田学院紫霄校区中、西、东区 POI，转换为围栏使用的 WGS84。
 export const geoPresets = {
-  紫霄中区: { lat: 25.5116, lng: 119.0485 },
-  紫霄西区: { lat: 25.5122, lng: 119.0462 },
-  紫霄东区: { lat: 25.5108, lng: 119.0512 },
+  紫霄中区: { lat: 25.509705, lng: 119.052903 },
+  紫霄西区: { lat: 25.507477, lng: 119.040790 },
+  紫霄东区: { lat: 25.512526, lng: 119.057086 },
 }
 // 管理端读模型：新服务端恒返回 fences 数组（草稿未配置为 []）；旧服务端缺字段时按单点 geo_* 无损合成一处。
 export const fencesOf = (a) => {

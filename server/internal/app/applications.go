@@ -81,9 +81,9 @@ func (r *readCtx) applications() (any, error) {
 	if err := reviewStageError(act, r.now, "查看报名申请"); err != nil {
 		return nil, err
 	}
-	rows, err := r.tx.Query(r.ctx(), `SELECT e.id,e.version,u.name,COALESCE(c.name,''),e.enrolled_at,u.account,u.id
+	rows, err := r.tx.Query(r.ctx(), `SELECT e.id,e.version,u.name,COALESCE(c.name,''),e.enrolled_at,u.account,u.id,u.student_no
  FROM enrollments e JOIN users u ON u.id=e.student_id LEFT JOIN classes c ON c.id=u.class_id
- WHERE e.activity_id=$1 AND e.state='pending' AND u.role='student' AND (u.college_id=$2 OR NOT u.is_demo)
+ WHERE e.activity_id=$1 AND e.state='pending' AND u.role='student' AND (u.college_id=$2 OR $2='ORG-PTU' OR NOT u.is_demo)
  ORDER BY e.enrolled_at,e.id`, id, act.CollegeID)
 	if err != nil {
 		return nil, err
@@ -92,14 +92,14 @@ func (r *readCtx) applications() (any, error) {
 	items := []map[string]any{}
 	var studentIDs []string
 	for rows.Next() {
-		var eid, name, class, account, sid string
+		var eid, name, class, account, sid, studentNo string
 		var version int
 		var applied time.Time
-		if err = rows.Scan(&eid, &version, &name, &class, &applied, &account, &sid); err != nil {
+		if err = rows.Scan(&eid, &version, &name, &class, &applied, &account, &sid, &studentNo); err != nil {
 			return nil, err
 		}
 		studentIDs = append(studentIDs, sid)
-		items = append(items, map[string]any{"id": eid, "version": version, "name": name, "class_name": classLabel(class), "account": account, "applied_at": FormatTime(applied, r.Loc)})
+		items = append(items, map[string]any{"id": eid, "version": version, "name": name, "class_name": classLabel(class), "account": account, "student_no": studentNo, "applied_at": FormatTime(applied, r.Loc)})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -257,7 +257,7 @@ func (a *App) reviewEnrollment(w *writeCtx) (any, error) {
 	var role, college string
 	var demo bool
 	err = w.tx.QueryRow(w.ctx(), `SELECT COALESCE(role,''),COALESCE(college_id,''),is_demo FROM users WHERE id=$1`, student).Scan(&role, &college, &demo)
-	if isNoRows(err) || (err == nil && (role != RoleStudent || (demo && college != act.CollegeID))) {
+	if isNoRows(err) || (err == nil && (role != RoleStudent || (demo && act.CollegeID != schoolOrg && college != act.CollegeID))) {
 		return nil, errConflict("INVALID_APPLICANT", "申请人身份已变化，不能审核", map[string]any{"student_id": student})
 	}
 	if err != nil {

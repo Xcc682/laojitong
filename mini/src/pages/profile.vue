@@ -47,8 +47,8 @@ async function switchUser() {
           </view>
           <view class="statSep" aria-hidden="true"></view>
           <view class="statCell">
-            <text class="statVal num">{{ db.user.account }}</text>
-            <text class="statLbl">当前状态</text>
+            <text class="statVal num">{{ me.student_no || db.user.account }}</text>
+            <text class="statLbl">学号</text>
           </view>
         </view>
       </view>

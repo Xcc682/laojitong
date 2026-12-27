@@ -17,6 +17,7 @@ const props = defineProps({
   campus: { type: String, default: '' },
 })
 
+const emit = defineEmits(['selectCampus'])
 const RADIUS_PRESETS = [30, 50, 80, 100, 150, 200, 300, 500]
 const NAME_MAX = 30
 const RADIUS_MIN = 30
@@ -292,7 +293,7 @@ function applyPreset(i, campusName) {
   row.accuracy = null
   clearErr(idx, 'lat')
   clearErr(idx, 'lng')
-  ElMessage.success(`已按${campusName}预设中心填入，可继续微调`)
+  if (rows.length === 1) emit('selectCampus', campusName)
   nextTick(() => geoRef.value?.focusKey?.(row.key))
 }
 

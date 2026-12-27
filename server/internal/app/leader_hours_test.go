@@ -42,7 +42,10 @@ func TestLeaderMinutesAtClose(t *testing.T) {
 	if total(first) != before1+25 || total(second) != before2+25 {
 		t.Fatal("两位带队人的累计时长应各增加25分钟")
 	}
-	report := e.ok("GET", "/reports/activities?format=json&activity_id="+id, e.login("audit"), nil)
+	if num(e.ok("GET", "/reports/activities?format=json&activity_id="+id, e.login("audit"), nil)["total"]) != 0 {
+		t.Fatal("学院审核员不应导出校级活动")
+	}
+	report := e.ok("GET", "/reports/activities?format=json&activity_id="+id, admin, nil)
 	rows := report["rows"].([]any)
 	if len(rows) != 2 {
 		t.Fatalf("导出带队行数 %d", len(rows))

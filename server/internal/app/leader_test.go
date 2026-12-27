@@ -66,7 +66,7 @@ func TestStudentFieldLeader(t *testing.T) {
 
 func TestAdminActivityTeam(t *testing.T) {
 	e := newTestEnv(t)
-	admin, first, second, other := e.login("admin"), e.login("stu2"), e.login("s01"), e.login("stu1")
+	admin, first, second, other := e.collegeAdmin(), e.login("stu2"), e.login("s01"), e.login("stu1")
 	id, v := e.createActivity(admin, e.activityBody("小组带队", 12))
 	path := "/activities/" + id
 	team := func(version int, accounts ...string) map[string]any {

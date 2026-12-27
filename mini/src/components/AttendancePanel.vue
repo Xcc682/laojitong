@@ -130,24 +130,8 @@ const geoLead=computed(()=>{
  if(fs.length===1)return `在「${fs[0].name}」${fs[0].radius_m} 米内可${verb.value}`
  return Array.isArray(a.value.fences)?`本场未设置定位范围`:`在场地 ${legacyRadius.value} 米内可${verb.value}`
 })
-const receiptGeo=computed(()=>receipt.value?.geo?.status==='ok'?receipt.value.geo:null)
-const receiptGeoMain=computed(()=>{
- const g=receiptGeo.value
- if(!g)return ''
- const nm=(v)=>v!=null&&Number.isFinite(Number(v))?Math.round(Number(v)):null
- const name=String(g.fence_name||'').trim(),dist=nm(g.distance_m)
- if(dist==null)return name?`定位已确认 · ${name}`:'定位已确认'
- return name?`${name} · 距中心 ${dist} 米`:`距中心 ${dist} 米`
-})
-const receiptGeoSub=computed(()=>{
- const g=receiptGeo.value
- if(!g)return ''
- const nm=(v)=>v!=null&&Number.isFinite(Number(v))?Math.round(Number(v)):null
- return g.accuracy_m!=null&&Number.isFinite(Number(g.accuracy_m))?`定位误差 ±${nm(g.accuracy_m)} 米`:''
-})
 const pendingTitle=computed(()=>activity(pending.value?.id)?.title||'')
-// 只在直接签卡模式、本场可签到/签退或已出回执时展示地图；选择与空状态使用整页布局，避免上下失衡。
-const showMap=computed(()=>ready.value && !timing.value && !camera.value && (receipt.value ? !!position.value : (directMode.value || eligible.value)))
+const showMap=computed(()=>ready.value && !timing.value && !camera.value && !receipt.value && (directMode.value || eligible.value))
 const waiting=computed(()=>fromNav.value ? [] : db.activities.filter(x=>{
  if(!x.joined || (locked.value && locked.value!==x.id))return false
  if(x.status==='published')return true
@@ -291,7 +275,6 @@ function reconcile(check,fresh,result){
      return
    }
    receipt.value={activity:current,label,stamp:stamp || result.server_at,
-     geo:result?.geo || (check.kind==='in'?row?.geo_in:row?.geo_out),
      kind:check.kind,synced:!!stamp}
    code.value=''
    if(stamp)forget(check)
@@ -502,7 +485,6 @@ async function submitDirect(method='manual', rawPayload='',prepared){
        activity:matchedAct?.id?matchedAct:{id:result.activity_id,title:'已匹配活动'},
        label,
        stamp:stamp || result.server_at,
-       geo:result.geo || (phase==='in'?row?.geo_in:row?.geo_out),
        kind:phase,
        synced:!!stamp,
      }
@@ -649,37 +631,24 @@ function geoGuide() {
  <view class="wrap attendancePage" :class="{withDock:fromNav && !camera, withMap:showMap, plainPage:!showMap, inputMode:(directMode || eligible || !!pending && !receipt) && !camera}">
   <view v-if="showMap" class="mapLayer">
    <AttendanceMap :overlay="directMode || eligible" :position="position" :locating="locating" :problem="problem"
-    :frozen="!!receipt || !!progress || !!geoNotice" @relocate="relocatePreview"/>
+    :frozen="!!progress || !!geoNotice" @relocate="relocatePreview"/>
   </view>
-  <view v-if="ready || error" class="visitSheet" :class="{receiptSheet:!!receipt, plainSheet:!showMap, gardenSheet:timing}">
+  <view v-if="ready || error" :class="receipt ? 'receiptMask' : ['visitSheet', {plainSheet:!showMap, gardenSheet:timing}]">
   <view v-if="error && !pending && !receipt" class="alert" role="button" tabindex="0" @tap="load">{{error}} · 重试</view>
   <ActivityClock v-if="ready && timing" :activity="timedActivity" :stamp="record(timedActivity.id).in_at" :active="active" :disabled="busy || !!progress" @checkout="beginCheckout"/>
-  <template v-else-if="receipt">
-    <view class="geoPass">
-      <view class="receiptBadge"><UniIcons type="checkmarkempty" size="26" color="#ffffff"/></view>
-      <text class="receiptTitle">{{receipt.label}}成功</text>
-    </view>
-    <view class="passCard fade-up">
-      <view class="passEvent">
-        <image class="passThumb" :src="cover(receipt.activity)" mode="aspectFill"/>
-        <view class="grow">
-          <text class="passEventTitle">{{receipt.activity.title}}</text>
-          <text class="passEventMeta">{{receipt.stamp ? fmt(receipt.stamp,'M月D日 HH:mm:ss')+' · ' : ''}}{{placeOf(receipt.activity)}}</text>
-        </view>
+  <view v-else-if="receipt" class="receiptSheet" role="dialog" aria-modal="true" :aria-label="receipt.label+'成功'">
+    <view class="receiptBadge"><UniIcons type="checkmarkempty" size="25" color="#ffffff"/></view>
+    <text class="receiptTitle">{{receipt.label}}成功</text>
+    <view class="passEvent">
+      <image class="passThumb" :src="cover(receipt.activity)" mode="aspectFill"/>
+      <view class="grow">
+        <text class="passEventTitle">{{receipt.activity.title}}</text>
+        <text class="passEventMeta" v-if="receipt.stamp">{{fmt(receipt.stamp,'M月D日 HH:mm:ss')}}</text>
+        <text class="passEventMeta">{{placeOf(receipt.activity)}}</text>
       </view>
-      <view v-if="receiptGeo" class="passGeo">
-        <text class="passGeoMain">{{ receiptGeoMain }}</text>
-        <text class="passGeoSub">{{ receiptGeoSub }}</text>
-      </view>
-      <view v-else class="passGeo">
-        <text class="passGeoMain">现场记录已保存</text>
-      </view>
-      <text class="passRecorded" role="status">{{receipt.synced ? '已同步到「我的劳动」' : '现场已记录，等待同步'}}</text>
     </view>
-    <view class="receiptFoot">
-      <button role="button" tabindex="0" class="btn btn-primary receiptDone" @tap="leave()">完成</button>
-    </view>
-  </template>
+    <button class="btn btn-primary receiptDone" @tap="leave()">完成</button>
+  </view>
   <view v-else-if="pending" class="pendingResult fade-up" role="status">
     <UniIcons type="info" size="34" color="#0f5d46"/>
     <text class="codeTitle">{{pending.kind==='out'?'签退':'签到'}}结果待确认</text>
@@ -954,7 +923,6 @@ function geoGuide() {
  border-radius:26px 26px 0 0;background:#fff;box-shadow:0 -5px 21px #1748300d;
 }
 .withDock .visitSheet {padding-bottom:calc(94px + env(safe-area-inset-bottom))}
-.visitSheet.receiptSheet.plainSheet {justify-content:center}
 .visitSheet.plainSheet {
  flex:1;display:flex;flex-direction:column;background:var(--bg);box-shadow:none;
  border-radius:0;padding:12px 20px calc(24px + env(safe-area-inset-bottom));
@@ -1031,30 +999,27 @@ function geoGuide() {
 .scannerBox {max-width:370px;margin:auto;width:100%}
 .scannerPreview {width:100%;aspect-ratio:1;background:#121616;border-radius:20px;overflow:hidden;margin:0 0 12px}
 
-/* 签到成功回执：地图在上，回执工作单从下方铺开，按钮落在拇指区 */
-.receiptSheet {display:flex;flex-direction:column;padding-top:22px}
-.geoPass {display:flex;flex-direction:column;align-items:center;text-align:center;gap:0;margin:0;padding:0}
+/* 回执独立于地图和底部输入区，避免原生地图盖住弹窗。 */
+.receiptMask {
+ position:fixed;inset:var(--window-top,0px) 0 0;z-index:1500;
+ display:flex;align-items:center;justify-content:center;padding:20px;
+ background:rgba(21,25,28,.32);
+}
+.receiptSheet {
+ box-sizing:border-box;width:100%;max-width:330px;max-height:100%;overflow:auto;
+ padding:26px 20px 20px;background:#fff;border-radius:24px;
+ box-shadow:0 12px 44px rgba(0,0,0,.10);text-align:center;
+}
 .receiptBadge {
- width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;
- background:var(--control-fill);box-shadow:0 10px 22px rgba(8,110,86,.24), inset 0 1px 0 rgba(255,255,255,.25);
- margin-bottom:13px;
+ width:48px;height:48px;margin:0 auto 12px;border-radius:50%;background:var(--control-fill);
+ display:flex;align-items:center;justify-content:center;
 }
-.receiptTitle {font-size:25px;font-weight:780;letter-spacing:-0.4px;line-height:1.3;color:var(--ink)}
-.receiptSub {display:block;margin-top:6px;font-size:13.5px;line-height:1.5;color:var(--muted)}
-.passCard {
- margin-top:18px;padding:15px 16px 6px;border-radius:22px;border:1px solid #bfd6ce;
- background:#f5faf8;
-}
-.passEvent {display:flex;align-items:center;gap:12px}
-.passThumb {width:46px;height:46px;border-radius:13px;flex:none;background:#e6f1ed}
-.passEventTitle {display:block;font-size:15.5px;font-weight:700;line-height:1.35;color:var(--ink)}
-.passEventMeta {display:block;margin-top:3px;font-size:12px;line-height:1.45;color:var(--muted);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.passGeo {display:flex;flex-direction:column;gap:3px;margin-top:13px;padding-top:12px;border-top:1px solid #d7e6e1}
-.passGeoMain {font-size:14.5px;font-weight:680;color:#0a6d55;line-height:1.45;overflow-wrap:anywhere}
-.passGeoSub {font-size:12.5px;color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
-.passRecorded {display:block;font-size:12px;color:var(--muted);margin-top:8px}
-.receiptFoot {margin-top:16px;padding-bottom:2px}
-.receiptDone {height:52px}
+.receiptTitle {font-size:22px;font-weight:700;line-height:1.3;color:var(--ink)}
+.passEvent {display:flex;align-items:center;gap:12px;margin:20px 0;text-align:left;overflow-wrap:anywhere}
+.passThumb {width:58px;height:58px;border-radius:12px;flex:none;background:var(--bg)}
+.passEventTitle {display:block;font-size:16px;font-weight:650;line-height:1.4;color:var(--ink)}
+.passEventMeta {display:block;margin-top:2px;font-size:13px;line-height:1.45;color:var(--muted)}
+.receiptDone {width:100%;height:46px}
 
 /* 选择活动 / 待开场 / 空状态：整页居中或列表铺开 */
 .chooserHead {padding:6px 2px 14px}
@@ -1226,22 +1191,6 @@ function geoGuide() {
  .codeCell {height:50px;font-size:23px;border-radius:12px}
  .codeTitle {font-size:20px}
  .visitSheet {padding-left:16px;padding-right:16px}
-}
-@media (max-height:720px) {
- .receiptSheet {padding-top:14px}
- .receiptBadge {width:54px;height:54px;margin-bottom:9px}
- .receiptTitle {font-size:22px}
- .passCard {margin-top:12px;padding-top:12px}
- .receiptFoot {margin-top:12px}
-}
-@media (max-height:640px) {
- .attendancePage.withMap:not(.inputMode) .mapLayer {min-height:110px;flex-basis:110px}
- .attendancePage.withDock .receiptSheet {padding-bottom:calc(92px + env(safe-area-inset-bottom))}
- .receiptSheet .receiptBadge {width:42px;height:42px;margin-bottom:6px}
- .receiptSheet .receiptSub {display:none}
- .receiptSheet .passGeo {margin-top:8px;padding-top:8px}
- .receiptSheet .passCard {padding:10px;margin-top:8px}
- .receiptSheet .receiptFoot {margin-top:8px}
 }
 .receiptBadge {
  position:relative;

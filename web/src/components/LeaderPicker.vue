@@ -1,6 +1,6 @@
 <script setup>
 // 带队人选择（新建/编辑活动与活动名单调整共用）：
-// 管理员候选来自 data.students 本院完整名册（state 含 account），按姓名/账号/班级检索，
+// 管理员候选来自 data.students 授权管理名册（state 含 account），按姓名/账号/班级检索，
 // 选项与标签同时展示姓名、账号、班级以区分同名；提交值为账号数组（leader_accounts）。
 // 旧 host 名册仅含本人活动参与者且无 account，保持原行为：可输入账号回车添加。
 import { computed, ref } from 'vue'
@@ -19,9 +19,10 @@ const options = computed(() => {
   const map = new Map()
   for (const s of data.students || []) {
     const account = String(s?.account || '').trim()
-    if (!account || (s.college_id && s.college_id !== data.user?.college_id)) continue
+    if (!account) continue
     map.set(account, {
       value: account,
+      studentNo: s.student_no || '',
       name: String(s.name || '').trim(),
       account,
       class_name: String(s.class_name || '').trim(),
@@ -47,7 +48,7 @@ const options = computed(() => {
 
 function labelOf(o) {
   if (!o) return ''
-  return o.name ? `${o.name} · ${o.account}${o.class_name ? ' · ' + o.class_name : ''}` : o.account
+  return o.name ? `${o.name} · ${o.studentNo && o.studentNo !== o.account ? o.studentNo + ' · ' : ''}${o.account}${o.class_name ? ' · ' + o.class_name : ''}` : o.account
 }
 const optionLabel = (o) => labelOf(o)
 
@@ -77,14 +78,14 @@ defineExpose({ focus, options })
     :reserve-keyword="false"
     :allow-create="!admin"
     :default-first-option="!admin"
-    :placeholder="placeholder || (admin ? '搜索姓名、账号或班级，可多选' : '输入学生账号后回车，可多选')"
+    :placeholder="placeholder || (admin ? '搜索姓名、学号、账号或班级' : '输入学生账号后回车，可多选')"
     no-match-text="未找到学生"
     :aria-label="ariaLabel"
   >
     <el-option v-for="o in options" :key="o.value" :value="o.value" :label="optionLabel(o)">
       <span class="leaderOpt">
         <b>{{ o.name || o.account }}</b>
-        <span v-if="o.name" class="leaderOptAcc">{{ o.account }}</span>
+        <span v-if="o.name" class="leaderOptAcc">{{ o.studentNo || o.account }}</span>
         <span v-if="o.class_name" class="leaderOptCls">{{ o.class_name }}</span>
       </span>
     </el-option>

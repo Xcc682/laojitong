@@ -172,7 +172,7 @@ const stageHint = computed(() => {
   const miss = st.find((s) => s.s === 'miss')
   if (miss) return `${miss.k}未打卡 · 结束后可申请补签`
   if (st.every((s) => s.s === 'done')) return '已通过'
-  return '已报名，等待活动开始'
+  return '报名成功，等待活动开始'
 })
 // 底部操作栏：保留报名按钮，若存在时间冲突在点击报名时弹出清晰提示。
 const bar = computed(() => {
@@ -202,11 +202,10 @@ const barState = computed(() => {
       if (v.label === '未签到' || v.label === '缺签到') return { text: '未签到 · 结束后可补签', tone: 'full' }
       return null
     }
-    if (act.status === 'published') return { text: '已报名', tone: 'joined' }
+    if (act.status === 'published') return { text: '报名成功', tone: 'joined' }
     return null
   }
   if (v.kind === 'rejected') return { text: '报名未通过', tone: 'full' }
-  if (v.kind === 'left') return { text: v.label, tone: 'closed' }
   if (v.kind === 'expired') return { text: '申请已失效', tone: 'closed' }
   if (v.kind === 'full') return { text: '名额已满', tone: 'full' }
   if (v.kind === 'ended' || v.kind === 'started') return { text: '报名已截止', tone: 'closed' }
@@ -228,7 +227,7 @@ async function apply() {
       desc: `与你已${c.leading ? '带队' : '报名'}的活动时间重叠，无法同时参加`,
       card: {
         title: title(c),
-        badge: c.leading ? '负责人' : '已报名',
+        badge: c.leading ? '负责人' : '报名成功',
         meta: `${when(c)} · ${placeOf(c)}`,
       },
       confirmText: '查看冲突活动',
@@ -241,7 +240,7 @@ async function apply() {
   submitting.value = 'apply'
   try {
     const d = await request(enrollPath(), { active: true }, 'PUT')
-    if (d.already === true && d.enrollment_state === 'active') toast('你已通过审核，当前为已报名')
+    if (d.enrollment_state === 'active') toast('报名成功')
     else if (d.enrollment_state === 'pending') toast('已提交，等待带队人审核')
     else toast('报名状态已更新')
     await refresh(true)

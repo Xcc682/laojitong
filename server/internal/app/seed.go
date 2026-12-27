@@ -62,46 +62,55 @@ type seedAct struct {
 	attendanceMode                              string
 }
 
-// 演示场地的近似坐标（WGS84）：统一位于莆田学院紫霄校区（中区、西区、东区），各活动点为围绕片区的演示偏移。
+// 99 为演示院系码。按种子班级及固定 ID 分配，保留短账号，避免占用已注册学号。
+const demoNumbersSQL = `
+WITH numbers AS (
+ SELECT id, CASE
+ WHEN id IN ('U-STU1','U-STU2') THEN '20241990110'||right(id,1)
+ WHEN id ~ '^U-S0[1-4]$' THEN '20241990110'||(right(id,1)::int+2)::text
+ WHEN id IN ('U-S05','U-S06') THEN '20241990120'||(right(id,1)::int-4)::text
+ WHEN id ~ '^U-C(0[1-9]|[12][0-9]|30)$' THEN '2025199021'||right(id,2)
+ WHEN id ~ '^U-D0[1-5]$' THEN '2024199031'||right(id,2)
+ END AS no FROM users WHERE role='student' AND is_demo AND student_no=''
+)
+UPDATE users u SET student_no=n.no FROM numbers n
+WHERE u.id=n.id AND n.no IS NOT NULL AND NOT EXISTS
+ (SELECT 1 FROM users x WHERE x.student_no=n.no OR x.account=n.no)
+ AND NOT EXISTS (SELECT 1 FROM student_registry x WHERE x.student_no=n.no)`
+
+// 高德“莆田学院紫霄校区”各区 POI 转为 WGS84。演示活动无独立场地定位时使用对应片区参考点。
 var seedCampusGeo = map[string]geoPoint{
-	"紫霄中区": {Lat: 25.51180, Lng: 119.04833, RadiusM: 150},
-	"紫霄西区": {Lat: 25.51030, Lng: 119.04590, RadiusM: 150},
-	"紫霄东区": {Lat: 25.51230, Lng: 119.05100, RadiusM: 150},
+	"紫霄中区": {Lat: 25.509705, Lng: 119.052903, RadiusM: 150},
+	"紫霄西区": {Lat: 25.507477, Lng: 119.040790, RadiusM: 150},
+	"紫霄东区": {Lat: 25.512526, Lng: 119.057086, RadiusM: 150},
 }
 
 var seedVenueGeo = map[string]geoPoint{
-	"A-101":    {Lat: 25.51000, Lng: 119.04713, RadiusM: 150},
-	"A-102":    {Lat: 25.51240, Lng: 119.04920, RadiusM: 120},
-	"A-103":    {Lat: 25.51170, Lng: 119.04810, RadiusM: 150},
-	"A-104":    {Lat: 25.51090, Lng: 119.05080, RadiusM: 200},
-	"A-105":    {Lat: 25.51080, Lng: 119.04620, RadiusM: 120},
-	"A-106":    {Lat: 25.51300, Lng: 119.04690, RadiusM: 100},
-	"A-107":    {Lat: 25.51220, Lng: 119.04780, RadiusM: 80},
-	"A-108":    {Lat: 25.51140, Lng: 119.04980, RadiusM: 100},
-	"A-109":    {Lat: 25.51260, Lng: 119.05060, RadiusM: 120},
-	"A-110":    {Lat: 25.51190, Lng: 119.04860, RadiusM: 150},
-	"A-CAN1":   {Lat: 25.50960, Lng: 119.04750, RadiusM: 150},
-	"A-DRAFT1": {Lat: 25.51060, Lng: 119.04800, RadiusM: 150},
-	"A-H01":    {Lat: 25.51020, Lng: 119.04690, RadiusM: 150},
-	"A-H02":    {Lat: 25.51230, Lng: 119.04900, RadiusM: 120},
-	"A-H03":    {Lat: 25.51170, Lng: 119.04810, RadiusM: 150},
-	"A-H04":    {Lat: 25.51110, Lng: 119.04670, RadiusM: 150},
-	"A-H05":    {Lat: 25.51080, Lng: 119.04620, RadiusM: 120},
-	"A-B01":    {Lat: 25.51000, Lng: 119.04713, RadiusM: 150},
-	"A-C01":    {Lat: 25.51260, Lng: 119.04620, RadiusM: 200},
-	"A-D01":    {Lat: 25.51190, Lng: 119.05120, RadiusM: 150},
-	"A-LIVE1":  {Lat: 25.51170, Lng: 119.04810, RadiusM: 150},
-	"A-OLD1":   {Lat: 25.51020, Lng: 119.04690, RadiusM: 150},
+	"A-101":   seedCampusGeo["紫霄西区"],
+	"A-B01":   seedCampusGeo["紫霄西区"],
+	"A-C01":   {Lat: 25.512526, Lng: 119.057086, RadiusM: 200},
+	"A-103":   {Lat: 25.512381, Lng: 119.050475, RadiusM: 150}, // 紫霄校区图书馆
+	"A-110":   {Lat: 25.512381, Lng: 119.050475, RadiusM: 150},
+	"A-LIVE1": {Lat: 25.512381, Lng: 119.050475, RadiusM: 150},
+}
+
+var seedRadii = map[string]int{
+	"A-102": 120, "A-104": 200, "A-105": 120, "A-106": 100, "A-107": 80,
+	"A-108": 100, "A-109": 120, "A-H02": 120, "A-H05": 120,
 }
 
 func seedGeoFor(id, campus string) geoPoint {
 	if g, ok := seedVenueGeo[id]; ok {
 		return g
 	}
-	if g, ok := seedCampusGeo[campus]; ok {
-		return g
+	g, ok := seedCampusGeo[campus]
+	if !ok {
+		g = seedCampusGeo["紫霄中区"]
 	}
-	return seedCampusGeo["紫霄中区"]
+	if r, ok := seedRadii[id]; ok {
+		g.RadiusM = r
+	}
+	return g
 }
 
 type seedData struct {
@@ -174,7 +183,7 @@ func (s *seedData) run() {
 
 	// 学院与班级
 	s.mgmtID, s.mechID = "COL-MGMT", "COL-MECH"
-	s.exec(`INSERT INTO colleges(id,name) VALUES('COL-MGMT','管理学院'),('COL-MECH','机电学院')`)
+	s.exec(`INSERT INTO colleges(id,name) VALUES('COL-MGMT','管理学院'),('COL-MECH','机电学院'),('ORG-PTU','莆田学院')`)
 	classes := []struct{ id, name, college string }{
 		{"CLS-ACC1", "24会计1班", s.mgmtID},
 		{"CLS-ACC2", "24会计2班", s.mgmtID},
@@ -195,7 +204,7 @@ func (s *seedData) run() {
 	pw := string(hash)
 	type u struct{ id, account, name, role, college, class string }
 	users := []u{
-		{"U-ADMIN", "admin", "学院管理员", RoleAdmin, s.mgmtID, ""},
+		{"U-ADMIN", "admin", "全校管理员", RoleAdmin, schoolOrg, ""},
 		{"U-HOST", "host", "陈立行", RoleHost, s.mgmtID, ""},
 		{"U-AUDIT", "audit", "周文清", RoleAudit, s.mgmtID, ""},
 		{"U-HOST2", "host2", "郑海峰", RoleHost, s.mechID, ""},
@@ -231,6 +240,7 @@ func (s *seedData) run() {
 		s.exec(`INSERT INTO users(id,account,name,role,college_id,class_id,password_hash,is_demo) VALUES($1,$2,$3,$4,$5,$6,$7,true)`,
 			x.id, x.account, x.name, x.role, x.college, classID, pw)
 	}
+	s.exec(demoNumbersSQL)
 	s.hostID, s.host2ID, s.auditID = "U-HOST", "U-HOST2", "U-AUDIT"
 	s.hostName, s.host2Name, s.auditName = s.names["U-HOST"], s.names["U-HOST2"], s.names["U-AUDIT"]
 

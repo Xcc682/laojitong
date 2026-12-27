@@ -47,9 +47,9 @@ func (a *App) EnsureLiveSample(ctx context.Context) (bool, error) {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(724002)`); err != nil {
 		return false, err
 	}
-	g := seedGeoFor("A-LIVE1", "学园校区")
+	g := seedGeoFor("A-LIVE1", "紫霄中区")
 	if _, err := tx.Exec(ctx, `INSERT INTO activities(id,term_id,college_id,owner_id,title,campus,place,task,standard,notes,capacity,start_at,end_at,deadline,status,opened_at,created_at,updated_at,version,geo_lat,geo_lng,geo_radius_m,attendance_mode)
-		VALUES($1,$2,$3,$4,'图书馆志愿引导','学园校区','图书馆一楼大厅','引导同学有序入馆并整理还书车','入馆秩序良好，还书车按序整理','现场场次：已开场，正在进行签到。',20,$5,$6,$5,'in',$7,$8,$7,1,$9,$10,$11,'code')`,
+		VALUES($1,$2,$3,$4,'图书馆志愿引导','紫霄中区','图书馆一楼大厅','引导同学有序入馆并整理还书车','入馆秩序良好，还书车按序整理','现场场次：已开场，正在进行签到。',20,$5,$6,$5,'in',$7,$8,$7,1,$9,$10,$11,'code')`,
 		id, termID, collegeID, hostID, start, end, opened, now.Add(-24*time.Hour), g.Lat, g.Lng, g.RadiusM); err != nil {
 		return false, err
 	}
