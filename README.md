@@ -8,6 +8,22 @@
 
 ---
 
+## 界面预览
+
+### 学生端（微信小程序 / H5）
+
+| 活动广场 | 活动详情 | 幼苗成长计时 | 我的 | 个人报告 |
+| :---: | :---: | :---: | :---: | :---: |
+| ![活动广场](docs/screenshots/current/mini-home.png) | ![活动详情](docs/screenshots/current/mini-detail.png) | ![幼苗成长计时](docs/screenshots/current/mini-clock.png) | ![我的](docs/screenshots/current/mini-mine.png) | ![个人报告](docs/screenshots/current/mini-report.png) |
+
+### Web 管理端
+
+| 管理端总览 | 活动管理 |
+| :---: | :---: |
+| ![管理端总览](docs/screenshots/current/web-dashboard.png) | ![活动管理](docs/screenshots/current/web-activities.png) |
+
+---
+
 ## 核心功能
 
 ### 学生端（微信小程序 / H5）

@@ -28,7 +28,8 @@ PLAN.md
 PRD.md
 RESEARCH.md
 SCOPE.md
-docs/screenshots/
+docs/screenshots/*
+!docs/screenshots/current/
 docs/ACCEPTANCE-*.csv
 docs/PLAN-*.md
 docs/PRD-*.md
