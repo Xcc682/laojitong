@@ -3,7 +3,7 @@ import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import SvgIcon from './SvgIcon.vue'
 import dayjs from 'dayjs'
-import { now, fmt, placeOf } from '../service'
+import { now, fmt, placeOf, activityEnded, serverNow } from '../service'
 
 const props = defineProps({ activity: Object, stamp: String, active: Boolean, disabled: Boolean })
 defineEmits(['checkout'])
@@ -11,17 +11,20 @@ defineOptions({options:{styleIsolation:'apply-shared'}})
 const clock = ref(0)
 let timer
 // 用服务端时刻做锚点，每次回到前台都重新计算，不累加定时器次数。
-watch([now, () => props.active], ([server,active])=>{
+watch([now, () => props.active], ([,active])=>{
   clearInterval(timer)
   if(!active)return
-  const offset = server.valueOf() - Date.now()
-  const update=()=>{clock.value=Date.now()+offset}
+  const update=()=>{clock.value=serverNow()}
   update()
   timer=setInterval(update,1000)
 },{immediate:true})
 onBeforeUnmount(()=>clearInterval(timer))
 const start = computed(()=>dayjs(props.stamp).valueOf())
-const seconds = computed(()=>Math.max(0, Math.floor((clock.value-start.value)/1000)) || 0)
+const ended = computed(()=>activityEnded(props.activity,clock.value))
+const seconds = computed(()=>{
+  const until=ended.value ? Date.parse(props.activity.end_at) : clock.value
+  return Math.max(0, Math.floor((until-start.value)/1000)) || 0
+})
 const display = computed(()=>{
   const n=seconds.value
   return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(v=>String(v).padStart(2,'0')).join(':')
@@ -39,7 +42,7 @@ const stage=computed(()=>Math.min(3,Math.floor(angle.value/90)))
     <view class="clockEvent">
       <text class="clockTitle">{{activity.title}}</text>
       <view class="clockPlace"><UniIcons type="location" size="16" color="#60625f" />{{placeOf(activity)}}</view>
-      <text class="signedMark">已签到</text>
+      <text class="signedMark">{{ended ? '活动已结束' : '已签到'}}</text>
     </view>
     <view class="clockFace">
       <view class="garden" aria-hidden="true">
@@ -61,7 +64,7 @@ const stage=computed(()=>Math.min(3,Math.floor(angle.value/90)))
     </view>
     <view class="clockSchedule">
       <view class="clockMoment"><SvgIcon name="calendar" color="#30312f" size="19"/><text>签到时间</text><text class="momentValue">{{fmt(stamp,'HH:mm')}}</text></view>
-      <view class="clockMoment"><SvgIcon name="clock" color="#30312f" size="19"/><text>预计结束</text><text class="momentValue">{{fmt(activity.end_at,'HH:mm')}}</text></view>
+      <view class="clockMoment"><SvgIcon name="clock" color="#30312f" size="19"/><text>{{ended ? '结束时间' : '预计结束'}}</text><text class="momentValue">{{fmt(activity.end_at,'HH:mm')}}</text></view>
     </view>
     <button class="btn checkOutAction" :aria-disabled="!open || disabled" :disabled="!open || disabled" @tap="$emit('checkout')">
       <SvgIcon v-if="open" :name="activity.attendance_mode==='qr'?'scan':'code'" color="#ffffff" size="21"/>

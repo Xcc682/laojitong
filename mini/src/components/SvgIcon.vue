@@ -23,6 +23,10 @@ const paths = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/>',
   location: '<path d="M19 10c0 5-7 10-7 10S5 15 5 10a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/>',
   camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+  chart: '<path d="M4 19h16"/><path d="M7.5 15v-4"/><path d="M12 15V6.5"/><path d="M16.5 15v-6.5"/>',
+  award: '<circle cx="12" cy="9.5" r="5"/><path d="M9.5 14 8.5 20l3.5-2 3.5 2-1-6"/>',
+  copy: '<rect x="9" y="9" width="10" height="10" rx="2"/><path d="M6 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/>',
+  compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/>',
 }
 const src = computed(() => {
   const inner = (paths[props.name] || paths.info).replace(/currentColor/g, props.color)

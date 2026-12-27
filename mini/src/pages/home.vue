@@ -21,7 +21,7 @@ import {
   now,
   when,
   signupPhase,
-  badge,
+  badge, activityEnded, attendanceStage, needsGraceAction, record,
   status,
   tone,
   activity,
@@ -92,7 +92,8 @@ watch(()=>db.term?.id,()=>{
 })
 function matchActivity(a) {
   if (a.status==='draft' || a.status==='cancelled') return false
-  const past = isPastTerm.value || a.status==='closed'
+  // 活动结束后，仅保留仍需签退的学生本人或仍需现场收尾的带队人场次；已签退、漏签及未参加者归入历史。
+  const past = isPastTerm.value || a.status==='closed' || (activityEnded(a) && !needsGraceAction(a))
   if (filter.value==='history') return past
   if (past) return false
   const phase = signupPhase(a, now.value)
@@ -109,13 +110,22 @@ function matchActivity(a) {
 }
 // 仅“当前活动”按操作优先级分组，组内遵循用户选择的时间顺序。
 function activityRank(a) {
-  if (a.status==='in' || a.status==='out') return a.leading || a.joined ? 0 : 5
+  if (a.status==='in' || a.status==='out') {
+    const r=record(a.id)
+    const stage=attendanceStage(a,r)
+    if (stage==='out') return 0
+    if (stage==='in') return 1
+    if (a.leading || (a.joined && r?.in_at && !r.out_at)) return 2
+    return 8
+  }
+  // 临近开场再前置已通过的报名，远期安排不挤占可报名场次。
+  if (a.joined && Date.parse(a.start_at)-now.value.valueOf()<=3600000) return 3
   const phase=signupPhase(a, now.value)
-  if (phase==='ended') return 5
-  if (phase==='upcoming') return 3
-  if (a.joined || a.leading || a.enrollment_state==='pending') return 2
-  if (a.has_leader===false || (a.capacity>0 && a.count>=a.capacity)) return 4
-  return 1
+  if (phase==='ended' && !a.joined) return 8
+  if (phase==='upcoming') return 6
+  if (a.joined || a.leading || a.enrollment_state==='pending') return 5
+  if (a.has_leader===false || (a.capacity>0 && a.count>=a.capacity)) return 7
+  return 4
 }
 const list = computed(() => {
   const key = order.value.startsWith('start')?'start_at':'deadline'
@@ -152,20 +162,29 @@ function openLeaderReviews() {
 }
 const capPct = (a) => Math.min(100, Math.round((100 * a.count) / Math.max(1, a.capacity)))
 function cardStage(a) {
+  if (activityEnded(a)) return { text: '活动已结束', tone: 'gray' }
   if (a.status === 'in' || a.status === 'out') return { text: '活动中', tone: 'live' }
-  if (a.status === 'closed') return { text: '已结束', tone: 'gray' }
   if (a.status === 'cancelled') return { text: '已撤销', tone: 'gray' }
   if (signupPhase(a)==='open' && a.count<a.capacity && a.has_leader!==false) return { text: '报名中', tone: 'open' }
   if (signupPhase(a)==='upcoming') return { text: '待开放', tone: 'wait' }
   return { text: '待开始', tone: 'wait' }
 }
+function openCardAction(a) {
+  if (!isPastTerm.value) {
+    const r = record(a.id)
+    if (attendanceStage(a,r)) return go('attendance',a.id,a.attendance_mode==='qr'?'scan':'manual')
+    if (a.joined && !a.leading && a.status==='in' && r?.in_at && !r.out_at) return go('attendance',a.id,'timer')
+  }
+  go('detail',a.id)
+}
 function cardCta(a) {
   const b = badge(a)[0]
-  if (['closed','cancelled'].includes(a.status) || isPastTerm.value) return { text: '查看详情', kind: 'closed', icon:'#525258' }
+  if (['closed','cancelled'].includes(a.status) || isPastTerm.value || (activityEnded(a) && !needsGraceAction(a))) return { text: '查看详情', kind: 'closed', icon:'#525258' }
   if (a.leading) return { text: '现场管理', kind: 'lead', icon: '#ffffff' }
   if (b === '可报名') return { text: '立即报名', kind: 'open', icon: '#ffffff' }
-  if (b === '去签到' || b === '去签退') return { text: b, kind: 'open', icon: '#ffffff' }
-  if (b === '已签到' || b === '已签退' || b === '已通过') return { text: b, kind: 'signed', icon: '#166534' }
+  if (b === '去签到' || b === '去签退') return { text: b === '去签到' ? '待签到' : '待签退', kind: 'open', icon: '#ffffff' }
+  if (b === '已签到') return { text: '待签退', kind: 'signed', icon: '#166534' }
+  if (b === '已签退' || b === '已通过') return { text: b, kind: 'signed', icon: '#166534' }
   if (b === '报名成功') return { text: b, kind: 'joined', icon: '#1d4ed8' }
   if (b === '待带队人审核') return { text: '待审核', kind: 'pending', icon: '#92400e' }
   if (b === '未开放') return { text: '即将开放', kind: 'upcoming', icon: '#92400e' }
@@ -208,6 +227,14 @@ const ledgerItems = computed(() => {
       badgeMain = '未通过'
       badgeSub = '查看详情 ›'
       badgeTone = 'red'
+    } else if (a.status === 'in' && activityEnded(a)) {
+      badgeMain = r.in_at ? '待签退' : '未签到'
+      badgeSub = '活动已结束'
+      badgeTone = r.in_at ? 'amber' : 'red'
+    } else if (a.status === 'out' && activityEnded(a)) {
+      badgeMain = r.out_at ? '已签退' : r.in_at ? '待签退' : '未签到'
+      badgeSub = r.out_at ? '活动已结束' : r.in_at ? '现场打卡 ›' : '结束后可申请补签'
+      badgeTone = r.out_at ? 'pine' : r.in_at ? 'amber' : 'red'
     } else if (a.status === 'in') {
       badgeMain = r.in_at ? '已签到' : '去签到'
       badgeSub = r.in_at ? '进行中' : '现场打卡 ›'
@@ -602,7 +629,7 @@ function clearSearch() {
               </view>
               <view class="capBar"><view class="capFill" :class="{ full: a.count >= a.capacity }" :style="{ width: capPct(a) + '%' }"></view></view>
             </view>
-            <view class="actBtn" :class="'ab-' + cardCta(a).kind">
+            <view class="actBtn" :class="'ab-' + cardCta(a).kind" @tap.stop="openCardAction(a)">
               <text>{{ cardCta(a).text }}</text>
               <UniIcons type="right" size="12" :color="cardCta(a).icon" />
             </view>
@@ -653,6 +680,14 @@ function clearSearch() {
           <text class="hubTitle">学时明细</text>
           <text class="hubSub">已计入时长记录</text>
         </view>
+      </view>
+      <view class="card item reportEntry fade-up" role="button" tabindex="0" hover-class="tapHighlight" :hover-start-time="0" @tap="go('report', '', '', db.term?.id || '')">
+        <view class="hubIc pine"><SvgIcon name="chart" size="18" color="#0f5d46" /></view>
+        <view class="grow reportEntryCopy">
+          <text class="hubTitle">个人报告</text>
+          <text class="hubSub">时长趋势 · 排名分位 · 足迹与徽章</text>
+        </view>
+        <UniIcons type="right" size="14" color="#9ca3af" />
       </view>
       <view v-if="isPastTerm && !statTodo && !statPending && !statEnrolled && !statApproved" class="pastTermNotice fade-up" role="button" tabindex="0" @tap="selectTerm('')">
         <view class="pastTermDot" aria-hidden="true"></view>
@@ -1587,6 +1622,20 @@ function clearSearch() {
 .hubIc.terra { background: #faeee9; }
 .hubTitle { font-size: 15px; font-weight: 680; color: #102921; line-height: 1.3; }
 .hubSub { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+.card.reportEntry {
+  margin-top: 10px;
+  padding: 13px 14px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: radial-gradient(circle at 96% 18%, rgba(235, 244, 239, 0.72) 0%, rgba(255, 255, 255, 0.96) 56%, #ffffff 100%);
+}
+.reportEntryCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 @media (max-width: 355px) {
   .card.hubCard { padding: 12px 11px; }
   .hubIc { width: 30px; height: 30px; }

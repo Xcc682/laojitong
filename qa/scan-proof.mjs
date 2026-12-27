@@ -4,6 +4,7 @@ import QRCode from '../web/node_modules/qrcode/lib/index.js'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+const quick=process.argv.includes('--quick')
 const root='http://127.0.0.1:19292'
 const base='/activities/A-LIVE1'
 const dist=fileURLToPath(new URL('../mini/dist/build/h5/', import.meta.url))
@@ -27,6 +28,15 @@ try{
   const errors=[],events=[]
   p.on('pageerror',e=>errors.push(e.message))
   await p.route('**/h5/**',r=>r.fulfill({path:path.join(dist,new URL(r.request().url()).pathname.slice(4)||'index.html')}))
+  const submission=quick && !direct ? '/attendance/submit' : base+'/attendance'
+  let released=false
+  if(!direct)await p.route('**/api/v1/state',async r=>{
+    if(events.includes(submission)){
+      await new Promise(resolve=>setTimeout(resolve,1600))
+      released=true
+    }
+    await r.continue()
+  })
   p.on('request',r=>{
    if(!r.url().includes('/api/v1/'))return
    const url=r.url().split('/api/v1')[1]
@@ -39,13 +49,19 @@ try{
   await p.addInitScript(t=>{
     localStorage.setItem('ljt-token',t)
     window.geoCalls=0
+    window.receipts=[]
+    new MutationObserver(changes=>{
+      for(const change of changes)for(const node of change.addedNodes){
+        if(node.nodeType===1 && (node.matches('.receiptSheet,.pendingResult') || node.querySelector('.receiptSheet,.pendingResult')))window.receipts.push(node.innerText)
+      }
+    }).observe(document,{subtree:true,childList:true})
     navigator.geolocation.getCurrentPosition=ok=>{
       window.geoCalls++
       setTimeout(()=>ok({coords:{latitude:25.512381,longitude:119.050475,accuracy:12}}),900)
     }
   },token)
   try{
-   await p.goto(root+'/h5/#/pages/attendance?'+(direct?'from=nav':'id=A-LIVE1'))
+   await p.goto(root+'/h5/#/pages/attendance?'+(direct || quick?'from=nav':'id=A-LIVE1'))
    if(direct){
      await p.locator('.elapsedValue').waitFor()
      assert.equal(await p.evaluate(()=>window.geoCalls),0)
@@ -55,7 +71,10 @@ try{
        await p.waitForTimeout(300)
        await p.screenshot({path:'output/review-20261227/clock-'+width+'.png'})
      }
-   }else await p.locator('.submitAttendance').waitFor()
+   }else {
+     if(quick)await p.locator('.modeSegBtn').last().click()
+     await p.locator('.submitAttendance').waitFor()
+   }
    const qr=await api(base+'/rounds',host,{})
    const url=await QRCode.toDataURL(qr.qr_payload,{width:480,margin:4})
    await p.evaluate(async url=>{
@@ -87,6 +106,9 @@ try{
      }
    }
    if(!direct){
+     assert.equal(released,false,'计时不应等待状态回读')
+     await p.waitForTimeout(1900)
+     assert.deepEqual(await p.evaluate(()=>window.receipts),[])
      assert(await p.locator('.checkOutAction').evaluate(b=>b.hasAttribute('disabled')))
      const stamp=await p.locator('.elapsedValue').innerText()
      await p.waitForFunction(s=>document.querySelector('.elapsedValue')?.textContent!==s,stamp)
@@ -96,10 +118,10 @@ try{
    assert.deepEqual(errors,[])
    const idx=events.indexOf('/attendance/challenge')
    assert(idx>=0)
-   assert.equal(events[idx+1],base+'/attendance')
+   assert.equal(events[idx+1],submission)
    const rec=(await api('/state',token)).records.find(x=>x.activity_id==='A-LIVE1')
    assert.ok(rec.in_at && (!direct || rec.out_at))
-   console.log('PASS',direct?'direct checkout':'activity check-in',calls,events)
+   console.log('PASS',direct?'direct checkout':quick?'quick check-in':'activity check-in',calls,events)
   }catch(e){
     console.log(errors,events,(await p.locator('body').innerText()).slice(0,240))
     throw e

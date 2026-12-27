@@ -63,6 +63,13 @@ try{
     await page.waitForFunction(()=>[...document.querySelectorAll('.garden img')].length>=2 && [...document.querySelectorAll('.garden img')].every(i=>i.naturalWidth>0))
     assert.deepEqual(await page.evaluate(()=>window.fixes),[])
     assert.equal(await btn.innerText(),'扫码签退')
+    if (minute>60) {
+      assert.equal(await page.locator('.signedMark').innerText(),'活动已结束')
+      assert.equal(await page.locator('.elapsedValue').innerText(),'01:00:00')
+      assert.equal(await page.locator('.graceMoment').count(),0)
+      const b=await btn.boundingBox()
+      assert(b && b.y+b.height<=844-72,JSON.stringify(b))
+    }
     await page.screenshot({path:'output/review-20261227/growth-'+minute+'.png'})
   }
   assert.deepEqual(errors,[])

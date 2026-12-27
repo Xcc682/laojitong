@@ -6,7 +6,7 @@ import QRCode from 'qrcode-generator'
 import AppSheet from '../components/AppSheet.vue'
 import Sprout from '../components/Sprout.vue'
 import SvgIcon from '../components/SvgIcon.vue'
-import { db, activity, refresh, pullRefresh, releasePullRefresh, resumePullRefresh, loaded, request, uploadCompletionPhoto, resolveAssetUrl, busy, error, ask, now, title, when, placeOf, cover, go, toast, fencesOf, fmt } from '../service'
+import { db, activity, activityEnded, refresh, pullRefresh, releasePullRefresh, resumePullRefresh, loaded, request, uploadCompletionPhoto, resolveAssetUrl, busy, error, ask, now, title, when, placeOf, cover, go, toast, fencesOf, fmt } from '../service'
 import { renderWatermarkPhoto, formatWatermarkClock } from '../utils/watermark'
 
 const inst = getCurrentInstance()
@@ -182,7 +182,9 @@ function previewUploadedPhoto() {
 }
 const verifyMode=computed(()=>a.value.attendance_mode==='qr'?'qr':'code')
 const running=computed(()=>a.value.leading && ['in','out'].includes(a.value.status))
-const expired=computed(()=>a.value.status==='published' && !now.value.isBefore(a.value.end_at))
+const ended=computed(()=>activityEnded(a.value))
+const expired=computed(()=>a.value.status==='published' && ended.value)
+const showCode=computed(()=>running.value && (!ended.value || a.value.status==='out'))
 const allowed=computed(()=>a.value.leading && (running.value || a.value.status==='published'))
 const pendingPrompt=ref(0)
 const pendingApps=computed(()=>Math.max(0,Number(a.value.pending_count)||0))
@@ -206,12 +208,12 @@ function clearCode(){
  failure.value=''
 }
 async function issue(){
- if(!visible || fetching || !running.value || error.value) return
+ if(!visible || fetching || !showCode.value || error.value) return
  const generation=epoch, started=Date.now()
  fetching=true
  try{
    const d=await request(path.value+'/rounds',{})
-   if(generation!==epoch || d.kind!==a.value.status || !running.value) return
+   if(generation!==epoch || d.kind!==a.value.status || !showCode.value) return
    const mode=a.value.attendance_mode==='qr'?'qr':'code'
    if((d.method||'code')!==mode) throw Error('核验方式刚更新，请稍后重试')
    deadline=started+Math.min(d.ttl_seconds*1000,Date.parse(d.expires_at)-Date.parse(d.server_time))
@@ -236,7 +238,7 @@ function tick(){
  seconds.value=Math.max(0,Math.ceil((deadline-Date.now())/1000))
  if(!seconds.value && !failure.value) issue()
 }
-watch(()=>[a.value.version,a.value.status,a.value.leading,a.value.attendance_mode,error.value].join('|'),clearCode)
+watch(()=>[a.value.version,a.value.status,a.value.leading,a.value.attendance_mode,showCode.value,error.value].join('|'),clearCode)
 function stop(){
  visible=false
  clearInterval(timer)
@@ -315,7 +317,7 @@ async function change(){
 <template>
  <view class="wrap fieldPage">
   <view v-if="error" class="alert fieldAlert" role="button" tabindex="0" @tap="refresh">{{error}} · 重试</view>
-  <view v-else-if="expired" class="empty">已过开场时间，待管理员关闭</view>
+  <view v-else-if="expired" class="empty">活动已结束</view>
   <template v-else-if="allowed">
    <!-- 活动封面只作背景，信息放在卡内 -->
    <view class="fieldBackdrop" aria-hidden="true">
@@ -343,12 +345,12 @@ async function change(){
     <view class="fcTop">
      <view class="fcBadge" :class="a.status==='out'?'out':(running?'in':'wait')">
       <view class="fieldDot"></view>
-      <text>{{ running ? (a.status==='in'?'签到中':'签退中') : (tooEarly?'尚未开始':'待开启') }}</text>
+      <text>{{ ended ? '活动已结束' : running ? (a.status==='in'?'签到中':'签退中') : (tooEarly?'尚未开始':'待开启') }}</text>
      </view>
     </view>
 
     <template v-if="running">
-     <view class="codeStage" :class="{qrStage:verifyMode==='qr'}">
+     <view v-if="showCode" class="codeStage" :class="{qrStage:verifyMode==='qr'}">
       <view v-if="failure" class="alert boardAlert" role="button" tabindex="0" @tap="issue">{{failure}} · 重试</view>
       <template v-else-if="verifyMode==='qr'">
        <template v-if="seconds && image">
@@ -365,11 +367,11 @@ async function change(){
      </view>
 
      <view class="liveStrip" role="button" tabindex="0" @tap="go('roster', a.id)">
-      <view class="stripTimer">
+      <view v-if="showCode" class="stripTimer">
        <UniIcons type="refreshempty" size="13" color="#6b7280"/>
        <text class="stripNum num">{{seconds}}</text><text class="stripUnit">秒</text>
       </view>
-      <view class="stripDivider"></view>
+      <view v-if="showCode" class="stripDivider"></view>
       <view class="stripStat">
        <text class="stripK">{{a.status==='in'?'已签到':'已签退'}}</text>
        <view class="stripVal"><text class="stripV num">{{doneCount}}</text><text class="stripTotal num">/{{stageTotal}} 人</text></view>

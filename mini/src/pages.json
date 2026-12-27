@@ -24,6 +24,10 @@
       "style": {"navigationBarTitleText":"学时明细","enablePullDownRefresh":true}
     },
     {
+      "path": "pages/report",
+      "style": {"navigationBarTitleText":"个人报告","enablePullDownRefresh":true}
+    },
+    {
       "path": "pages/attendance",
       "style": {"navigationBarTitleText":"签到/签退","enablePullDownRefresh":true}
     },

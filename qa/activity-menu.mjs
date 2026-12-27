@@ -70,6 +70,43 @@ try{
   await page.locator('.enrollBtn').waitFor()
   assert.equal((await page.locator('.enrollBtn').innerText()).trim(),'立即报名')
   assert.doesNotMatch(await page.locator('body').innerText(),/已撤回/)
+  const joined={joined:true,enrollment_state:'active',start_at:time(-1),end_at:time(1),attendance_mode:'code'}
+  const grace={...joined,end_at:time(-2/60)}
+  state.activities.push(
+    row('已完成',-7,{...joined,status:'out'}),
+    row('已退宽限',-7,{...grace,status:'out'}),
+    row('漏签',-6,{...grace,status:'in'}),
+    row('待打卡',-5,{...joined,status:'in'}),
+    row('计时中',-4,{...joined,status:'in'}),
+    row('打扫宿舍',-3,{...grace,status:'out'}),
+    row('带队宽限',-3,{...grace,status:'out',joined:false,enrollment_state:'',leading:true}),
+    row('即将开场',-2,{...joined,start_at:time(0.5)}),
+    row('已过期未开场',-1,{end_at:time(-1),start_at:time(-2)}),
+    row('未参加的场次',-2,{...grace,status:'out',joined:false,enrollment_state:''}),
+  )
+  state.records=['打扫宿舍','计时中','已完成','已退宽限'].map(id=>({id,activity_id:id,status:'active',in_at:time(-0.5),out_at:id==='已完成'||id==='已退宽限'?time(-0.1):null}))
+  await page.goto(base+'/h5/#/pages/home')
+  await page.reload()
+  const card=id=>page.locator('.act').filter({hasText:id})
+  await card('打扫宿舍').waitFor()
+  assert.deepEqual((await titles()).slice(0,6),['打扫宿舍','待打卡','计时中','带队宽限','即将开场','图书整理'])
+  for(const [id,stage,action] of [['打扫宿舍','活动已结束','待签退'],['带队宽限','活动已结束','现场管理'],['待打卡','活动中','待签到'],['计时中','活动中','待签退'],['已完成','活动中','已签退']]){
+    assert.equal((await card(id).locator('.stageChip').innerText()).trim(),stage)
+    assert.equal((await card(id).locator('.actBtn').innerText()).trim(),action)
+  }
+  assert.equal(await card('打扫宿舍').locator('.graceRow').count(),0)
+  assert.equal(await card('带队宽限').locator('.graceRow').count(),0)
+  assert.doesNotMatch(await page.locator('body').innerText(),/签退截止/)
+  await open('status')
+  await choose('历史活动')
+  assert.deepEqual((await titles()).sort(),['校内巡逻','未参加的场次','已过期未开场','漏签','已退宽限'].sort())
+  assert.equal((await card('已退宽限').locator('.actBtn').innerText()).trim(),'查看详情')
+  assert.equal((await card('漏签').locator('.actBtn').innerText()).trim(),'查看详情')
+  await open('status')
+  await choose('当前活动')
+  await card('打扫宿舍').locator('.actBtn').click()
+  await page.locator('.submitAttendance').waitFor()
+  assert.match(await page.locator('.submitAttendance').innerText(),/签退/)
   assert.deepEqual(errors,[])
   console.log('PASS 8 activity filters, 4 sort orders, 320/390, dates and areas')
 } catch(e){console.log(errors);throw e}

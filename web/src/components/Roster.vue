@@ -1,7 +1,7 @@
 <script setup>
 import { ref, reactive, computed, watch, onUnmounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
-import { data, now, save, refresh, error, busy, admin, fmt, time, status, api, prompt, confirm, labels, title, coverOf, radiusOf, fencesOf, signupText, geoRejLabel } from '../store'
+import { data, now, save, refresh, error, busy, admin, fmt, time, status, activityEnded, api, prompt, confirm, labels, title, coverOf, radiusOf, fencesOf, signupText, geoRejLabel } from '../store'
 import QRCode from 'qrcode'
 import { QrCode, MapPin, Clock3, Maximize2, TriangleAlert, Settings2, KeyRound, ShieldCheck, UserPlus } from 'lucide-vue-next'
 import LeaderPicker from './LeaderPicker.vue'
@@ -12,6 +12,7 @@ const props = defineProps({ a: Object }),
 const rows = computed(() => data.records.filter((r) => r.activity_id === props.a.id))
 const open = computed(() => ['in', 'out'].includes(props.a.status))
 const count = (k) => rows.value.filter((r) => r[k]).length
+const canShowCode = computed(() => open.value && (props.a.status === 'out' || !activityEnded(props.a)))
 const stageTotal = computed(() => props.a.status === 'out' ? count('in_at') : rows.value.length)
 const stageDone = computed(() => count(props.a.status === 'out' ? 'out_at' : 'in_at'))
 const todo = computed(() => rows.value.filter((r) => ['exception', 'submitted', 'returned'].includes(r.status)).length)
@@ -88,7 +89,7 @@ watch(screen, (v) => {
   if (v) generate()
 })
 watch(
-  () => [props.a.status,props.a.version].join("|"),
+  () => [props.a.status,props.a.version,canShowCode.value].join("|"),
   () => {
     screen.value = false
     round.value = null
@@ -271,7 +272,7 @@ async function complete(done) {
     <div class="rosterCover">
       <img :src="coverOf(a)" alt="" />
       <div class="rosterCoverHead">
-        <span class="pill" :class="a.status">{{ status(a) }}</span
+        <span class="pill" :class="activityEnded(a) ? 'closed' : a.status">{{ status(a) }}</span
         ><small>{{ a.id }}</small>
       </div>
       <div class="rosterCoverFoot">
@@ -357,12 +358,12 @@ async function complete(done) {
         ><el-button v-if="a.can_open" type="primary" @click="act('open')">开场签到</el-button></template
       >
       <template v-if="open"
-        ><el-button type="primary" @click="screen = true"
+        ><el-button v-if="canShowCode" type="primary" @click="screen = true"
           ><component :is="mode === 'qr' ? QrCode : KeyRound" />展示{{ a.status === 'in' ? '签到' : '签退' }}{{ mode === 'qr' ? '二维码' : '码' }}</el-button
         ><el-button v-if="a.status === 'in'" @click="act('switch_out')">切换签退</el-button
         ><el-button v-if="admin && a.can_import" @click="importOpen = true"><UserPlus :size="15" aria-hidden="true" />导入名单</el-button
         ><el-button v-if="open || a.can_import" @click="openSettings()"><Settings2 :size="15" aria-hidden="true" />现场设置</el-button
-        ><el-button @click="act('close')">结束活动</el-button></template
+        ><el-button @click="act('close')">{{ activityEnded(a) ? '结束签退' : '结束活动' }}</el-button></template
       >
     </div>
     <div class="line">

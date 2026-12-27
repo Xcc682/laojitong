@@ -11,11 +11,11 @@ import {
   CalendarDays,
   CheckCircle2,
 } from 'lucide-vue-next'
-import { data, now, page, status, time, fmt, signupText, activity, title, coverOf } from '../store'
+import { data, now, page, status, activityEnded, time, fmt, signupText, activity, title, coverOf } from '../store'
 const kpis = computed(() => {
   const liveCount = all.value.filter(live).length
   const openCount = all.value.filter((a) => status(a) === '报名中').length
-  const closedCount = all.value.filter((a) => a.status === 'closed').length
+  const closedCount = all.value.filter(activityEnded).length
   const totalJoins = all.value.filter((a) => !['draft', 'cancelled'].includes(a.status)).reduce((n, a) => n + Number(a.count || 0), 0)
   return [
     { label: '进行中', value: liveCount, sub: '现场签到/签退', tone: 'pine', icon: Clock3, click: () => { tab.value = '进行中' } },
@@ -34,7 +34,8 @@ const home = computed(() => page.value === 'home'),
 const all = computed(() =>
   [...data.activities].sort((a, b) => String(a.start_at).localeCompare(String(b.start_at))),
 )
-const live = (a) => ['in', 'out'].includes(a.status)
+const onsite = (a) => ['in', 'out'].includes(a.status)
+const live = (a) => onsite(a) && !activityEnded(a)
 const current = computed(
   () =>
     all.value.find(live) || all.value.find((a) => a.status === 'published' && now.value.isBefore(a.end_at)),
@@ -42,7 +43,7 @@ const current = computed(
 const order = { in: 0, out: 0, published: 1, draft: 2, closed: 3, cancelled: 4 }
 const list = computed(() =>
   all.value
-    .filter((a) => page.value !== 'roster' || live(a) || a.status === 'published')
+    .filter((a) => page.value !== 'roster' || onsite(a) || a.status === 'published')
     .filter((a) => [a.place, a.title, a.campus].join(' ').includes(search.value.trim()))
     .filter(
       (a) =>
@@ -50,7 +51,7 @@ const list = computed(() =>
         (tab.value === '进行中'
           ? live(a)
           : tab.value === '已结束'
-            ? a.status === 'closed'
+            ? activityEnded(a)
             : status(a) === tab.value),
     )
     .sort(
@@ -186,11 +187,11 @@ watch(list, (v) => (pg.value = Math.min(pg.value, Math.max(1, Math.ceil(v.length
                   <em v-if="a.pending_count" class="pendingMini">待审核 {{ a.pending_count }} 人</em>
                 </td>
                 <td>
-                  <span class="pill" :class="a.status">{{ status(a) }}</span>
+                  <span class="pill" :class="activityEnded(a) ? 'closed' : a.status">{{ status(a) }}</span>
                 </td>
                 <td>
                   <button class="link" @click.stop="emit('open', a.id)">
-                    {{ live(a) ? '现场' : '查看' }}
+                    {{ onsite(a) ? '现场' : '查看' }}
                   </button>
                 </td>
               </tr>

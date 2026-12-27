@@ -9,7 +9,7 @@ import AppSheet from '../components/AppSheet.vue'
 import Sprout from '../components/Sprout.vue'
 import SvgIcon from '../components/SvgIcon.vue'
 import {askSheet} from '../sheet'
-import {go,activity,db,record,fmt,placeOf,when,refresh,request,locate,busy,error,toast,parseScanPayload,cover,fencesOf,legacyGeoRadius} from '../service'
+import {go,activity,activityEnded,attendanceStage,db,record,fmt,placeOf,when,refresh,request,locate,busy,error,toast,parseScanPayload,cover,fencesOf,legacyGeoRadius} from '../service'
 import {prepareProof} from '../attendanceProof'
 import {locateNotice,serverNotice} from '../attendanceNotices'
 // #ifdef H5
@@ -81,12 +81,15 @@ function previewLocation(force=false){
  positionOnce({fresh:force===true}).catch(()=>{})
 }
 function relocatePreview(){previewLocation(true)}
+// 服务端已确认的时间可先于 /state 到达。只供本账号本场展示，后续以记录为准。
+const confirmedIn=ref(null)
+function checkInStamp(id) {
+ const check=confirmedIn.value
+ return record(id)?.in_at || (check?.owner===db.user?.id && check?.id===id ? check?.stamp : '')
+}
+watch(()=>db.user?.id,()=>{confirmedIn.value=null})
 function stage(a) {
-  if(!a?.joined || a.leading) return ''
-  const r=record(a.id)
-  if(a.status==='in' && !r?.in_at)return 'in'
-  if(a.status==='out' && r?.in_at && !r.out_at)return 'out'
-  return ''
+ return attendanceStage(a,{in_at:checkInStamp(a.id),out_at:record(a.id)?.out_at})
 }
 const options=computed(()=>db.activities.filter(a=>stage(a) && (!locked.value || a.id===locked.value)))
 const a=computed(()=>activity(locked.value || selected.value))
@@ -96,10 +99,10 @@ const pending=ref(null)
 const checkoutId=ref('')
 const timedActivity=computed(()=>{
  const list=db.activities.filter(x=>x.joined && !x.leading && (x.status==='in'||x.status==='out') &&
-    (!locked.value || locked.value===x.id) && record(x.id)?.in_at && !record(x.id)?.out_at)
- return list.find(x=>x.id===checkoutId.value || x.id===currentId()) || list[0]
+    (!locked.value || locked.value===x.id) && checkInStamp(x.id) && !record(x.id)?.out_at)
+ return list.find(x=>x.id===(checkoutId.value || confirmedIn.value?.id || currentId())) || list[0]
 })
-const timing=computed(()=>!!timedActivity.value && checkoutId.value!==timedActivity.value.id && !pending.value && receipt.value?.kind!=='out')
+const timing=computed(()=>!!timedActivity.value && checkoutId.value!==timedActivity.value.id && !pending.value && !receipt.value)
 const directMode=computed(()=>fromNav.value && !locked.value && !checkoutId.value && !timing.value && !receipt.value && !pending.value)
 const eligible=computed(()=>!!kind.value && !timing.value && !receipt.value && !pending.value)
 watch(()=>timedActivity.value?.id,id=>{
@@ -134,7 +137,7 @@ const pendingTitle=computed(()=>activity(pending.value?.id)?.title||'')
 const showMap=computed(()=>ready.value && !timing.value && !camera.value && !receipt.value && (directMode.value || eligible.value))
 const waiting=computed(()=>fromNav.value ? [] : db.activities.filter(x=>{
  if(!x.joined || (locked.value && locked.value!==x.id))return false
- if(x.status==='published')return true
+ if(x.status==='published')return !activityEnded(x)
  if(x.status==='in')return !!record(x.id)?.in_at
  return false
 }))
@@ -142,7 +145,7 @@ const waiting=computed(()=>fromNav.value ? [] : db.activities.filter(x=>{
 const emptyTitle=computed(()=>{
  const x=a.value
  if(!x?.id) return '暂无签到签退任务'
- if(x.status==='closed') return '活动已结束'
+ if(activityEnded(x)) return '活动已结束'
  if(x.status==='cancelled') return '活动已撤销'
  if(!x.joined) return x.enrollment_state==='pending'?'报名待带队人审核，通过后才能签到':x.enrollment_state==='rejected'?'报名未通过，暂不能签到':x.enrollment_state==='expired'?'报名申请已失效，不能签到':x.enrollment_state==='left'?'报名已退出，不能签到':'你还没有报名这场活动'
  return '暂无签到签退任务'
@@ -213,7 +216,7 @@ function reset(){
  geoNotice.value=null
  focused.value=false
 }
-// 活动/阶段/核验方式变化时：丢弃旧尝试与旧定位；已展示签到回执时保留地图上的旧位置，其余全部清空重取。
+// 活动/阶段/核验方式变化时：丢弃旧尝试与旧定位；已展示签退回执时保留地图上的旧位置，其余全部清空重取。
 watch(()=>[a.value.id,kind.value,a.value.attendance_mode,db.user?.id].join('|'),(nv,ov)=>{
  const [newId]=String(nv||'').split('|'),[oldId]=String(ov||'').split('|')
  reset()
@@ -265,16 +268,17 @@ function reconcile(check,fresh,result){
  const stamp=check.kind==='in'?row?.in_at:row?.out_at
  const label=check.kind==='in'?'签到':'签退'
  if(stamp || result?.ok){
-   // 以已同步的签到记录启动计时，签退阶段仍由服务端决定。
-   if(check.kind==='in' && stamp){
+   if(check.kind==='in'){
+     const time=stamp || result?.server_at
+     if(!time || !current.id) return
+     confirmedIn.value={owner:check.owner,id:check.id,stamp:time}
      forget(check)
-     if(receipt.value?.kind==='in')receipt.value=null
      if(!fromNav.value)selected.value=check.id
      reset()
      invalidateFix(true)
      return
    }
-   receipt.value={activity:current,label,stamp:stamp || result.server_at,
+   receipt.value={activity:current.id?current:{id:check.id,title:'已匹配活动'},label,stamp:stamp || result.server_at,
      kind:check.kind,synced:!!stamp}
    code.value=''
    if(stamp)forget(check)
@@ -469,26 +473,11 @@ async function submitDirect(method='manual', rawPayload='',prepared){
    }catch(e){failure=e}
    if(owner!==db.user?.id || sequence!==attempt)return
    if(result?.ok){
+     const check={owner,id:result.activity_id,kind:result.kind,at:Date.now()}
+     remember(check)
+     reconcile(check,false,result)
      const fresh=await refresh(true)
-     const matchedAct=activity(result.activity_id)
-     const phase=result.kind==='out'?'out':'in'
-     const label=phase==='out'?'签退':'签到'
-     const row=fresh && matchedAct?.id ? record(matchedAct.id) : null
-     const stamp=phase==='in'?row?.in_at:row?.out_at
-     if(phase==='in' && stamp){
-       reset()
-       invalidateFix()
-       return
-     }
-     if(phase==='in')remember({owner,id:result.activity_id,kind:phase,at:Date.now()})
-     receipt.value={
-       activity:matchedAct?.id?matchedAct:{id:result.activity_id,title:'已匹配活动'},
-       label,
-       stamp:stamp || result.server_at,
-       kind:phase,
-       synced:!!stamp,
-     }
-     code.value=''
+     if(pending.value?.at===check.at)reconcile(check,fresh,result)
      return
    }
    const uncertain=failure?.code==='NETWORK' || (failure?.status>=500 && !failure?.code)
@@ -635,7 +624,7 @@ function geoGuide() {
   </view>
   <view v-if="ready || error" :class="receipt ? 'receiptMask' : ['visitSheet', {plainSheet:!showMap, gardenSheet:timing}]">
   <view v-if="error && !pending && !receipt" class="alert" role="button" tabindex="0" @tap="load">{{error}} · 重试</view>
-  <ActivityClock v-if="ready && timing" :activity="timedActivity" :stamp="record(timedActivity.id).in_at" :active="active" :disabled="busy || !!progress" @checkout="beginCheckout"/>
+  <ActivityClock v-if="ready && timing" :activity="timedActivity" :stamp="checkInStamp(timedActivity.id)" :active="active" :disabled="busy || !!progress" @checkout="beginCheckout"/>
   <view v-else-if="receipt" class="receiptSheet" role="dialog" aria-modal="true" :aria-label="receipt.label+'成功'">
     <view class="receiptBadge"><UniIcons type="checkmarkempty" size="25" color="#ffffff"/></view>
     <text class="receiptTitle">{{receipt.label}}成功</text>

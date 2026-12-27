@@ -7,7 +7,7 @@ import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import AppSheet from '../components/AppSheet.vue'
 import Sprout from '../components/Sprout.vue'
 import {
-  status,
+  status, activityEnded,
   tone,
   credits,
   fmt,
@@ -80,7 +80,7 @@ const tip = computed(() => {
   if (x.status === 'submitted') return { tone: 'blue', text: '申请已提交，等待审核' }
   if (x.status === 'verified') return { tone: 'blue', text: '已核实，等待计入' }
   if (x.status === 'ready') return { tone: 'blue', text: '考勤完整，等待计入' }
-  if (x.status === 'active') return { tone: 'faint', text: '活动进行中' }
+  if (x.status === 'active') return { tone: 'faint', text: activityEnded(a.value) ? '活动已结束' : '活动进行中' }
   return null
 })
 const geoSnapMeta = computed(() => {
@@ -155,7 +155,7 @@ onPullDownRefresh(pullRefresh)
     <template v-if="r && a.id">
       <view class="card recHead fade-up">
         <view class="row between">
-          <text class="pill" :class="tone(r.status)">{{ status[r.status] }}</text>
+          <text class="pill" :class="tone(r.status)">{{ r.status==='active' && activityEnded(a) ? '活动已结束' : status[r.status] }}</text>
         </view>
         <view class="rHeadRow">
           <view class="grow">

@@ -6,7 +6,7 @@ import OptionSheet from '../components/OptionSheet.vue'
 import Sprout from '../components/Sprout.vue'
 import SvgIcon from '../components/SvgIcon.vue'
 import {
-  request, db, participationGroup, toast,
+  request, db, activityEnded, participationGroup, toast,
   refresh,
   cover,
   fmt,
@@ -78,6 +78,10 @@ function classify(it) {
     return { pill: '未通过', tone: 'gray', note: '未通过审核' }
   }
   if (rs === 'active' || es === 'active') {
+    if (activityEnded({status:as,end_at:it.end_at})) {
+      const pill = it.out_at ? '已签退' : !it.in_at ? '未签到' : as === 'closed' ? '未签退' : '待签退'
+      return { pill, tone: 'gray', note: '活动已结束', live: as === 'out' && !!it.in_at && !it.out_at }
+    }
     if (as === 'in') {
       return {
         pill: it.in_at ? '已签到' : '去签到',

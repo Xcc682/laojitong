@@ -271,8 +271,28 @@ export const tone = (s) =>
 // 报名区间与状态：与 contracts/api.md 及服务端写入保持同一边界。
 // 旧活动 signup_start=null 视为“发布即开放”，绝不把 deadline 当作开始时间。
 const ms = (t) => (typeof t === 'number' ? t : t && typeof t.valueOf === 'function' ? t.valueOf() : Date.now())
+let serverSyncAt = Date.now()
+export const serverNow = () => now.value.valueOf() + (Date.now() - serverSyncAt)
+// 计划时间决定活动展示，服务端的 in/out/closed 决定能否继续办理签退。
+export function activityEnded(a, at = serverNow()) {
+  return a?.status === 'closed' || (['published','in','out'].includes(a?.status) && ms(at) >= Date.parse(a.end_at))
+}
+export function inCheckoutGrace(a, at = serverNow()) {
+  return ['in', 'out'].includes(a?.status) && activityEnded(a, at)
+}
+export function needsGraceAction(a, r = record(a?.id), at = serverNow()) {
+  if (!inCheckoutGrace(a, at)) return false
+  if (a.leading) return true
+  return !!((a.joined || a.enrollment_state === 'active') && r?.in_at && !r?.out_at)
+}
+export function attendanceStage(a, r, at = serverNow()) {
+  if (!a || a.leading || !(a.joined || a.enrollment_state === 'active') || r?.out_at) return ''
+  if (a.status === 'in' && !r?.in_at && !activityEnded(a, at)) return 'in'
+  if (a.status === 'out' && r?.in_at) return 'out'
+  return ''
+}
 export function signupPhase(a, at = now.value) {
-  if (!a || a.status !== 'published') return 'closed'
+  if (!a || a.status !== 'published' || activityEnded(a, at)) return 'closed'
   const t = ms(at)
   const start = a.signup_start ? Date.parse(a.signup_start) : NaN
   const end = a.deadline ? Date.parse(a.deadline) : NaN
@@ -341,23 +361,22 @@ export function studentView(a, at = now.value, records = db.records) {
     }
     return Object.assign(view, { kind: 'closed', label: '已结束' })
   }
+  if (a.status === 'published' && activityEnded(a, at)) return Object.assign(view, { kind: 'closed', label: '活动已结束' })
   if (leading) return Object.assign(view, { kind: 'leading', label: '负责人', tone: 'slate' })
   if (a.status === 'in' || a.status === 'out') {
     if (active) {
-      Object.assign(view, { kind: 'active', canAttend: a.status === 'in' ? !r?.in_at : !!r?.in_at && !r?.out_at })
-      if (a.status === 'in') {
-        return r?.in_at
-          ? Object.assign(view, { label: '已签到', tone: 'green' })
-          : Object.assign(view, { label: '去签到', tone: 'green' })
-      }
+      const stage = attendanceStage(a, r, at)
+      Object.assign(view, { kind: 'active', canAttend: !!stage })
+      if (stage) return Object.assign(view, { label: stage === 'in' ? '去签到' : '去签退', tone: 'green' })
       if (r?.out_at) return Object.assign(view, { label: '已签退', tone: 'green' })
-      if (r?.in_at) return Object.assign(view, { label: '去签退', tone: 'green' })
+      if (r?.in_at) return Object.assign(view, { label: '已签到', tone: 'green' })
       return Object.assign(view, { label: '未签到', tone: 'red' })
     }
     if (es === 'pending') return Object.assign(view, { kind: 'pending', label: '待带队人审核', tone: 'amber' })
     if (es === 'rejected') return Object.assign(view, { kind: 'rejected', label: '未通过', tone: 'red' })
     if (es === 'expired') return Object.assign(view, { kind: 'expired', label: '已失效', tone: 'gray' })
     if (es === 'cancelled') return Object.assign(view, { kind: 'cancelled', label: '活动已撤销', tone: 'gray' })
+    if (activityEnded(a, at)) return Object.assign(view, { kind: 'closed', label: '活动已结束' })
     return Object.assign(view, { kind: 'started', label: '活动中', tone: 'green' })
   }
   // status === 'published'
@@ -624,6 +643,7 @@ async function fetchState(auth) {
     if (db.user?.id !== s.user.id) ownAvatar.value = ''
     Object.assign(db, s)
     if (s.user.has_selfie && !ownAvatar.value) loadOwnAvatar(auth)
+    serverSyncAt = Date.now()
     now.value = dayjs(s.server_time)
     error.value = ''
     loaded.value = true

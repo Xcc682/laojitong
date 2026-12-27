@@ -4,7 +4,7 @@ import { onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/uni-app'
 import UniIcons from '@dcloudio/uni-ui/lib/uni-icons/uni-icons.vue'
 import Sprout from '../components/Sprout.vue'
 import SvgIcon from '../components/SvgIcon.vue'
-import { db, request, finishPullRefresh, releasePullRefresh, resumePullRefresh, busy, go, title, placeOf, cover, fmt, minutes, termLabel } from '../service'
+import { db, activityEnded, request, finishPullRefresh, releasePullRefresh, resumePullRefresh, busy, go, title, placeOf, cover, fmt, minutes, termLabel } from '../service'
 
 const stages = { published: '待开始', in: '活动中', out: '活动中', closed: '已结束', cancelled: '已撤销' }
 const items = ref([])
@@ -15,14 +15,16 @@ const currentTermId = computed(() => db.terms?.find((t) => t.is_current)?.id || 
 const groups = computed(() => {
   const mine = items.value
   return [
-    { name: '进行中', active: true, items: mine.filter((a) => ['in', 'out'].includes(a.status)) },
-    { name: '待开始', active: true, items: mine.filter((a) => a.status === 'published') },
-    { name: '历史带队', active: false, items: mine.filter((a) => ['closed', 'cancelled'].includes(a.status)) },
+    { name: '签退管理', active: true, items: mine.filter((a) => ['in', 'out'].includes(a.status) && activityEnded(a)) },
+    { name: '进行中', active: true, items: mine.filter((a) => ['in', 'out'].includes(a.status) && !activityEnded(a)) },
+    { name: '待开始', active: true, items: mine.filter((a) => a.status === 'published' && !activityEnded(a)) },
+    { name: '历史带队', active: false, items: mine.filter((a) => ['closed', 'cancelled'].includes(a.status) || (a.status === 'published' && activityEnded(a))) },
   ].filter((group) => group.items.length)
 })
 const isCurrentTerm = (a) => !currentTermId.value || a.term_id === currentTermId.value
 const capPct = (a) => Math.min(100, Math.round((100 * (a.count || 0)) / Math.max(1, a.capacity || 1)))
 function stageTone(a) {
+  if (activityEnded(a)) return 'gray'
   if (a.status === 'in' || a.status === 'out') return 'live'
   if (a.status === 'published') return 'wait'
   return 'gray'
@@ -105,7 +107,7 @@ onPullDownRefresh(() => finishPullRefresh(loadLed))
             <text class="ledTitle">{{ title(a) }}</text>
             <view class="ledTags">
               <view class="ledChip pts num"><text>{{ minutes(a) }} 分钟</text></view>
-              <view class="ledChip" :class="'st-' + stageTone(a)"><text>{{ stages[a.status] }}</text></view>
+              <view class="ledChip" :class="'st-' + stageTone(a)"><text>{{ activityEnded(a) ? '活动已结束' : stages[a.status] }}</text></view>
             </view>
             <view class="ledLoc">
               <SvgIcon name="location" size="13" color="#8b8b95" />

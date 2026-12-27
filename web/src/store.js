@@ -32,12 +32,14 @@ export const signupReady = (a) =>
   now.value.isBefore(a.deadline) &&
   !(a.end_at && !now.value.isBefore(a.end_at))
 export const seatsLeft = (a) => Math.max(0, (Number(a?.capacity) || 0) - (Number(a?.count) || 0))
+export const activityEnded = (a) => a?.status === 'closed' ||
+  (['published','in','out'].includes(a?.status) && now.value.valueOf() >= Date.parse(a.end_at))
 export const status = (a) => {
   if (!a) return ''
+  if (activityEnded(a)) return '活动已结束'
   if (a.status === 'published') {
     if (a.signup_start && now.value.isBefore(a.signup_start)) return '未开放'
     if (!a.deadline || !now.value.isBefore(a.deadline)) return '已截止'
-    if (a.end_at && !now.value.isBefore(a.end_at)) return '已截止'
     if (Number(a.count) >= Number(a.capacity)) return '已满员'
     return a.has_leader === false ? '暂停报名' : '报名中'
   }
@@ -180,16 +182,21 @@ export async function api(url, body, method = body ? 'POST' : 'GET', blob = fals
   const h = { 'Content-Type': 'application/json', 'X-Device-Id': deviceId() }
   if (token.value) h.Authorization = 'Bearer ' + token.value
   if (body) h['Idempotency-Key'] = requestID()
-  let res
+  let res, timer
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+  if (controller) timer = setTimeout(() => controller.abort(), 15000)
   try {
     res = await fetch('/api/v1' + url, {
       method,
       headers: h,
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(10000),
+      signal: controller ? controller.signal : undefined,
     })
-  } catch {
-    throw Error('连接中断，请刷新核对结果')
+  } catch (e) {
+    if (e?.name === 'AbortError') throw Error('请求超时，请检查网络后重试')
+    throw Error('连接中断，请检查网络或浏览器证书设置后重试')
+  } finally {
+    if (timer) clearTimeout(timer)
   }
   if (blob && res.ok) return res.blob()
   const d = await res.json().catch(() => null)

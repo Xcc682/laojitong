@@ -8,7 +8,7 @@ import Sprout from '../components/Sprout.vue'
 import AppSheet from '../components/AppSheet.vue'
 import { askSheet } from '../sheet'
 import {
-  now,
+  now, activityEnded,
   when,
   fmt,
   releasePullRefresh, resumePullRefresh,
@@ -39,7 +39,8 @@ const a = computed(() => state.value?.activities?.find(x => x.id === id.value) |
   view = computed(() => studentView(a.value, now.value, state.value?.records || [])),
   kind = computed(() => view.value.kind),
   label = computed(() => view.value.label),
-  tag = computed(() => [view.value.kind === 'open' ? '报名中' : view.value.label, view.value.tone])
+  ended = computed(() => activityEnded(a.value)),
+  tag = computed(() => ended.value ? ['活动已结束','gray'] : [view.value.kind === 'open' ? '报名中' : view.value.label, view.value.tone])
 const seatPercent = computed(() => Math.min(100, Math.max(0, 100 * a.value.count / Math.max(1,a.value.capacity))))
 const publisher = computed(() => a.value.publisher_name || a.value.owner_name || '')
 // 可签到地点与各自半径统一读取服务端 a.fences（学生端仅 {id,name,radius_m}，不含精确坐标）。
@@ -87,7 +88,7 @@ const checkin = computed(() => {
         : (method.value === 'qr' ? '现场动态二维码' : '现场 6 位码') + '签到',
       miss: false,
     }
-  if (x && !x.in_at && ['out', 'closed'].includes(act.status))
+  if (x && !x.in_at && (ended.value || act.status === 'out'))
     return { text: '未签到', sub: '活动结束后可申请补签', miss: true }
   return { text: '活动开始后至切换签退前', sub: '', miss: false }
 })
@@ -106,7 +107,7 @@ const checkout = computed(() => {
     return { text: '未签退', sub: '活动结束后可申请补签', miss: true }
   if (act.status === 'out' && x && !x.in_at) return { text: '无法签退', sub: '活动结束后可申请补签', miss: true }
   return {
-    text: '切换签退后至活动结束',
+    text: '等待开放签退',
     sub: '',
     miss: false,
   }
@@ -122,7 +123,7 @@ const steps = computed(() => {
     { k: '报名', s: 'done' },
     {
       k: '签到',
-      s: doneIn ? 'done' : st === 'in' ? 'now' : st === 'out' || st === 'closed' ? 'miss' : 'todo',
+      s: doneIn ? 'done' : ended.value || st === 'out' ? 'miss' : st === 'in' ? 'now' : 'todo',
     },
     {
       k: '签退',
@@ -184,7 +185,7 @@ const bar = computed(() => {
   if (v.kind === 'upcoming') return 'upcoming'
   if (v.canWithdraw) return 'pending'
   if (v.canApply) return v.reapply ? 'reapply' : 'join'
-  if (v.kind === 'active' && (v.label === '去签到' || v.label === '去签退')) return 'attend'
+  if (v.canAttend) return 'attend'
   if (act.status === 'closed' && r.value) return 'record'
   return ''
 })
@@ -196,10 +197,11 @@ const barState = computed(() => {
   const v = view.value,
     act = a.value
   if (v.kind === 'active') {
+    if (v.label === '未签到') return { text: '未签到', tone: 'full' }
     if (act.status === 'in') return v.label === '已签到' ? { text: '已签到', tone: 'signed' } : null
     if (act.status === 'out') {
       if (v.label === '已签退') return { text: '已签退', tone: 'signed' }
-      if (v.label === '未签到' || v.label === '缺签到') return { text: '未签到 · 结束后可补签', tone: 'full' }
+      if (v.label === '缺签到') return { text: '未签到 · 结束后可补签', tone: 'full' }
       return null
     }
     if (act.status === 'published') return { text: '报名成功', tone: 'joined' }
@@ -364,15 +366,15 @@ onPullDownRefresh(pullRefresh)
             <text class="audBadge">定向 · {{ a.audience_summary }}</text>
           </view>
           <view class="facts">
-            <view class="factRow" aria-label="活动时间">
-              <UniIcons type="calendar" size="19" color="#0f5d46" />
-              <text class="factLabel">活动时间</text>
-              <text class="grow num activityTime">{{ timeRange(a.start_at, a.end_at) }}</text>
-            </view>
             <view class="factRow" aria-label="报名时间">
               <view class="deadlineClock" aria-hidden="true"></view>
               <text class="factLabel">报名时间</text>
               <text class="grow num signupText">{{ timeRange(a.signup_start || a.signup_open_at, a.deadline) }}</text>
+            </view>
+            <view class="factRow" aria-label="活动时间">
+              <UniIcons type="calendar" size="19" color="#0f5d46" />
+              <text class="factLabel">活动时间</text>
+              <text class="grow num activityTime">{{ timeRange(a.start_at, a.end_at) }}</text>
             </view>
             <view
               class="factRow"

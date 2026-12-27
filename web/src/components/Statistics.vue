@@ -1,5 +1,5 @@
 <script setup>
-import { data, api, save, credits, confirm, prompt, activity, labels, busy, title } from '../store'
+import { data, api, save, credits, confirm, prompt, activity, activityEnded, labels, busy, title } from '../store'
 import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Download } from 'lucide-vue-next'
@@ -324,7 +324,7 @@ const stText = { closed: '已结束', in: '活动中', out: '活动中', publish
           >
             <td>
               <strong>{{ g.title }}</strong>
-              <small>{{ g.id }} · {{ stText[g.status] || g.status }}</small>
+              <small>{{ g.id }} · {{ activityEnded(activity(g.id)) ? '活动已结束' : stText[g.status] || g.status }}</small>
             </td>
             <td>{{ g.joined }}</td>
             <td>{{ g.checkedIn }}</td>

@@ -7,9 +7,10 @@ import { bindWechat } from '../service'
 // #endif
 
 const user=ref(null), stage=ref('loading'), busy=ref(false), error=ref(''), photo=ref(''), ready=ref(false)
-let stream, video, capture, epoch=0, active=false
+let stream, video, capture, readyTimer, epoch=0, active=false
 function stop(){
   epoch++
+  clearTimeout(readyTimer)
   ready.value=false
   // #ifdef H5
   stream?.getTracks().forEach(track=>track.stop())
@@ -17,6 +18,10 @@ function stop(){
   video?.remove()
   video=null
   // #endif
+}
+function onCameraReady(){
+  clearTimeout(readyTimer)
+  ready.value=true
 }
 function discard(){
   // #ifdef H5
@@ -69,8 +74,15 @@ async function start(){
   if(!active || current!==epoch)return
   // #endif
   stage.value='camera'
-  await nextTick()
+  // #ifdef MP-WEIXIN
+  // 部分 iOS 机型（尤其是首次授权后或旧款设备）可能漏发 bindinitdone，兜底开启拍照避免按钮一直置灰。
+  clearTimeout(readyTimer)
+  readyTimer=setTimeout(()=>{
+    if(active && current===epoch && stage.value==='camera')ready.value=true
+  },800)
+  // #endif
   // #ifdef H5
+  await nextTick()
   try{
     const media=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:720},height:{ideal:720}},audio:false})
     if(current!==epoch){media.getTracks().forEach(track=>track.stop());return}
@@ -90,6 +102,7 @@ async function init(){
   if(busy.value)return
   busy.value=true
   error.value=''
+  let shouldStart=false
   try{
     const me=await setupUser()
     if(!me || !active)return
@@ -100,9 +113,10 @@ async function init(){
       return await completeLogin()
     }
     // #endif
-    await start()
+    shouldStart=true
   }catch(e){error.value=e.message;stage.value='retry'}
   finally{busy.value=false}
+  if(shouldStart && active)await start()
 }
 function finish(){
   stop()
@@ -117,8 +131,12 @@ function preview(value,url){
   stage.value='preview'
 }
 async function shoot(){
-  if(!ready.value || busy.value)return
+  if(busy.value)return
+  // #ifdef H5
+  if(!ready.value)return
+  // #endif
   busy.value=true
+  error.value=''
   const current=epoch
   try{
     // #ifdef MP-WEIXIN
@@ -136,7 +154,7 @@ async function shoot(){
     if(!blob)throw Error()
     if(current===epoch)preview(blob,URL.createObjectURL(blob))
     // #endif
-  }catch{if(current===epoch)error.value='拍摄失败，请重试'}
+  }catch{if(current===epoch)error.value='拍摄未成功，请稍候一秒再试'}
   finally{busy.value=false}
 }
 async function confirm(){
@@ -177,7 +195,7 @@ onBeforeUnmount(()=>{active=false;stop();discard()})
       <text class="selfieTitle">{{ stage==='expired' ? '请重新登录' : stage==='preview' ? '确认头像' : stage==='retry' ? '操作未完成' : '拍摄本人正脸' }}</text>
       <view v-if="stage==='camera' || stage==='preview'" class="selfieFrame">
         <!-- #ifdef MP-WEIXIN -->
-        <camera v-if="stage==='camera'" class="selfieMedia" device-position="front" flash="off" @initdone="ready=true" @error="unavailable"/>
+        <camera v-if="stage==='camera'" class="selfieMedia" device-position="front" flash="off" @initdone="onCameraReady" @error="unavailable"/>
         <!-- #endif -->
         <!-- #ifdef H5 -->
         <view v-if="stage==='camera'" class="selfieMedia selfieVideo"></view>
@@ -187,7 +205,7 @@ onBeforeUnmount(()=>{active=false;stop();discard()})
       <view v-if="user" class="selfieName">{{user.name}} · {{user.class_name}}</view>
       <view v-if="error" class="alert">{{error}}</view>
       <view class="selfieActions">
-        <button v-if="stage==='camera'" class="btn btn-primary" :disabled="busy || !ready" @tap="shoot">拍照</button>
+        <button v-if="stage==='camera'" class="btn btn-primary selfieShootBtn" :disabled="busy" @tap="shoot">拍照</button>
         <button v-if="stage==='retry'" class="btn btn-primary" :disabled="busy" @tap="init">重试</button>
         <button v-if="stage==='preview'" class="btn btn-primary" :disabled="busy" @tap="confirm">使用这张照片</button>
         <!-- #ifdef MP-WEIXIN -->
@@ -207,4 +225,8 @@ onBeforeUnmount(()=>{active=false;stop();discard()})
 .selfieName{font-size:16px;font-weight:600;margin-bottom:20px}
 .selfieActions{display:flex;flex-direction:column;gap:12px;margin:28px auto 0;max-width:320px}
 .selfieActions .btn{width:100%}
+.selfieActions .btn-primary{background:#0f5d46;color:#ffffff}
+.selfieActions .btn-primary[disabled]{background:#dce2de;color:#6b7280;opacity:1}
+.selfieActions .btn-ghost{background:#ffffff;color:#111827;border:1px solid #d1d5db}
+.selfieActions .btn-ghost[disabled]{color:#6b7280;opacity:0.7}
 </style>
