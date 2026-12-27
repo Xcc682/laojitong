@@ -3,12 +3,10 @@ defineProps({small:Boolean})
 </script>
 <template>
   <view :class="small ? 'budInline' : 'budLoading'" role="status" aria-label="加载中">
-    <view v-if="small" class="sproutMotion"><view class="budSun"/><view class="budLeft"/><view class="budRight"/></view>
+    <image v-if="small" class="inlineMark" src="/static/mark.png" mode="aspectFit" aria-hidden="true" />
     <view v-else class="loaderStage">
       <view class="loaderHalo">
-        <view class="loaderTile">
-          <view class="sproutMotion"><view class="budSun"/><view class="budLeft"/><view class="budRight"/></view>
-        </view>
+        <image class="loaderTile" src="/static/mark.png" mode="aspectFit" aria-hidden="true" />
       </view>
       <text class="loaderBrand">劳纪通</text>
       <view class="loaderTrack"><view class="loaderBar"></view></view>
@@ -35,10 +33,12 @@ defineProps({small:Boolean})
   background: var(--bg);
 }
 .budInline { display: inline-flex; align-items: center; margin-right: 6px; }
-.budInline .sproutMotion { width: 23px; height: 23px; }
-.budInline .budRight { background: #0f5d46; }
-.budInline .budLeft { background: #173d2f; }
-.budInline .budSun { background: #d4a359; }
+.inlineMark {
+  width: 23px;
+  height: 23px;
+  border-radius: 7px;
+  animation: markPulse 1.65s ease-in-out infinite;
+}
 
 .loaderStage {
   display: flex;
@@ -69,18 +69,12 @@ defineProps({small:Boolean})
 .loaderTile {
   position: relative;
   z-index: 1;
-  display: grid;
-  place-items: center;
+  display: block;
   width: 76px;
   height: 76px;
   border-radius: 25px;
-  background: #ffffff;
-  box-shadow:
-    0 16px 34px rgba(17, 24, 39, 0.08),
-    0 0 0 1px rgba(17, 24, 39, 0.06),
-    inset 0 1px 0 #ffffff;
+  box-shadow: 0 12px 26px rgba(17, 24, 39, 0.10);
 }
-.loaderTile .sproutMotion { width: 46px; height: 46px; }
 .loaderBrand {
   margin-top: 14px;
   font-family: 'Songti SC', 'STSong', 'Noto Serif SC', 'Source Han Serif SC', 'SimSun', serif;
@@ -110,17 +104,10 @@ defineProps({small:Boolean})
   animation: loaderSlide 1.35s cubic-bezier(0.45, 0.05, 0.35, 1) infinite;
 }
 
-/* 日出与抽芽，两片叶在同一个根部展开。 */
-.sproutMotion { position: relative; display: inline-block; width: 54px; height: 54px; vertical-align: middle; flex: none; }
-.sproutMotion .budSun,
-.sproutMotion .budLeft,
-.sproutMotion .budRight { position: absolute; display: block; animation: budRise 1.65s ease-in-out infinite; }
-.sproutMotion .budSun { left: 19%; top: 10%; width: 24%; height: 24%; border-radius: 50%; background: #d4a359; }
-.sproutMotion .budLeft { bottom: 9%; right: 49%; width: 42%; height: 46%; border-radius: 0 100% 0 100%; background: #087f63; transform-origin: right bottom; animation-name: leafOpen; }
-.sproutMotion .budRight { bottom: 9%; left: 49%; width: 43%; height: 77%; border-radius: 100% 0 100% 0; background: linear-gradient(155deg, #2fd0a6, #0a9372); transform-origin: left bottom; animation-name: leafOpen; animation-delay: -0.22s; }
-
-@keyframes leafOpen { 0%, 100% { transform: scale(0.78, 0.66); } 48% { transform: scale(1); } }
-@keyframes budRise { 0%, 100% { transform: translateY(42%) scale(0.8); } 45% { transform: translateY(-15%) scale(1); } }
+@keyframes markPulse {
+  0%, 100% { transform: scale(0.87); }
+  50% { transform: scale(1); }
+}
 @keyframes haloPulse {
   0% { transform: scale(0.74); opacity: 0.75; }
   70%, 100% { transform: scale(1.36); opacity: 0; }
@@ -130,9 +117,7 @@ defineProps({small:Boolean})
   100% { transform: translateX(240%); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sproutMotion .budSun,
-  .sproutMotion .budLeft,
-  .sproutMotion .budRight,
+  .inlineMark,
   .loaderHalo::before,
   .loaderHalo::after { animation: none; }
   .loaderHalo::after { opacity: 0; }

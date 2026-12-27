@@ -111,7 +111,7 @@ function editSelected() {
 <template>
   <main v-if="!ready" class="boot" aria-busy="true">
     <div class="bootBox">
-      <div class="sproutMotion" role="status" aria-label="加载中"><i class="budSun"></i><i class="budLeft"></i><i class="budRight"></i></div>
+      <div role="status" aria-label="加载中"><img class="bootMark" src="/mark.png" alt="" /></div>
       <strong>劳纪通</strong>
     </div>
   </main>

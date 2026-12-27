@@ -2004,15 +2004,20 @@ header button .spin {
   align-items: center;
   gap: 10px;
 }
-/* 日出与抽芽，两片叶在同一个根部展开。 */
-.sproutMotion { position:relative;display:inline-block;width:54px;height:54px;vertical-align:middle;flex:none }
-.sproutMotion .budSun,.sproutMotion .budLeft,.sproutMotion .budRight {position:absolute;display:block;animation:budRise 1.65s ease-in-out infinite}
-.sproutMotion .budSun {left:19%;top:10%;width:24%;height:24%;border-radius:50%;background:#d4a359}
-.sproutMotion .budLeft {bottom:9%;right:49%;width:42%;height:46%;border-radius:0 100% 0 100%;background:#173d2f;transform-origin:right bottom;animation-name:leafOpen}
-.sproutMotion .budRight {bottom:9%;left:49%;width:43%;height:77%;border-radius:100% 0 100% 0;background:#2b604c;transform-origin:left bottom;animation-name:leafOpen;animation-delay:-.22s}
-@keyframes leafOpen {0%,100%{transform:scale(.78,.66)}48%{transform:scale(1)}}
-@keyframes budRise {0%,100%{transform:translateY(42%) scale(.8)}45%{transform:translateY(-15%) scale(1)}}
-@media(prefers-reduced-motion:reduce){.sproutMotion .budSun,.sproutMotion .budLeft,.sproutMotion .budRight{animation:none}}
+.bootMark {
+  display: block;
+  width: 54px;
+  height: 54px;
+  border-radius: 17px;
+  animation: bootPulse 1.65s ease-in-out infinite;
+}
+@keyframes bootPulse {
+  0%, 100% { transform: scale(.92); }
+  50% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bootMark { animation: none; }
+}
 .bootBox strong {
   margin-top: 6px;
   font-size: 24px;
